@@ -370,8 +370,8 @@ export class WallCalendarView extends ItemView {
 	private renderShowToggles(parent: HTMLElement): void {
 		const box = parent.createDiv({ cls: "wc-show", attr: { role: "group", "aria-label": "보기" } });
 		const s = this.plugin.settings;
-		const button = (on: boolean, label: string, help: string, flip: () => void) => {
-			const b = box.createEl("button", { cls: `wc-show-btn${on ? " is-on" : ""}`, text: label, attr: { type: "button", "aria-pressed": String(on) } });
+		const button = (on: boolean, label: string, help: string, flip: () => void, parent: HTMLElement = box, cls = "wc-show-btn") => {
+			const b = parent.createEl("button", { cls: `${cls}${on ? " is-on" : ""}`, text: label, attr: { type: "button", "aria-pressed": String(on) } });
 			tip(b, help);
 			b.addEventListener("click", () => {
 				flip();
@@ -381,8 +381,11 @@ export class WallCalendarView extends ItemView {
 		};
 		const toggle = (key: keyof typeof s.wallShow, label: string, help: string) => button(s.wallShow[key], label, help, () => (s.wallShow[key] = !s.wallShow[key]));
 		const road = s.wallLayout === "roadmap";
-		button(road, "▤ 로드맵", "프로젝트를 행, 달을 열로 봐요. 칸에는 그달의 ◆ 마일스톤과 할 일. 「할 일 접기」로 진행(n/m)만 남겨요", () => (s.wallLayout = "roadmap"));
-		button(!road, "▦ 달력", "달 카드로 봐요. 칸 안은 일정 · 프로젝트별 묶음 · 연결 안 됨으로 나뉘어요", () => (s.wallLayout = "months"));
+		// 보기 전환: one segmented control — the chosen side is filled, so it reads as 「지금 이 보기」 (2026-11-30).
+		const seg = box.createDiv({ cls: "wc-layout-seg", attr: { role: "group", "aria-label": "보기" } });
+		button(road, "▤ 로드맵", "프로젝트를 행, 달을 열로 봐요. 칸에는 그달의 ◆ 마일스톤과 할 일. 「할 일 접기」로 진행(n/m)만 남겨요", () => (s.wallLayout = "roadmap"), seg, "wc-layout-btn");
+		button(!road, "▦ 달력", "달 카드로 봐요. 칸 안은 일정 · 프로젝트별 묶음 · 연결 안 됨으로 나뉘어요", () => (s.wallLayout = "months"), seg, "wc-layout-btn");
+		box.createSpan({ cls: "wc-show-sep" });
 		{
 			const b = box.createEl("button", { cls: `wc-show-btn${this.expandAll ? " is-on" : ""}`, text: this.expandAll ? "할 일 접기" : "할 일 펼치기", attr: { type: "button" } });
 			tip(b, road ? "모든 칸의 할 일을 펼치거나 접어요" : "모든 달의 프로젝트 묶음을 펼치거나 접어요");

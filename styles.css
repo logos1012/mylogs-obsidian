@@ -13528,7 +13528,7 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 
 /* 0.54.1: Wall 인박스 「＋ 추가」 */
 .mylogs-wall-calendar .wc-backlog-add {
-	margin-left: auto;
+	margin-left: 0;
 	padding: 2px 10px;
 	height: auto;
 	font-size: 12px;
@@ -13542,4 +13542,38 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 .mylogs-wall-calendar .wc-backlog-add:hover {
 	color: var(--text-normal);
 	background: var(--background-modifier-hover);
+}
+
+/* 0.54.1: Wall 보기 전환 (로드맵 / 달력) — 고른 쪽을 채워 지금 보기가 한눈에 */
+.mylogs-wall-calendar .wc-layout-seg {
+	display: inline-flex;
+	padding: 2px;
+	gap: 2px;
+	border-radius: 999px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+}
+.mylogs-wall-calendar button.wc-layout-btn {
+	height: 26px;
+	padding: 0 12px;
+	border-radius: 999px;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+.mylogs-wall-calendar button.wc-layout-btn:hover:not(.is-on) {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+.mylogs-wall-calendar button.wc-layout-btn.is-on {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: 600;
+	cursor: default;
+}
+.is-mobile .mylogs-wall-calendar button.wc-layout-btn {
+	height: 36px;
 }
