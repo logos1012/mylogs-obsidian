@@ -22,7 +22,7 @@ import { tip } from "../ui/tip.ts";
 import { scheduleSource, scheduleTarget } from "../projects/schedule-dnd.ts";
 import { ItemView, Keymap, moment, normalizePath, Notice, Platform, setIcon, type TAbstractFile, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
-import { groupPlan, placeLine } from "../plan/structure.ts";
+import { groupPlan, isActiveProject, placeLine } from "../plan/structure.ts";
 import { addTaskFlow, linkFlow, progressChip } from "../plan/ui.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { addDays, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE } from "../parser.ts";
@@ -601,7 +601,7 @@ export class DeskCalendarView extends ItemView {
 	private renderBoard(parent: HTMLElement, shown: DeskItem[], ctx: Ctx): void {
 		const plan = this.milestones.plan;
 		const mode = this.plugin.settings.sideMode;
-		const due = (plan?.projects ?? []).filter((p) => !p.archived && shows(p.scope, mode)).flatMap((p) => p.milestones.filter((m) => !m.metric && !!m.due && m.due.startsWith(this.month + "-")));
+		const due = (plan?.projects ?? []).filter((p) => isActiveProject(p) && shows(p.scope, mode)).flatMap((p) => p.milestones.filter((m) => !m.metric && !!m.due && m.due.startsWith(this.month + "-")));
 		const tasks = shown.filter((it) => it.item.kind === "task");
 		const rest = shown.filter((it) => it.item.kind !== "task");
 		const g = groupPlan(tasks, (it) => it.line, plan, due);

@@ -104,6 +104,9 @@ export function buildPlanIndex(hubs: HubInput[], calendarState: (taskId: string)
 	};
 }
 
+/** A project the plan views give a row: not archived and 상태 진행. */
+export const isActiveProject = (p: Pick<PlanProject, "archived" | "status">): boolean => !p.archived && p.status === "진행";
+
 export interface Placement { project?: PlanProject; milestone?: PlanMilestone }
 /** Where a calendar line (its body or whole line) belongs. */
 export function placeLine(line: string, idx: PlanIndex | undefined): Placement {

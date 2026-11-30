@@ -62,3 +62,11 @@ test("groupPlan: by project, then 마일스톤 by due (none last); unlinked apar
 	const empty = groupPlan<string>([], (l) => l, idx, [first]);
 	assert.equal(empty.projects[0].buckets[0].items.length, 0);
 });
+
+test("isActiveProject: only 진행 and not archived gets a row", async () => {
+	const { isActiveProject } = await import("../src/plan/structure.ts");
+	assert.equal(isActiveProject({ archived: false, status: "진행" }), true);
+	assert.equal(isActiveProject({ archived: true, status: "진행" }), false);
+	assert.equal(isActiveProject({ archived: false, status: "완료" }), false);
+	assert.equal(isActiveProject({ archived: false, status: "대기" }), false);
+});

@@ -17,7 +17,7 @@ import { debounce, ItemView, Keymap, normalizePath, Notice, Platform, TAbstractF
 import type MyLogsPlugin from "../main.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { pad2, toIsoDate } from "../parser.ts";
-import { groupPlan, placeLine, type MsBucket, type PlanProject } from "../plan/structure.ts";
+import { groupPlan, isActiveProject, placeLine, type MsBucket, type PlanProject } from "../plan/structure.ts";
 import { linkFlow } from "../plan/ui.ts";
 import { pairedCopies } from "../desk/ops.ts";
 import type { MilestoneMarker } from "../projects/milestone-calendar.ts";
@@ -84,7 +84,8 @@ type MonthState = "past" | "now" | "upcoming" | "later";
 type RItem = { kind: "wall"; l: WallLine } | { kind: "desk"; it: DeskItem };
 /** One project in one month: its ◆ and its tasks by 마일스톤. */
 interface ProjectMonth { project: PlanProject; markers: MilestoneMarker[]; buckets: MsBucket<RItem>[]; count: number }
-interface MonthModel { events: WallLine[]; projects: ProjectMonth[]; unlinked: RItem[]; broken: WallLine[]; loose: MilestoneMarker[] }
+/** `ended`: still-open tasks of projects no longer 진행 (완료 · 보관 · 대기 …) — they get no row of their own. */
+interface MonthModel { events: WallLine[]; projects: ProjectMonth[]; unlinked: RItem[]; ended: RItem[]; broken: WallLine[]; loose: MilestoneMarker[] }
 interface MonthRow { month: number; shown: WallLine[]; hasHeading: boolean }
 
 export class WallCalendarView extends ItemView {
@@ -438,17 +439,22 @@ export class WallCalendarView extends ItemView {
 		const tasks: RItem[] = [...ok.filter((l) => l.item.kind === "task" && l.item.status !== "moved").map((l) => ({ kind: "wall" as const, l })), ...(s.wallShow.task ? (this.deskTasks.get(month) ?? []).filter((it) => !(s.wallHideDone && it.item.status === "done")).map((it) => ({ kind: "desk" as const, it })) : [])];
 		const markers = s.wallShow.milestone ? this.milestones.markers.filter((m) => m.date.startsWith(`${this.year}-${pad2(month)}-`) && !(s.wallHideDone && m.done)) : [];
 		const g = groupPlan(tasks, (x) => (x.kind === "wall" ? x.l.line : x.it.line), plan);
-		const byId = new Map<string, ProjectMonth>(g.projects.map((pb) => [pb.project.id, { project: pb.project, markers: [], buckets: pb.buckets, count: pb.count }]));
+		// Only 진행 projects get a row (2026-11-30): a 완료 · 보관 · 대기 project's ◆ and done tasks drop
+		// out; its still-open tasks go to 「끝난 프로젝트」 so nothing open disappears.
+		const active = g.projects.filter((pb) => isActiveProject(pb.project));
+		const ended = g.projects.filter((pb) => !isActiveProject(pb.project)).flatMap((pb) => pb.buckets.flatMap((b) => b.items)).filter((x) => this.rStatus(x) === "scheduled");
+		const byId = new Map<string, ProjectMonth>(active.map((pb) => [pb.project.id, { project: pb.project, markers: [], buckets: pb.buckets, count: pb.count }]));
 		const loose: MilestoneMarker[] = [];
 		for (const m of markers) {
 			const p = plan?.projects.find((x) => x.id === m.projectId);
+			if (p && !isActiveProject(p)) continue;
 			if (!p) { loose.push(m); continue; }
 			let pm = byId.get(p.id);
 			if (!pm) byId.set(p.id, (pm = { project: p, markers: [], buckets: [], count: 0 }));
 			pm.markers.push(m);
 		}
 		const projects = [...byId.values()].sort((a, b) => Number(a.project.scope !== "회사") - Number(b.project.scope !== "회사") || a.project.title.localeCompare(b.project.title, "ko"));
-		return { events, projects, unlinked: g.unlinked, broken: shown.filter((l) => !l.item.ok), loose };
+		return { events, projects, unlinked: g.unlinked, ended, broken: shown.filter((l) => !l.item.ok), loose };
 	}
 
 	/** A cell's tasks: the 「할 일 n/m」 chip, and when open the list by 마일스톤. */
@@ -545,6 +551,15 @@ export class WallCalendarView extends ItemView {
 				this.wireMonthDrop(cell, md.month, md.hasHeading);
 				renderMilestoneMarkers(cell, md.model.loose, today, open, true, this.plugin);
 				this.renderCellTasks(cell, `-:${md.month}`, md.month, [{ items: md.model.unlinked }]);
+			}
+		}
+		if (models.some((md) => md.model.ended.length)) {
+			const name = grid.createDiv({ cls: "wc-road-name is-unlinked" });
+			tip(name.createSpan({ cls: "wc-road-project", text: "끝난 프로젝트" }), "완료 · 보관 · 대기로 바꾼 프로젝트에 아직 남은 할 일. 놓아주거나 다른 프로젝트에 이어요");
+			for (const md of models) {
+				const cell = grid.createDiv({ cls: `wc-road-cell is-${md.state} is-unlinked` });
+				this.wireMonthDrop(cell, md.month, md.hasHeading);
+				this.renderCellTasks(cell, `~:${md.month}`, md.month, [{ items: md.model.ended }]);
 			}
 		}
 		if (models.some((md) => md.model.events.length || md.model.broken.length)) {
@@ -765,7 +780,7 @@ export class WallCalendarView extends ItemView {
 		const today = todayIso();
 		const open = (path: string) => void this.plugin.openProjectAt(path);
 		if (this.addOpen === month) this.renderAddForm(body, month);
-		const empty = !model.events.length && !model.projects.length && !model.unlinked.length && !model.broken.length && !model.loose.length;
+		const empty = !model.events.length && !model.projects.length && !model.unlinked.length && !model.ended.length && !model.broken.length && !model.loose.length;
 		if (empty && this.addOpen !== month) {
 			const e = body.createDiv({ cls: "wc-empty" });
 			e.createSpan({ text: !hasHeading ? `## ${this.year}-${pad2(month)} 제목이 없어요` : state === "past" ? "적힌 일이 없던 달" : "아직 비어 있어요" });
@@ -805,6 +820,10 @@ export class WallCalendarView extends ItemView {
 		if (model.unlinked.length) {
 			tip(body.createDiv({ cls: "wc-sub is-unlinked" }).createSpan({ text: `연결 안 됨 ${model.unlinked.length}` }), "어느 프로젝트에도 이어지지 않은 할 일. 누르고 「프로젝트에 잇기」로 붙여요");
 			this.renderRItems(body.createEl("ol", { cls: "wc-items wc-road-items" }), month, model.unlinked);
+		}
+		if (model.ended.length) {
+			tip(body.createDiv({ cls: "wc-sub is-unlinked" }).createSpan({ text: `끝난 프로젝트 ${model.ended.length}` }), "완료 · 보관 · 대기로 바꾼 프로젝트에 아직 남은 할 일");
+			this.renderRItems(body.createEl("ol", { cls: "wc-items wc-road-items" }), month, model.ended);
 		}
 		if (model.broken.length) {
 			body.createDiv({ cls: "wc-sub is-warn" }).createSpan({ text: "형식 확인 필요" });
