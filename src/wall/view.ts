@@ -524,8 +524,8 @@ export class WallCalendarView extends ItemView {
 		const items = buckets.flatMap((b) => b.items);
 		const open = this.expandAll || this.openCells.has(key);
 		const openProject = (path: string) => void this.plugin.openProjectAt(path);
-		const headed = new Set(open ? buckets.filter((b) => b.items.length && b.milestone).map((b) => b.milestone!.line) : []);
-		renderMilestoneMarkers(cell, markers.filter((m) => !headed.has(m.line)), todayIso(), openProject, true, this.plugin);
+		// Folded: the ◆ first, then the 「할 일 n/m」 chip. Open: the chip, then ◆ and tasks by date.
+		if (!open || !items.length) renderMilestoneMarkers(cell, markers, todayIso(), openProject, true, this.plugin);
 		if (!items.length) return;
 		const p = this.rProgress(items);
 		const chip = cell.createEl("button", { cls: `wc-road-chip${open ? " is-open" : ""}${p.total && p.done === p.total ? " is-full" : ""}`, text: p.total ? `할 일 ${p.done}/${p.total}` : `할 일 ${items.length}`, attr: { type: "button", "aria-expanded": String(open) } });
@@ -539,12 +539,39 @@ export class WallCalendarView extends ItemView {
 		});
 		this.allCellKeys.add(key);
 		if (!open) return;
-		const many = buckets.filter((b) => b.items.length).length > 1;
-		for (const b of buckets) {
-			if (!b.items.length) continue;
-			if (many || b.milestone) this.msHeader(cell, b, markers);
-			this.renderRItems(cell.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
+		this.renderMsEntries(cell, month, buckets, markers);
+	}
+
+	/** A task's date for ordering: its day, else its week's Monday, else none. */
+	private rDate(x: RItem): string {
+		return (x.kind === "wall" ? x.l.item.start : (x.it.date ?? x.it.monday)) ?? "9999-99-99";
+	}
+
+	/**
+	 * ◆ and their tasks in date order (2026-11-30): a ◆ due this month by its date (heading its tasks
+	 * when it has some here), a group for another month's ◆ by its earliest task, 「마일스톤 없음」 last.
+	 */
+	private renderMsEntries(where: HTMLElement, month: number, buckets: MsBucket<RItem>[], markers: MilestoneMarker[]): void {
+		const live = buckets.filter((b) => b.items.length);
+		const headed = new Set(live.filter((b) => b.milestone).map((b) => b.milestone!.line));
+		const many = live.length > 1;
+		type Entry = { at: string; order: number; draw: () => void };
+		const entries: Entry[] = [];
+		for (const m of markers) if (!headed.has(m.line)) entries.push({ at: m.date, order: 0, draw: () => renderMilestoneMarkers(where, [m], todayIso(), (path: string) => void this.plugin.openProjectAt(path), true, this.plugin) });
+		for (const b of live) {
+			const mk = b.milestone ? markers.find((x) => x.line === b.milestone!.line) : undefined;
+			const first = b.items.map((x) => this.rDate(x)).sort()[0];
+			entries.push({
+				at: mk ? mk.date : b.milestone ? first : "9999-99-99~",
+				order: mk ? 0 : 1,
+				draw: () => {
+					if (many || b.milestone) this.msHeader(where, b, markers);
+					this.renderRItems(where.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
+				},
+			});
 		}
+		entries.sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order);
+		for (const e of entries) e.draw();
 	}
 
 	/** The head of a 마일스톤's tasks: its ◆ when due in this cell's month, else 「◆ 제목 → M/D」 (quiet). */
@@ -1180,14 +1207,7 @@ export class WallCalendarView extends ItemView {
 				const p = this.rProgress(items);
 				sum.createSpan({ cls: `ml-plan-progress${p.total && p.done === p.total ? " is-full" : ""}`, text: p.total ? `할 일 ${p.done}/${p.total}` : `할 일 ${items.length}` });
 			}
-			const headed = new Set(pm.buckets.filter((b) => b.items.length && b.milestone).map((b) => b.milestone!.line));
-			renderMilestoneMarkers(det, pm.markers.filter((m) => !headed.has(m.line)), today, open, true, this.plugin);
-			const many = pm.buckets.filter((b) => b.items.length).length > 1;
-			for (const b of pm.buckets) {
-				if (!b.items.length) continue;
-				if (many || b.milestone) this.msHeader(det, b, pm.markers);
-				this.renderRItems(det.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
-			}
+			this.renderMsEntries(det, month, pm.buckets, pm.markers);
 		}
 		if (model.unlinked.length) {
 			tip(body.createDiv({ cls: "wc-sub is-unlinked" }).createSpan({ text: `연결 안 됨 ${model.unlinked.length}` }), "어느 프로젝트에도 이어지지 않은 할 일. 누르고 「프로젝트에 잇기」로 붙여요");
