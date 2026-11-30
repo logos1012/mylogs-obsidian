@@ -1,5 +1,10 @@
 import { toggleLinkedProjectTask } from "./projects/task-actions.ts";
 import { splitTitle } from "./title.ts";
+import { PAD_DRAG_MIME, type PadDrag } from "./daypad/drag.ts";
+import { DayTimeline, type TimelineEntry, timelineToggle } from "./daypad/timeline-view.ts";
+import { parseTimeRange } from "./timeline.ts";
+import { setPadLineTime } from "./pending/defer.ts";
+import { deskSetTime } from "./desk/item-actions.ts";
 import { type DeskLineCtx, deskDrawer, deskEdit, deskFuture, deskLetGo, deskMoveDay, deskOtherDay, deskSplit, deskTomorrow, findDayItem, loadDeskMonths } from "./desk/item-actions.ts";
 import { hoverCard } from "./ui/hovercard.ts";
 import { itemHover } from "./ui/item-hover.ts";
@@ -36,6 +41,7 @@ import {
 	findDaySection,
 	fromIsoDate,
 	parseBodyLines,
+	parseItem,
 	type ParsedItem,
 	type SourceLine,
 	splitLinesKeepEol,
@@ -82,10 +88,6 @@ const STATUS_LABEL: Record<string, string> = {
 	moved: "옮김",
 	cancelled: "놓아줌",
 };
-
-/** Daily Pad drag (move strip, 시간표). */
-const PAD_DRAG_MIME = "application/x-mylogs-pad-item";
-type PadDrag = { kind: "desk"; sl: SourceLine } | { kind: "pad"; section: string; tl: { offset: number; line: string } };
 
 const PENDING_MIME = "application/x-mylogs-pending";
 
@@ -709,6 +711,9 @@ export class DailyPadView extends ItemView {
 	/** A task being dragged onto the move strip (or the 시간표): a Desk day line or a Pad 할 일 line. */
 	dragItem: PadDrag | null = null;
 	private moveStripEl!: HTMLElement;
+	private timelineEl!: HTMLElement;
+	private timeline: DayTimeline | null = null;
+	private sizeObserver: ResizeObserver | null = null;
 	/** The 결정 대기 line being dragged onto 개인 / 회사 할 일. */
 	private draggingPending: SourceLine | null = null;
 	/** Project id → 개인 / 회사, for project-linked Desk lines (from the milestone load). */
@@ -804,6 +809,9 @@ export class DailyPadView extends ItemView {
 		this.rootEl = this.contentEl.createDiv({ cls: "mylogs-daily-pad" });
 		mountAppNav(this);
 		if (Platform.isMobile) this.register(trackKeyboard(this.contentEl));
+		// Wide enough: the 시간표 sits beside the page (a right column) instead of in the flow.
+		this.sizeObserver = new ResizeObserver(() => this.rootEl.toggleClass("has-side-timeline", this.contentEl.clientWidth >= 1100 && this.plugin.settings.padShowTimeline));
+		this.sizeObserver.observe(this.contentEl);
 		this.buildSkeleton();
 
 		this.registerEvent(this.app.vault.on("modify", (f) => this.onFileEvent(f)));
@@ -814,6 +822,8 @@ export class DailyPadView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.timeline?.destroy();
+		this.sizeObserver?.disconnect();
 		await this.flushAll();
 		this.panels.forEach((p) => p.destroy());
 		this.panels = [];
@@ -829,6 +839,16 @@ export class DailyPadView extends ItemView {
 		this.emptyEl = this.rootEl.createDiv({ cls: "ml-empty-state" });
 		this.milestoneEl = this.rootEl.createDiv({ cls: "ml-panel ml-day-milestones" });
 		this.deskEl = this.rootEl.createDiv({ cls: "ml-panel ml-desk" });
+		this.timelineEl = this.rootEl.createDiv({ cls: "ml-panel ml-timeline" });
+		this.timeline?.destroy();
+		this.timeline = new DayTimeline({
+			date: this.date,
+			today: todayIso(),
+			getDrag: () => this.dragItem,
+			startDrag: (e, d, el) => this.startDrag(e, d, el),
+			endDrag: (el) => this.endDrag(el),
+			setTime: (d, time) => this.setLineTime(d, time),
+		});
 		this.wheelEl = this.rootEl.createDiv({ cls: "ml-panel ml-wheel" });
 		this.pendingEl = this.rootEl.createDiv({ cls: "ml-panel ml-pending" });
 		this.gridEl = this.rootEl.createDiv({ cls: "ml-grid" });
@@ -898,6 +918,7 @@ export class DailyPadView extends ItemView {
 		this.padExists = padText !== null;
 		this.renderEmptyState();
 		this.renderDesk(deskText);
+		this.renderTimeline(padText, deskText);
 		void this.renderWheel();
 		this.renderPending(padText);
 		this.gridEl.toggle(this.padExists);
@@ -914,7 +935,10 @@ export class DailyPadView extends ItemView {
 		const desk = this.deskPath();
 		const paths = [f.path, oldPath].filter(Boolean);
 		if (paths.some(path => path && watchesMilestoneProjects(this.plugin, path))) void this.refreshMilestones();
-		if (paths.includes(desk)) void this.readDesk().then((t) => this.renderDesk(t));
+		if (paths.includes(desk)) void this.readDesk().then(async (t) => {
+			this.renderDesk(t);
+			this.renderTimeline(await this.readPad(), t);
+		});
 		if (paths.includes(pad)) void this.onPadChanged();
 		const wr = wheelRoot(this.plugin.settings) + "/";
 		if (paths.some((p) => p && p.startsWith(wr) && !p.includes("/01 기록/") && !p.includes("/02 산출물/"))) void this.renderWheel();
@@ -1056,6 +1080,7 @@ export class DailyPadView extends ItemView {
 		if (text === null) return;
 		this.flywheelWeek = await this.readFlywheelWeek(text);
 		this.renderPending(text);
+		this.renderTimeline(text, await this.readDesk());
 		this.panels.forEach((p) => p.sync(text));
 	}
 
@@ -1279,6 +1304,88 @@ export class DailyPadView extends ItemView {
 		await this.flushAll();
 		const ok = await chooseDefer(this.plugin, this.date, x.section, x.tl, pick, todayIso(), date);
 		if (!ok) await this.refreshPad();
+	}
+
+	// ── 시간표 (일 보기, 2026-11-30) ──
+
+	/** The day's lines for the 시간표: the Desk day cell and 개인 / 회사 할 일 (by the side mode). */
+	private timelineEntries(padText: string | null, deskText: string | null): TimelineEntry[] {
+		const out: TimelineEntry[] = [];
+		const mode = this.plugin.settings.sideMode;
+		if (deskText !== null) {
+			const sec = findDaySection(deskText, this.date);
+			for (const sl of sec.found ? sec.lines : []) {
+				const it = sl.item;
+				if (!it || sl.indent > 0 || (it.kind !== "task" && it.kind !== "event")) continue;
+				if (it.status === "moved" || it.status === "cancelled") continue;
+				const side = lineSide(sl.line, this.scopeOf);
+				if (!shows(side, mode)) continue;
+				out.push({ item: it, time: parseTimeRange(it.time), drag: { kind: "desk", sl }, where: `Desk Calendar ${this.date}`, work: side === "회사" });
+			}
+		}
+		if (padText !== null) {
+			const s = this.plugin.settings.sections;
+			for (const [name, work] of [[s.today, false], [s.work, true]] as const) {
+				if ((work && mode === "개인") || (!work && mode === "회사")) continue;
+				const content = getSectionContent(padText, name);
+				if (!content) continue;
+				content.split("\n").forEach((line, offset) => {
+					const m = /^[-*+]\s+(.*)$/.exec(line);
+					if (!m || isFlywheelLine(line)) return;
+					const it = parseItem(m[1]);
+					if (!it.ok || (it.kind !== "task" && it.kind !== "event") || it.status === "moved" || it.status === "cancelled") return;
+					out.push({ item: it, time: parseTimeRange(it.time), drag: { kind: "pad", section: name, tl: { offset, line } }, where: name, work });
+				});
+			}
+		}
+		return out;
+	}
+
+	private renderTimeline(padText: string | null, deskText: string | null): void {
+		const el = this.timelineEl;
+		if (!el || !this.timeline) return;
+		const shown = this.plugin.settings.padShowTimeline;
+		this.rootEl.toggleClass("has-side-timeline", this.contentEl.clientWidth >= 1100 && shown);
+		el.toggleClass("is-collapsed", !shown);
+		if (!shown) {
+			el.empty();
+			timelineToggle(el, false, () => void this.toggleTimeline());
+			return;
+		}
+		this.timeline.render(el, this.timelineEntries(padText, deskText));
+		const tools = el.querySelector(".ml-panel-head")?.createDiv({ cls: "ml-panel-tools" });
+		if (tools) timelineToggle(tools, true, () => void this.toggleTimeline());
+	}
+
+	private async toggleTimeline(): Promise<void> {
+		this.plugin.settings.padShowTimeline = !this.plugin.settings.padShowTimeline;
+		await this.plugin.saveSettings();
+		this.renderTimeline(await this.readPad(), await this.readDesk());
+	}
+
+	/** Write a time ("" removes it) at the front of the line behind a drag: Desk day line or Pad line. */
+	private async setLineTime(d: PadDrag, time: string): Promise<void> {
+		if (d.kind === "desk") {
+			const c = await this.deskCtx(d.sl);
+			if (c) await deskSetTime(c, time);
+			return;
+		}
+		await this.flushAll();
+		const f = this.padFile();
+		if (!f) return;
+		let failed = false;
+		await this.app.vault.process(f, (data) => {
+			const r = setPadLineTime(data, d.section, d.tl, time, todayIso());
+			if (!r.ok) {
+				failed = true;
+				return data;
+			}
+			return r.text;
+		});
+		if (failed) {
+			new Notice("Daily Pad의 그 줄이 그새 바뀌었어요. 다시 불러왔어요.");
+			await this.onPadChanged();
+		}
 	}
 
 	// ── Desk Calendar panel ──

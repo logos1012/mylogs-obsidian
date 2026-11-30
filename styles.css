@@ -13150,3 +13150,220 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 .mylogs-daily-pad .is-dragging {
 	opacity: 0.45;
 }
+
+/* ───────── 0.53.0: Daily Pad 시간표 (일 보기) ───────── */
+.mylogs-daily-pad.has-side-timeline {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 330px;
+	column-gap: 28px;
+	align-items: start;
+	max-width: 1600px;
+}
+.mylogs-daily-pad.has-side-timeline > * {
+	grid-column: 1;
+}
+.mylogs-daily-pad.has-side-timeline > .ml-timeline {
+	grid-column: 2;
+	grid-row: 1 / span 40;
+	position: sticky;
+	top: 8px;
+}
+.mylogs-daily-pad .ml-timeline.is-collapsed {
+	display: flex;
+	justify-content: flex-end;
+	padding: 0;
+	border: none;
+	background: none;
+}
+.mylogs-daily-pad .ml-tl-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.mylogs-daily-pad .ml-tl-toggle-ic {
+	display: inline-flex;
+}
+.mylogs-daily-pad .ml-tl-toggle-ic svg {
+	width: 14px;
+	height: 14px;
+}
+.mylogs-daily-pad .ml-tl-sum {
+	margin-left: 8px;
+	font-size: 11.5px;
+	color: var(--ml-muted);
+}
+.mylogs-daily-pad .ml-tl-loose {
+	margin: 6px 0 10px;
+}
+.mylogs-daily-pad .ml-tl-loose-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--ml-muted);
+	margin-bottom: 4px;
+}
+.mylogs-daily-pad .ml-tl-count {
+	font-weight: 400;
+	padding: 0 6px;
+	border-radius: 9px;
+	background: var(--ml-line);
+}
+.mylogs-daily-pad .ml-tl-loose-empty {
+	font-size: 11.5px;
+	color: var(--ml-faint);
+}
+.mylogs-daily-pad .ml-tl-loose ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.mylogs-daily-pad .ml-tl-chip {
+	max-width: 100%;
+	padding: 2px 8px;
+	border-radius: 12px;
+	border: 1px solid var(--ml-line-strong);
+	background: var(--ml-bg);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: grab;
+}
+.mylogs-daily-pad .ml-tl-chip.is-work {
+	border-color: color-mix(in srgb, var(--ml-sat) 45%, transparent);
+}
+.mylogs-daily-pad .ml-tl-scroll {
+	max-height: min(70vh, 640px);
+	overflow-y: auto;
+	border-top: 1px solid var(--ml-line);
+}
+.mylogs-daily-pad.has-side-timeline .ml-tl-scroll {
+	max-height: calc(100vh - 260px);
+}
+.mylogs-daily-pad .ml-tl-grid {
+	position: relative;
+	margin-left: 44px;
+}
+.mylogs-daily-pad .ml-tl-hour {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 44px;
+	border-top: 1px solid var(--ml-line);
+}
+.mylogs-daily-pad .ml-tl-hour::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 22px;
+	border-top: 1px dotted var(--ml-line);
+}
+.mylogs-daily-pad .ml-tl-hl {
+	position: absolute;
+	left: -44px;
+	top: -7px;
+	width: 38px;
+	text-align: right;
+	font-size: 10.5px;
+	color: var(--ml-faint);
+	font-variant-numeric: tabular-nums;
+}
+.mylogs-daily-pad .ml-tl-lane {
+	position: absolute;
+	inset: 0;
+}
+.mylogs-daily-pad .ml-tl-block {
+	position: absolute;
+	box-sizing: border-box;
+	padding: 2px 6px;
+	border-radius: 5px;
+	overflow: hidden;
+	font-size: 11.5px;
+	line-height: 1.3;
+	background: color-mix(in srgb, var(--ml-accent) 16%, var(--ml-bg));
+	border-left: 3px solid var(--ml-accent);
+	color: var(--ml-ink);
+	cursor: grab;
+}
+.mylogs-daily-pad .ml-tl-block.is-work {
+	background: color-mix(in srgb, var(--ml-sat) 15%, var(--ml-bg));
+	border-left-color: var(--ml-sat);
+}
+.mylogs-daily-pad .ml-tl-block.is-event {
+	background: color-mix(in srgb, var(--ml-ink) 7%, var(--ml-bg));
+	border-left-color: var(--ml-muted);
+}
+.mylogs-daily-pad .ml-tl-block.s-done {
+	opacity: 0.5;
+}
+.mylogs-daily-pad .ml-tl-block.s-done .ml-tl-bn {
+	text-decoration: line-through;
+}
+.mylogs-daily-pad .ml-tl-block.is-open-end {
+	border-bottom: 1px dashed var(--ml-line-strong);
+}
+.mylogs-daily-pad .ml-tl-bt {
+	font-size: 10px;
+	color: var(--ml-muted);
+	font-variant-numeric: tabular-nums;
+}
+.mylogs-daily-pad .ml-tl-bn {
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.mylogs-daily-pad .ml-tl-resize {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 6px;
+	cursor: ns-resize;
+}
+.mylogs-daily-pad .ml-tl-block:hover .ml-tl-resize {
+	background: color-mix(in srgb, var(--ml-ink) 12%, transparent);
+}
+.mylogs-daily-pad .ml-tl-block.is-resizing {
+	z-index: 3;
+	box-shadow: var(--shadow-s);
+}
+.mylogs-daily-pad .ml-tl-ghost {
+	position: absolute;
+	left: 1px;
+	right: 2px;
+	box-sizing: border-box;
+	padding: 2px 6px;
+	border-radius: 5px;
+	border: 1.5px dashed var(--ml-accent);
+	background: color-mix(in srgb, var(--ml-accent) 10%, transparent);
+	font-size: 10.5px;
+	color: var(--ml-accent);
+	pointer-events: none;
+	z-index: 4;
+}
+.mylogs-daily-pad .ml-tl-now {
+	position: absolute;
+	left: -4px;
+	right: 0;
+	height: 0;
+	border-top: 2px solid var(--ml-sun);
+	z-index: 2;
+	pointer-events: none;
+}
+.mylogs-daily-pad .ml-tl-now::before {
+	content: "";
+	position: absolute;
+	left: -4px;
+	top: -5px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--ml-sun);
+}

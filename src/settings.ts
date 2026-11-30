@@ -79,6 +79,8 @@ export interface MyLogsSettings {
 	wallHidePast: boolean;
 	/** Wall Calendar: hide 완료 (done tasks, achieved milestones, done Desk tasks). Remembered. */
 	wallHideDone: boolean;
+	/** Daily Pad: show the 시간표 (hour grid, 2026-11-30). Remembered. */
+	padShowTimeline: boolean;
 	/** Desk month view: show past weeks of the current month unfolded (off = folded to one line, 2026-11-30). */
 	deskShowPastWeeks: boolean;
 	/** Desk Calendar: show 일정 (timed lines and #행사) — the 「일정」 toggle (screen only; remembered). */
@@ -147,6 +149,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	projectScheduleHideDone: true,
 	deskShowTasks: false,
 	deskShowPastWeeks: false,
+	padShowTimeline: true,
 	deskShowEvents: true,
 	wallShow: { milestone: true, event: true, task: true },
 	wallHidePast: false,

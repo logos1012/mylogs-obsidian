@@ -15,15 +15,18 @@ import type { RecordingHost } from "./recorder.ts";
 import { MORE_TOOLS } from "./tools-more.ts";
 import { MAIN_SECTION_KEYS } from "../settings.ts";
 import { addDays, findDaySection, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE, toIsoDate } from "../parser.ts";
-import { appendToSection, dailyPadSkeleton, findSection, sectionLineRange, setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
-import { togglePending } from "../pending/actions.ts";
+import { appendToSection, dailyPadSkeleton, findSection, getSectionContent, sectionLineRange, setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
+import { deferPadTask, togglePending } from "../pending/actions.ts";
+import { deferLabel, type DeferTarget, setPadLineTime } from "../pending/defer.ts";
+import { normalizeTime } from "../line-edit.ts";
+import { movedCount } from "../desk/ops.ts";
 import { changeProjectTask, loadProjectTasks, newTaskId, type ScheduleTarget, targetLabel, toggleLinkedProjectTask } from "../projects/task-actions.ts";
 import { deskMonthPath, logDeskChange } from "../desk/actions.ts";
 import { wallYearSkeleton } from "../desk/ops.ts";
 import { addIndexChange, formatNewLine, insertIntoDesk, insertIntoMonth } from "../wall/edit.ts";
 import { putIntoDrawer } from "../drawer/actions.ts";
 import { DRAWER_SECTIONS, type DrawerSection } from "../drawer/model.ts";
-import { createGoalFlow, readGoals, readProject, saveGoalScope } from "../pinboard/create-actions.ts";
+import { createGoalFlow, exclusive, readGoals, readProject, saveGoalScope } from "../pinboard/create-actions.ts";
 import { inputSide, setSide, type Side } from "../side.ts";
 import { hubOutline, hubRows, type ProjectTask } from "../projects/tasks.ts";
 import { applySchedule } from "../projects/schedule-dnd.ts";
@@ -187,6 +190,66 @@ export const LUMI_TOOLS: LumiTool[] = [
 			const f = await ensurePad(ctx, date);
 			await ctx.host.app.vault.process(f, (t) => setFrontmatterScalar(appendToSection(t, name, line), "updated", ctx.today));
 			return `${date === ctx.today ? "" : `${date} `}${section}에 넣었어요: 「${short(text)}」`;
+		},
+	},
+	{
+		name: "pad_task",
+		description:
+			"그날 Daily Pad의 개인 할 일·회사 할 일 줄 하나 다루기(화면의 넘기기·시간표와 같다). text는 할 일 문구 일부, date는 그 Daily Pad 날짜(비우면 오늘). action: inbox(그 달 Desk 인박스로) | tomorrow(내일로) | day(date_to로) | wall(to_month: 먼 달 — Desk 파일이 없으면 Wall Calendar, 있으면 그 달 인박스) | time(time: 10:00 또는 10:00~12:00, 빈 문자열이면 시각 빼기). 미룬 줄은 [>] … → 보낸 곳 (moved:: n+1)으로 남는다. Desk Calendar에서 온 그날 일은 desk_item(edit의 time, day)으로 한다.",
+		shape: {
+			text: z.string().min(1),
+			date: isoDate.optional(),
+			action: z.enum(["inbox", "tomorrow", "day", "wall", "time"]),
+			date_to: isoDate.optional(),
+			to_month: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+			time: z.string().optional(),
+		},
+		async run(ctx, a) {
+			const date = (a.date as string) || ctx.today;
+			const s = ctx.host.settings;
+			const pad = fileAt(ctx, padPath(ctx, date));
+			if (!pad) throw new Error(`${date} Daily Pad가 없어요.`);
+			const text = await ctx.host.app.vault.read(pad);
+			const want = normalizeForMatch(String(a.text));
+			const hits: { section: string; offset: number; line: string }[] = [];
+			for (const name of [s.sections.today, s.sections.work]) {
+				const content = getSectionContent(text, name);
+				(content ?? "").split("\n").forEach((line, offset) => {
+					if (/^[-*+]\s/.test(line) && normalizeForMatch(line).includes(want)) hits.push({ section: name, offset, line });
+				});
+			}
+			if (!hits.length) throw new Error(`${date} 개인·회사 할 일에 「${String(a.text)}」에 맞는 줄이 없어요.`);
+			if (hits.length > 1) throw new Error(`여러 줄이 맞아요. 더 구체적으로 불러 주세요: ${hits.map((h) => h.line.trim()).join(" / ")}`);
+			const h = hits[0];
+			const ref = { offset: h.offset, line: h.line };
+			if (a.action === "time") {
+				const t = normalizeTime(String(a.time ?? ""));
+				if (t === null) throw new Error("time은 HH:MM 또는 HH:MM~HH:MM이에요.");
+				let failed = "";
+				await ctx.host.app.vault.process(pad, (d) => {
+					const r = setPadLineTime(d, h.section, ref, t, ctx.today);
+					if (!r.ok) {
+						failed = r.reason;
+						return d;
+					}
+					return r.text;
+				});
+				if (failed) throw new Error("그 줄이 그새 바뀌었어요. 다시 불러 주세요.");
+				return t ? `「${h.line.trim()}」 시각 ${t}` : `「${h.line.trim()}」 시각을 뺐어요.`;
+			}
+			if (movedCount(h.line) >= 2) throw new Error("세 번째로 미루는 일이에요. 먼저 의무·가치(꼭 해야 하나, 할 가치가 있나)를 사용자에게 묻고, 놓아주기나 쪼개기도 함께 제안해 주세요. 사용자가 그래도 옮기겠다면 화면에서 옮겨요.");
+			let target: DeferTarget;
+			if (a.action === "inbox") target = { kind: "inbox", month: date.slice(0, 7) };
+			else if (a.action === "tomorrow") target = { kind: "day", date: addDays(date, 1) };
+			else if (a.action === "day") {
+				if (!a.date_to || String(a.date_to) <= date) throw new Error("date_to에 이 날보다 뒤의 날짜를 주세요.");
+				target = { kind: "day", date: String(a.date_to) };
+			} else {
+				if (!a.to_month || String(a.to_month) <= date.slice(0, 7)) throw new Error("to_month에 다음 달 이후(YYYY-MM)를 주세요.");
+				target = { kind: "wall", month: String(a.to_month) };
+			}
+			await exclusive(ctx.host, () => deferPadTask(ctx.host, date, h.section, ref, target, ctx.today));
+			return `「${h.line.trim()}」 → ${deferLabel(target)}`;
 		},
 	},
 	{

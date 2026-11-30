@@ -19,6 +19,7 @@ import { detectEol, findSection, locateLine, sectionLineRange, setFrontmatterSca
 import { appendLines, markCancelled, markMoved, movedCount, sectionItems, touchUpdated } from "../desk/ops.ts";
 import { normKey } from "../desk/model.ts";
 import { forwardCopy, type TextResult } from "./ops.ts";
+import { setLead, TIME_LEAD_RE } from "../line-edit.ts";
 
 /** `wall`: a month with no Desk Calendar file yet — the Wall Calendar's `## YYYY-MM` (「미래로」, 2026-11-30). */
 export type DeferTarget = { kind: "inbox"; month: string } | { kind: "day"; date: string } | { kind: "wall"; month: string };
@@ -134,4 +135,19 @@ export function putDeskCopy(deskText: string, target: DeferTarget, copy: string,
 /** One line for the Daily Pad Index change log. */
 export function describeDefer(text: string, section: string, target: DeferTarget, moved: number): string {
 	return `${section} 「${text}」 → ${target.kind === "wall" ? "" : "Desk Calendar "}${deferLabel(target)} (moved:: ${moved + 1})`;
+}
+
+/**
+ * 시간표: set (or with "" remove) the leading time of a Pad line (+ `updated`). Any list line of
+ * the section (open or closed task, event), so a block can be moved after it is done too.
+ */
+export function setPadLineTime(text: string, section: string, ref: PadLineRef, time: string, today: string): TextResult {
+	const idx = locatePadLine(text, section, ref);
+	if (idx === -1) return fail("line-changed");
+	const lines = splitLinesKeepEol(text);
+	const cur = stripEol(lines[idx]);
+	const m = /^(\s*[-*+]\s+)(.*)$/.exec(cur);
+	if (!m) return fail("not-a-list-line");
+	lines[idx] = m[1] + setLead(m[2], time, TIME_LEAD_RE) + lines[idx].slice(cur.length);
+	return { ok: true, text: setFrontmatterScalar(lines.join(""), "updated", today) };
 }
