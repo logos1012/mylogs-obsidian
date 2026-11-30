@@ -95,7 +95,8 @@ const PENDING_MIME = "application/x-mylogs-pending";
 const SECTION_HINT: Record<MainSectionKey, string> = {
 	today: "오늘 새로 생긴 개인 일",
 	work: "오늘 새로 생긴 회사 일 · 칸이 곧 구분이라 #회사는 붙이지 않아요",
-	memo: "떠오른 것, 긴 생각도 여기에",
+	memo: "떠오른 것, 긴 생각도 여기에 · 개인",
+	workMemo: "회사 일로 떠오른 것 · 칸이 곧 구분이라 #회사는 붙이지 않아요",
 	log: "그날의 기록",
 	refs: "링크, 파일, 참고 자료",
 };
@@ -104,6 +105,7 @@ const SECTION_PLACEHOLDER: Record<MainSectionKey, string> = {
 	today: "- [ ] 할 일",
 	work: "- [ ] 회사 할 일",
 	memo: "- 떠오른 것",
+	workMemo: "- 회사 일로 떠오른 것",
 	log: "- 09:00 있었던 일",
 	refs: "- [제목](https://…) 한 줄 설명",
 };
@@ -292,7 +294,9 @@ class SectionPanel {
 		this.el = parent.createDiv({ cls: `ml-panel ml-section ml-section-${this.key}` });
 		const head = this.el.createDiv({ cls: "ml-panel-head" });
 		const titles = head.createDiv({ cls: "ml-panel-titles" });
-		tip(titles.createEl("h3", { cls: "ml-panel-title", text: this.name }), SECTION_HINT[this.key]);
+		// 전체 mode shows both memos: 「메모」 reads 「개인 메모」 there (the heading in the file stays 「메모」).
+		const label = this.key === "memo" && this.view.plugin.settings.sideMode === "전체" ? `개인 ${this.name}` : this.name;
+		tip(titles.createEl("h3", { cls: "ml-panel-title", text: label }), SECTION_HINT[this.key]);
 		const tools = head.createDiv({ cls: "ml-panel-tools" });
 		this.statusEl = tools.createSpan({ cls: "ml-save-status" });
 		this.editBtn = tools.createEl("button", { cls: "ml-btn ml-btn-ghost ml-edit-btn", text: "편집", attr: { type: "button" } });
@@ -374,7 +378,7 @@ class SectionPanel {
 		const md = this.bodyEl.createDiv({ cls: "ml-md markdown-rendered" });
 		await MarkdownRenderer.render(this.view.app, content, md, this.view.padPath(), this.renderChild);
 		this.wireCheckboxes(md, content);
-		if (this.key === "memo") void this.view.decorateMemo(md, content, this.name);
+		if (this.key === "memo" || this.key === "workMemo") void this.view.decorateMemo(md, content, this.name);
 	}
 
 	/** Make rendered task checkboxes write `[ ]`↔`[x]` into the Daily Pad file. */
@@ -486,7 +490,7 @@ class SectionPanel {
 			this.scheduleSave();
 		});
 		ta.addEventListener("keydown", (e) => {
-			if (this.key === "memo" && e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+			if ((this.key === "memo" || this.key === "workMemo") && e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
 				if (e.isComposing || e.keyCode === 229) return; // 한글 조합 중
 				e.preventDefault();
 				e.stopPropagation();
@@ -506,7 +510,7 @@ class SectionPanel {
 				void this.exitEdit();
 			}, 120);
 		});
-		if (this.key === "memo" && Platform.isMobile) this.mountIndentTools();
+		if ((this.key === "memo" || this.key === "workMemo") && Platform.isMobile) this.mountIndentTools();
 		ta.focus();
 		ta.selectionStart = ta.selectionEnd = ta.value.length;
 	}
@@ -858,8 +862,8 @@ export class DailyPadView extends ItemView {
 		this.gridEl = this.rootEl.createDiv({ cls: "ml-grid" });
 		const mode = this.plugin.settings.sideMode;
 		for (const key of MAIN_SECTION_KEYS) {
-			// 개인 / 회사 mode: only that side's task section (전체: both).
-			if ((key === "today" && mode === "회사") || (key === "work" && mode === "개인")) continue;
+			// 개인 / 회사 mode: only that side's task and memo sections (전체: both).
+			if (((key === "today" || key === "memo") && mode === "회사") || ((key === "work" || key === "workMemo") && mode === "개인")) continue;
 			const p = new SectionPanel(this, key);
 			p.mount(this.gridEl);
 			this.panels.push(p);

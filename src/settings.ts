@@ -9,7 +9,9 @@ export interface SectionNames {
 	today: string;
 	/** Daily Pad 「회사 할 일」 (2026-10-28; `today` is 「개인 할 일」). */
 	work: string;
+	/** 「메모」 is the 개인 memo (no marker = 개인); 「회사 메모」 the 회사 one (2026-11-30). */
 	memo: string;
+	workMemo: string;
 	log: string;
 	refs: string;
 }
@@ -141,6 +143,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 		today: "개인 할 일",
 		work: "회사 할 일",
 		memo: "메모",
+		workMemo: "회사 메모",
 		log: "로그",
 		refs: "자료",
 	},
@@ -199,7 +202,7 @@ function migrateSections(x: SectionNames): SectionNames {
 export const LEGACY_TODAY = "오늘 할 일";
 
 /** The fixed section keys, in display and skeleton order. */
-export const MAIN_SECTION_KEYS = ["today", "work", "memo", "log", "refs"] as const;
+export const MAIN_SECTION_KEYS = ["today", "work", "memo", "workMemo", "log", "refs"] as const;
 export type MainSectionKey = (typeof MAIN_SECTION_KEYS)[number];
 
 export function cleanFolder(p: string): string {
@@ -394,7 +397,8 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		};
 		section("개인 할 일", "today");
 		section("회사 할 일", "work");
-		section("메모", "memo");
+		section("메모 (개인)", "memo");
+		section("회사 메모", "workMemo");
 		section("로그", "log");
 		section("자료", "refs");
 		section("결정 대기", "pending", "이 섹션이 파일에 있을 때만 화면 맨 위에 보입니다.");

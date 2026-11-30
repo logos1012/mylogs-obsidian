@@ -66,8 +66,8 @@ export interface LumiTool {
 	run: (ctx: ToolCtx, args: Record<string, unknown>) => Promise<string>;
 }
 
-const PAD_SECTIONS = ["개인 할 일", "회사 할 일", "결정 대기", "메모", "로그"] as const;
-const SECTION_KEY: Record<(typeof PAD_SECTIONS)[number], "today" | "work" | "pending" | "memo" | "log"> = { "개인 할 일": "today", "회사 할 일": "work", "결정 대기": "pending", 메모: "memo", 로그: "log" };
+const PAD_SECTIONS = ["개인 할 일", "회사 할 일", "결정 대기", "메모", "회사 메모", "로그"] as const;
+const SECTION_KEY: Record<(typeof PAD_SECTIONS)[number], "today" | "work" | "pending" | "memo" | "workMemo" | "log"> = { "개인 할 일": "today", "회사 할 일": "work", "결정 대기": "pending", 메모: "memo", "회사 메모": "workMemo", 로그: "log" };
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();

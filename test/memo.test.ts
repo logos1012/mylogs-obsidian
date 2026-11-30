@@ -10,3 +10,13 @@ test("빠른 메모: each line a list line; written lists stay; appended to 메�
 	const pad = "## 개인 할 일\n\n## 메모\n- 아침 생각\n\n## 로그\n";
 	assert.equal(appendToSection(pad, "메모", memoLines("점심 때 떠오름").join("\n")), "## 개인 할 일\n\n## 메모\n- 아침 생각\n- 점심 때 떠오름\n\n## 로그\n");
 });
+
+test("회사 메모: an older pad without the section gets it right under 「메모」", () => {
+	const pad = "## 개인 할 일\n\n## 회사 할 일\n\n## 메모\n- 아침 생각\n\n## 로그\n- 09:12 출근\n\n## 자료\n";
+	assert.equal(
+		appendToSection(pad, "회사 메모", "- 견적서 양식 바꾸기"),
+		"## 개인 할 일\n\n## 회사 할 일\n\n## 메모\n- 아침 생각\n\n## 회사 메모\n- 견적서 양식 바꾸기\n\n## 로그\n- 09:12 출근\n\n## 자료\n",
+	);
+	const again = appendToSection(appendToSection(pad, "회사 메모", "- 하나"), "회사 메모", "- 둘");
+	assert.match(again, /## 회사 메모\n- 하나\n- 둘\n\n## 로그/);
+});

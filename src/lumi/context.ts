@@ -93,7 +93,7 @@ export async function buildContext(app: App, s: MyLogsSettings, screen: LumiScre
 	const elements = (await loadWheelCached({ app, settings: s })).elements;
 	const lines = [
 		`오늘: ${date}`,
-		`개인/회사 모드: ${s.sideMode} — 사용자가 따로 말하지 않으면 새 할 일은 ${s.sideMode === "회사" ? "회사(Daily Pad 회사 할 일, Wall·Desk 줄 끝 #회사)" : "개인(표시 없음)"}로 넣는다. 다른 쪽이 분명하면 그쪽.`,
+		`개인/회사 모드: ${s.sideMode} — 사용자가 따로 말하지 않으면 새 할 일은 ${s.sideMode === "회사" ? "회사(Daily Pad 회사 할 일, Wall·Desk 줄 끝 #회사)" : "개인(표시 없음)"}로 넣는다. 메모도 같다: 개인은 Daily Pad 「메모」, 회사는 「회사 메모」(#회사 붙이지 않음). 다른 쪽이 분명하면 그쪽.`,
 		screen ? `사용자가 지금 보고 있는 화면: ${screen.label}${screen.item ? ` · ${screen.item}` : ""}` : "",
 		"",
 		FOLDER_MAP,
