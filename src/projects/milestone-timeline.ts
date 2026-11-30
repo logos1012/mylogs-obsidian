@@ -19,20 +19,70 @@ export interface TimelineCallbacks {
 	setDue: (item: Milestone, due: string) => void;
 	toggleDone: (item: Milestone) => void;
 	edit: (item: Milestone) => void;
+	/** Draw the section again (전체 화면 on / off). */
+	repaint: () => void;
 }
 
 export interface TimelineState {
 	/** Pixels per day. */
 	zoom?: number;
 	scrollLeft?: number;
+	/** Zoom / scroll of the 전체 화면 overlay (its own, so closing it leaves the page as it was). */
+	fullView?: TimelineState;
 }
 
-const ROW = 34;
-const GROUP = 26;
+type TimelineInput = { key: string; items: Milestone[]; today: string; started?: string; hubText?: string; tasks?: ProjectTask[]; state: TimelineState; cb: TimelineCallbacks };
+
+/**
+ * The open 전체 화면 overlay (one at a time). It lives apart from the page: the page may redraw
+ * underneath (a save, a resize) and the overlay is then drawn again with the new data.
+ */
+let overlay: { key: string; el: HTMLElement; redraw: (o: TimelineInput) => void; off: () => void } | null = null;
+export function closeMilestoneTimelineOverlay(): void {
+	closeOverlay();
+}
+function closeOverlay(): void {
+	overlay?.off();
+	overlay?.el.remove();
+	overlay = null;
+}
+
+function openOverlay(origin: HTMLElement, o: TimelineInput): void {
+	closeOverlay();
+	const el = document.body.createDiv({ cls: "mylogs-projects pf-mstl-overlay" });
+	el.addEventListener("click", (e) => {
+		if (e.target === el) closeOverlay();
+	});
+	const onKey = (e: KeyboardEvent) => {
+		if (e.key === "Escape") {
+			e.preventDefault();
+			e.stopPropagation();
+			closeOverlay();
+		}
+	};
+	document.addEventListener("keydown", onKey, true);
+	// The Projects tab went away: the overlay goes too (the page itself may redraw freely).
+	const leaf = origin.closest(".workspace-leaf");
+	const watch = window.setInterval(() => {
+		if (leaf && !leaf.isConnected) closeOverlay();
+	}, 800);
+	const redraw = (next: TimelineInput) => {
+		el.empty();
+		draw(el, next, true);
+	};
+	overlay = { key: o.key, el, redraw, off: () => (document.removeEventListener("keydown", onKey, true), window.clearInterval(watch)) };
+	redraw(o);
+}
+
+export function renderMilestoneTimeline(parent: HTMLElement, o: TimelineInput): void {
+	draw(parent, o, false);
+	if (overlay?.key === o.key) overlay.redraw(o);
+}
 const ZOOMS: [string, number][] = [["주", 30], ["월", 9], ["분기", 3.2]];
 
-export function renderMilestoneTimeline(parent: HTMLElement, o: { items: Milestone[]; today: string; started?: string; hubText?: string; tasks?: ProjectTask[]; state: TimelineState; cb: TimelineCallbacks }): void {
-	const { items, today, state, cb } = o;
+function draw(parent: HTMLElement, o: TimelineInput, full: boolean): void {
+	const { items, today, cb } = o;
+	const state = full ? (o.state.fullView ??= {}) : o.state;
 	const ms = items.filter((i) => milestoneKind(i) === "milestone");
 	const metrics = items.filter((i) => milestoneKind(i) === "metric");
 	const dotsOf = new Map<number, { dots: TaskDot[]; undated: number }>();
@@ -40,8 +90,13 @@ export function renderMilestoneTimeline(parent: HTMLElement, o: { items: Milesto
 	const dates = [...items.flatMap((i) => (i.due ? [i.due] : [])), ...[...dotsOf.values()].flatMap((d) => d.dots.map((x) => x.date))];
 	const range = timelineRange(dates, today, o.started);
 	let zoom = state.zoom ?? 9;
+	const ROW = full ? 40 : 34;
+	const GROUP = full ? 30 : 26;
+	const labelMax = full ? 40 : 18;
+	const capMax = full ? 28 : 14;
+	const host = parent;
 
-	const root = parent.createDiv({ cls: "pf-mstl" });
+	const root = host.createDiv({ cls: `pf-mstl${full ? " is-full" : ""}` });
 	const bar = root.createDiv({ cls: "pf-mstl-bar" });
 	const seg = bar.createDiv({ cls: "pf-mstl-zoom" });
 	const zoomBtns = ZOOMS.map(([label, z]) => {
@@ -54,6 +109,13 @@ export function renderMilestoneTimeline(parent: HTMLElement, o: { items: Milesto
 	const toToday = bar.createEl("button", { cls: "pf-mstl-btn", text: "오늘", attr: { type: "button" } });
 	tip(minus, "더 넓게 보기 (⌘/Ctrl + 휠도 돼요)");
 	tip(plus, "더 자세히 보기");
+	const fullBtn = bar.createEl("button", { cls: "pf-mstl-btn pf-mstl-full", text: full ? "✕ 닫기" : "⤢ 전체 화면", attr: { type: "button" } });
+	tip(fullBtn, full ? "전체 화면 닫기 (Esc)" : "타임라인을 크게 봐요");
+	fullBtn.addEventListener("click", (e) => {
+		e.stopPropagation();
+		if (full) closeOverlay();
+		else openOverlay(parent, o);
+	});
 	const legend = bar.createDiv({ cls: "pf-mstl-legend" });
 	legend.createSpan({ cls: "pf-mstl-key is-ms", text: "◆ 마일스톤" });
 	legend.createSpan({ cls: "pf-mstl-key is-metric", text: "◎ 성과 지표" });
@@ -86,7 +148,7 @@ export function renderMilestoneTimeline(parent: HTMLElement, o: { items: Milesto
 		const measure = metric ? metricMeasure(it) : null;
 		const st = markState(it, today, !!measure?.reached);
 		const lab = labels.createDiv({ cls: `pf-mstl-label s-${st}` });
-		lab.createSpan({ cls: "pf-mstl-label-t", text: shortLabel(it.text, 18) });
+		lab.createSpan({ cls: "pf-mstl-label-t", text: shortLabel(it.text, labelMax) });
 		lab.createSpan({ cls: `pf-mstl-label-d s-${st}`, text: dueLabel(it, today, !!measure?.reached) });
 		const full = [it.text, it.due ? `목표일 ${it.due}` : "목표일 없음", metric && measure ? `값 ${measure.text}` : "", ...(metric ? [] : [((d) => (d && (d.dots.length || d.undated) ? `할 일 ${d.dots.length + d.undated}개${d.undated ? ` (날짜 없음 ${d.undated})` : ""}` : "연결된 할 일 없음"))(dotsOf.get(it.line))])].filter(Boolean).join("\n");
 		tip(lab, full);
@@ -117,7 +179,7 @@ export function renderMilestoneTimeline(parent: HTMLElement, o: { items: Milesto
 		const mk = lane.createDiv({ cls: `pf-mstl-mark ${metric ? "is-metric" : "is-ms"} s-${st}`, attr: { tabindex: "0", role: "button" } });
 		mk.createSpan({ cls: "pf-mstl-shape" });
 		const cap = mk.createSpan({ cls: "pf-mstl-cap" });
-		cap.createSpan({ cls: "pf-mstl-cap-t", text: shortLabel(it.text, 14) });
+		cap.createSpan({ cls: "pf-mstl-cap-t", text: shortLabel(it.text, capMax) });
 		cap.createSpan({ cls: "pf-mstl-cap-d", text: metric && measure ? measure.text : dueLabel(it, today) });
 		tip(mk, full + (cb.readOnly || Platform.isMobile ? "" : "\n끌어서 목표일 옮기기 · 눌러서 메뉴"));
 		placed.push({ el: mk, day: dayNum(it.due) });
@@ -242,6 +304,35 @@ export function renderMilestoneTimeline(parent: HTMLElement, o: { items: Milesto
 		{ passive: false },
 	);
 	scroll.addEventListener("scroll", () => (state.scrollLeft = scroll.scrollLeft));
+	// Grab the date header (or any empty part of the chart) and drag sideways to move through the dates.
+	scroll.addEventListener("pointerdown", (e) => {
+		if (e.button !== 0 || (e.target as HTMLElement).closest(".pf-mstl-mark, .pf-mstl-dot, .pf-mstl-start")) return;
+		const startX = e.clientX;
+		const startLeft = scroll.scrollLeft;
+		let panning = false;
+		const move = (me: PointerEvent) => {
+			if (!panning && Math.abs(me.clientX - startX) < 3) return;
+			if (!panning) {
+				panning = true;
+				try {
+					scroll.setPointerCapture(e.pointerId);
+				} catch {
+					/* not a live pointer */
+				}
+				root.addClass("is-panning");
+			}
+			scroll.scrollLeft = startLeft - (me.clientX - startX);
+		};
+		const up = () => {
+			scroll.removeEventListener("pointermove", move);
+			scroll.removeEventListener("pointerup", up);
+			scroll.removeEventListener("pointercancel", up);
+			root.removeClass("is-panning");
+		};
+		scroll.addEventListener("pointermove", move);
+		scroll.addEventListener("pointerup", up);
+		scroll.addEventListener("pointercancel", up);
+	});
 	layout();
 	window.requestAnimationFrame(() => {
 		scroll.scrollLeft = state.scrollLeft ?? Math.max(0, x(dayNum(today)) - scroll.clientWidth / 3);

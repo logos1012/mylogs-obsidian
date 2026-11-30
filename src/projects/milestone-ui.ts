@@ -7,7 +7,7 @@ import type { Project } from "./model.ts";
 import { formatMetricValue, metricMeasure, milestoneKind, milestoneSplit, milestoneSummary, type MilestoneChange, type Milestone } from "./milestones.ts";
 import { aimIds, calendarStateOf, linkedRows, milestoneTaskProgress, readyToConfirm, recommendLinks, reviewNotes, type LinkChange } from "./milestone-links.ts";
 import { hubTopRows, type HubTopRow, type ProjectTask } from "./tasks.ts";
-import { renderMilestoneTimeline, type TimelineState } from "./milestone-timeline.ts";
+import { closeMilestoneTimelineOverlay, renderMilestoneTimeline, type TimelineState } from "./milestone-timeline.ts";
 
 /**
  * 마일스톤 ↔ 할 일 연결 (0.51.0). Given only where the project's 할 일 are loaded (the workspace);
@@ -119,12 +119,13 @@ export function renderMilestones(parent: HTMLElement, p: Project, state: Milesto
 		}
 		if (asTimeline && items.length) {
 			renderMilestoneTimeline(body, {
-				items, today: todayIsoLocal(), started: p.started || undefined, hubText: links?.hubText, tasks: links?.tasks, state: (state.timeline ??= {}),
+				key: p.path, items, today: todayIsoLocal(), started: p.started || undefined, hubText: links?.hubText, tasks: links?.tasks, state: (state.timeline ??= {}),
 				cb: {
 					readOnly: !!p.archived || locked,
 					setDue: (item, due) => void commit({ kind: "edit", line: item.line, text: item.text, due }, source),
 					toggleDone: item => void commit({ kind: "check", line: item.line, done: !item.done }, source),
-					edit: item => { state.editor = { line: item.line, text: item.text, source, due: item.due, dueIssue: item.dueIssue }; state.error = ""; paint(true); },
+					edit: item => { closeMilestoneTimelineOverlay(); state.editor = { line: item.line, text: item.text, source, due: item.due, dueIssue: item.dueIssue }; state.error = ""; paint(true); },
+					repaint: () => paint(),
 				},
 			});
 		}

@@ -14016,3 +14016,69 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 .is-mobile .mylogs-projects .pf-milestones .pf-ms-viewsw button,
 .is-mobile .mylogs-projects .pf-milestones .pf-mstl-zoom button,
 .is-mobile .mylogs-projects .pf-milestones .pf-mstl-btn { height: 34px; }
+
+/* 0.54.1: 타임라인 — 날짜 끌어서 옮기기, 전체 화면 */
+.pf-mstl-scroll { cursor: grab; touch-action: pan-y; }
+.pf-mstl.is-panning .pf-mstl-scroll { cursor: grabbing; user-select: none; }
+.pf-mstl-axis { cursor: grab; }
+.pf-mstl.is-panning .pf-mstl-axis { cursor: grabbing; }
+.pf-mstl-full { margin-left: 4px; }
+.mylogs-projects .pf-milestones .pf-mstl-btn.pf-mstl-full { min-height: 0; height: 26px; }
+.pf-mstl-away {
+	padding: 14px;
+	border: 1px dashed var(--background-modifier-border);
+	border-radius: 10px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	text-align: center;
+	cursor: pointer;
+	margin: 4px 0 10px;
+}
+.pf-mstl-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: var(--layer-modal, 50);
+	background: color-mix(in srgb, var(--background-primary) 40%, rgba(0, 0, 0, 0.45));
+	display: flex;
+	padding: 28px;
+	box-sizing: border-box;
+}
+.pf-mstl.is-full {
+	flex: 1;
+	margin: 0;
+	display: flex;
+	flex-direction: column;
+	box-shadow: var(--shadow-l);
+	min-height: 0;
+}
+.pf-mstl.is-full .pf-mstl-bar { padding: 8px 12px; }
+.pf-mstl.is-full .pf-mstl-wrap {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	grid-template-columns: 340px minmax(0, 1fr);
+	align-items: start;
+}
+.pf-mstl.is-full .pf-mstl-label { font-size: 13.5px; }
+.pf-mstl.is-full .pf-mstl-cap { font-size: 12.5px; max-width: 360px; }
+.pf-mstl.is-full .pf-mstl-zoom button,
+.pf-mstl.is-full .pf-mstl-btn { height: 28px; }
+/* overlay: full window, whatever the Projects page container rules say */
+.mylogs-projects.pf-mstl-overlay {
+	position: fixed;
+	inset: 0;
+	max-width: none;
+	width: auto;
+	height: auto;
+	margin: 0;
+	padding: 28px;
+	overflow: hidden;
+}
+.pf-mstl-today span {
+	top: 42px !important;
+	left: 3px;
+	white-space: nowrap;
+	padding: 0 3px;
+	border-radius: 3px;
+	background: var(--background-primary);
+}
