@@ -13562,3 +13562,35 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 .mylogs-wall-calendar.is-inbox-drag .wc-month:not(.is-past) {
 	background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
 }
+
+/* 0.54.1: 빠른 메모 개인 / 회사 */
+.mylogs-quick-memo-side {
+	display: inline-flex;
+	gap: 2px;
+	margin-top: 8px;
+	padding: 2px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: var(--background-secondary);
+}
+.mylogs-quick-memo button.mylogs-quick-memo-side-btn {
+	height: 26px;
+	padding: 0 12px;
+	border: none;
+	box-shadow: none;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	cursor: pointer;
+}
+.mylogs-quick-memo button.mylogs-quick-memo-side-btn.is-on.is-personal {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: 600;
+}
+.mylogs-quick-memo button.mylogs-quick-memo-side-btn.is-on.is-work {
+	background: var(--color-blue);
+	color: #fff;
+	font-weight: 600;
+}

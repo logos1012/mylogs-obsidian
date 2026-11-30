@@ -120,7 +120,7 @@ function scanTopHeadings(text: string): { index: number; level: number; name: st
 export const SECTION_FALLBACK: Record<string, string> = { "개인 할 일": "오늘 할 일" };
 
 /** Where a missing section goes when first written (else: the end of the file). */
-export const SECTION_AFTER: Record<string, string> = { "회사 할 일": "개인 할 일" };
+export const SECTION_AFTER: Record<string, string> = { "회사 할 일": "개인 할 일", "회사 메모": "메모" };
 
 /** Find a `## name` section. The body ends at the next `#` or `##` heading (or EOF). */
 export function findSection(text: string, name: string): SectionRange | null {
