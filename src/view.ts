@@ -1,5 +1,6 @@
 import { toggleLinkedProjectTask } from "./projects/task-actions.ts";
 import { splitTitle } from "./title.ts";
+import { type DeskLineCtx, deskDrawer, deskEdit, deskFuture, deskLetGo, deskMoveDay, deskOtherDay, deskSplit, deskTomorrow, findDayItem, loadDeskMonths } from "./desk/item-actions.ts";
 import { hoverCard } from "./ui/hovercard.ts";
 import { itemHover } from "./ui/item-hover.ts";
 import { mountAppNav } from "./ui/nav.ts";
@@ -81,6 +82,10 @@ const STATUS_LABEL: Record<string, string> = {
 	moved: "옮김",
 	cancelled: "놓아줌",
 };
+
+/** Daily Pad drag (move strip, 시간표). */
+const PAD_DRAG_MIME = "application/x-mylogs-pad-item";
+type PadDrag = { kind: "desk"; sl: SourceLine } | { kind: "pad"; section: string; tl: { offset: number; line: string } };
 
 const PENDING_MIME = "application/x-mylogs-pending";
 
@@ -383,7 +388,10 @@ class SectionPanel {
 			const tl = taskLines.length === boxes.length ? taskLines[n] : undefined;
 			const li = box.closest("li");
 			if (tl && li) decorateFlywheelLine(li, li, tl.line, this.view.flywheelWeek);
-			if (tl && li && (this.key === "today" || this.key === "work") && canDefer(tl.line) && this.view.date >= todayIso()) this.addDeferButton(li, tl);
+			if (tl && li && (this.key === "today" || this.key === "work") && canDefer(tl.line) && this.view.date >= todayIso()) {
+				this.addDeferButton(li, tl);
+				this.view.padDragSource(li, this.name, tl);
+			}
 			box.addEventListener("click", (e) => {
 				e.preventDefault();
 				e.stopPropagation();
@@ -408,7 +416,7 @@ class SectionPanel {
 		const b = createEl("button", { cls: "clickable-icon ml-defer-btn", attr: { type: "button", "aria-label": "Desk Calendar로 넘기기" } });
 		setIcon(b, "calendar-arrow-up");
 		if (!b.querySelector("svg")) setIcon(b, "calendar");
-		tip(b, "오늘 하지 않을 일을 Desk Calendar로 넘겨요 (인박스 · 다른 날)");
+		tip(b, "오늘 하지 않을 일을 넘겨요 (인박스 · 내일 · 다른 날 · 먼 달)");
 		// On the task's own text row (inside a loose item's <p>, before a nested list), glued to the last word.
 		attachToRow(li, b);
 		b.addEventListener("click", (ev) => {
@@ -420,6 +428,7 @@ class SectionPanel {
 			m.addItem((i) => i.setTitle(`${+date.slice(5, 7)}월 인박스로`).setIcon("inbox").onClick(() => void this.defer(tl, "inbox")));
 			m.addItem((i) => i.setTitle("내일로").setIcon("sunrise").onClick(() => void this.defer(tl, "tomorrow")));
 			m.addItem((i) => i.setTitle("다른 날…").setIcon("calendar-days").onClick(() => void this.defer(tl, "day")));
+			m.addItem((i) => i.setTitle("먼 달로… (Wall Calendar)").setIcon("calendar-clock").onClick(() => void this.defer(tl, "wall")));
 			m.showAtMouseEvent(ev);
 		});
 	}
@@ -697,6 +706,9 @@ export class DailyPadView extends ItemView {
 	private wheelSeq = 0;
 	private milestoneEl!: HTMLElement;
 	private milestoneSeq = 0;
+	/** A task being dragged onto the move strip (or the 시간표): a Desk day line or a Pad 할 일 line. */
+	dragItem: PadDrag | null = null;
+	private moveStripEl!: HTMLElement;
 	/** The 결정 대기 line being dragged onto 개인 / 회사 할 일. */
 	private draggingPending: SourceLine | null = null;
 	/** Project id → 개인 / 회사, for project-linked Desk lines (from the milestone load). */
@@ -812,6 +824,8 @@ export class DailyPadView extends ItemView {
 		this.panels.forEach((p) => p.destroy());
 		this.panels = [];
 		this.headerEl = this.rootEl.createDiv({ cls: "ml-top" });
+		this.moveStripEl = this.rootEl.createDiv({ cls: "ml-move-strip" });
+		this.renderMoveStrip();
 		this.emptyEl = this.rootEl.createDiv({ cls: "ml-empty-state" });
 		this.milestoneEl = this.rootEl.createDiv({ cls: "ml-panel ml-day-milestones" });
 		this.deskEl = this.rootEl.createDiv({ cls: "ml-panel ml-desk" });
@@ -1157,6 +1171,116 @@ export class DailyPadView extends ItemView {
 		}
 	}
 
+	// ── 옮기기: Desk에서 온 일 · 개인/회사 할 일 → 다른 날 (2026-11-30) ──
+
+	/** The Desk line behind a rendered row of 「Desk Calendar에서 온 일」. */
+	private async deskCtx(sl: SourceLine): Promise<DeskLineCtx | null> {
+		const months = await loadDeskMonths(this.plugin, this.date);
+		const it = findDayItem(months, this.date, sl.index, sl.line);
+		if (!it) {
+			new Notice("Desk Calendar에서 이 줄을 찾지 못했어요. 파일이 바뀌어서 다시 불러왔어요.");
+			this.renderDesk(await this.readDesk());
+			return null;
+		}
+		return { host: this.plugin, it, months, today: todayIso() };
+	}
+
+	private async deskAction(sl: SourceLine, fn: (c: DeskLineCtx) => Promise<boolean>): Promise<void> {
+		const c = await this.deskCtx(sl);
+		if (c) await fn(c);
+	}
+
+	private startDrag(e: DragEvent, d: PadDrag, li: HTMLElement): void {
+		this.dragItem = d;
+		e.dataTransfer?.setData(PAD_DRAG_MIME, "1");
+		e.dataTransfer?.setData("text/plain", d.kind === "desk" ? d.sl.line.trim() : d.tl.line.trim());
+		if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+		li.addClass("is-dragging");
+		this.rootEl.addClass("is-moving");
+		this.renderMoveStrip();
+	}
+
+	private endDrag(li: HTMLElement): void {
+		li.removeClass("is-dragging");
+		this.rootEl.removeClass("is-moving");
+		window.setTimeout(() => (this.dragItem = null), 0);
+	}
+
+	/** A Desk day line of 「Desk Calendar에서 온 일」 as a drag source (desktop). */
+	private deskDragSource(li: HTMLElement, sl: SourceLine): void {
+		if (Platform.isMobile) return;
+		li.draggable = true;
+		li.addClass("ml-draggable");
+		li.addEventListener("dragstart", (e) => this.startDrag(e, { kind: "desk", sl }, li));
+		li.addEventListener("dragend", () => this.endDrag(li));
+	}
+
+	/** An open 개인 / 회사 할 일 line as a drag source (desktop). */
+	padDragSource(li: HTMLElement, section: string, tl: { offset: number; line: string }): void {
+		if (Platform.isMobile) return;
+		li.draggable = true;
+		li.addClass("ml-draggable");
+		li.addEventListener("dragstart", (e) => {
+			if ((e.target as HTMLElement).closest("input, button")) return;
+			e.stopPropagation();
+			this.startDrag(e, { kind: "pad", section, tl }, li);
+		});
+		li.addEventListener("dragend", () => this.endDrag(li));
+	}
+
+	/**
+	 * The move strip: shows while a task is dragged. Drop on 내일 / a day of the next week / 인박스 /
+	 * 먼 달 — the same writes as the menus (Desk: 「다른 날」 `planMoveDay`; Pad: 「넘기기」).
+	 */
+	private renderMoveStrip(): void {
+		const el = this.moveStripEl;
+		if (!el) return;
+		el.empty();
+		el.createSpan({ cls: "ml-ms-label", text: "여기로 끌어 옮기기" });
+		const d = this.dragItem;
+		const base = this.date;
+		const zone = (label: string, sub: string, cls: string, drop: (x: PadDrag) => Promise<unknown>, ok: (x: PadDrag) => boolean = () => true) => {
+			const z = el.createDiv({ cls: `ml-ms-zone ${cls}` });
+			z.createSpan({ cls: "ml-ms-t", text: label });
+			if (sub) z.createSpan({ cls: "ml-ms-s", text: sub });
+			if (d && !ok(d)) z.addClass("is-off");
+			z.addEventListener("dragover", (e) => {
+				if (!this.dragItem || !ok(this.dragItem) || !e.dataTransfer?.types.includes(PAD_DRAG_MIME)) return;
+				e.preventDefault();
+				z.addClass("is-over");
+			});
+			z.addEventListener("dragleave", () => z.removeClass("is-over"));
+			z.addEventListener("drop", (e) => {
+				const x = this.dragItem;
+				z.removeClass("is-over");
+				if (!x || !ok(x)) return;
+				e.preventDefault();
+				this.dragItem = null;
+				this.rootEl.removeClass("is-moving");
+				void drop(x);
+			});
+		};
+		for (let i = 1; i <= 7; i++) {
+			const iso = addDays(base, i);
+			const m = moment(iso, "YYYY-MM-DD");
+			zone(i === 1 ? "내일" : m.format("ddd"), `${m.month() + 1}/${m.date()}`, `is-day${m.isoWeekday() >= 6 ? " is-weekend" : ""}`, (x) => this.dropOnDay(x, iso));
+		}
+		zone(`${+base.slice(5, 7)}월 인박스`, "날짜 미정", "is-inbox", (x) => this.dropPad(x, "inbox"), (x) => x.kind === "pad");
+		zone("먼 달…", "Wall", "is-far", (x) => (x.kind === "desk" ? this.deskAction(x.sl, deskFuture) : this.dropPad(x, "wall")));
+	}
+
+	private async dropOnDay(x: PadDrag, iso: string): Promise<void> {
+		if (x.kind === "desk") return this.deskAction(x.sl, (c) => deskMoveDay(c, iso));
+		await this.dropPad(x, "day", iso);
+	}
+
+	private async dropPad(x: PadDrag, pick: DeferPick, date?: string): Promise<void> {
+		if (x.kind !== "pad") return;
+		await this.flushAll();
+		const ok = await chooseDefer(this.plugin, this.date, x.section, x.tl, pick, todayIso(), date);
+		if (!ok) await this.refreshPad();
+	}
+
 	// ── Desk Calendar panel ──
 
 	private renderDesk(deskText: string | null): void {
@@ -1215,8 +1339,24 @@ export class DailyPadView extends ItemView {
 			menu: (sl, pop) => {
 				const f = this.deskFile();
 				if (!f) return;
+				// 2026-11-30: Desk lines are changed here too (the Desk line is still the 정본).
+				const act = (fn: (c: DeskLineCtx) => Promise<boolean>) => () => void this.deskAction(sl, fn);
+				const open = sl.item?.kind === "task" && sl.item.status === "scheduled";
 				pop.addSeparator();
+				if (open) {
+					pop.addItem((i) => i.setTitle("내일로").setIcon("sunrise").setHint("Desk Calendar 내일 칸으로 옮겨요 (미룸 기록)").onClick(act(deskTomorrow)));
+					pop.addItem((i) => i.setTitle("다른 날…").setIcon("calendar").onClick(act(deskOtherDay)));
+					pop.addItem((i) => i.setTitle("먼 달로… (Wall Calendar)").setIcon("calendar-clock").onClick(act(deskFuture)));
+					pop.addItem((i) => i.setTitle("서랍에…").setIcon("archive").onClick(act(deskDrawer)));
+					pop.addItem((i) => i.setTitle("쪼개기…").setIcon("scissors").onClick(act(deskSplit)));
+					pop.addItem((i) => i.setTitle("놓아주기…").setIcon("circle-slash").onClick(act(deskLetGo)));
+					pop.addSeparator();
+				}
+				if (sl.item?.kind && sl.item.status === "scheduled") pop.addItem((i) => i.setTitle("고치기…").setIcon("pencil").setHint("제목 · 세부 · 시각 (Desk Calendar 줄이 바뀌어요)").onClick(act(deskEdit)));
 				pop.addItem((i) => i.setTitle("Desk Calendar에서 보기").setIcon("calendar-days").onClick(() => void this.app.workspace.getLeaf(false).openFile(f, { eState: { line: sl.index } })));
+			},
+			decorate: (sl, li) => {
+				if (sl.indent === 0 && sl.item?.kind === "task" && sl.item.status === "scheduled") this.deskDragSource(li, sl);
 			},
 		});
 	}

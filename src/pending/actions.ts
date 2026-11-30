@@ -12,6 +12,7 @@ import { addDays, type SourceLine } from "../parser.ts";
 import { commitBatch, type Write } from "../pinboard/batch.ts";
 import { exclusive, vaultIO } from "../pinboard/create-actions.ts";
 import { deskMonthPath } from "../desk/actions.ts";
+import { shiftMonth } from "../desk/model.ts";
 import { appendLines, appendUnderWallMonth, cleanFieldValue, movedCount, prependChangeLog, touchUpdated, wallYearSkeleton } from "../desk/ops.ts";
 import {
 	canDefer,
@@ -284,14 +285,14 @@ export async function applyPending(host: PendingHost, padDate: string, sl: Sourc
 // ───────────────────────── 할 일 넘기기 (Daily Pad → Desk Calendar) ─────────────────────────
 
 /** The three entries of the 넘기기 menu. */
-export type DeferPick = "inbox" | "tomorrow" | "day";
+export type DeferPick = "inbox" | "tomorrow" | "day" | "wall";
 
 /**
  * Daily Pad 「개인 할 일」 / 「회사 할 일」 → Desk Calendar: ask what is needed (third postpone: 의무 /
  * 가치 first; 「다른 날…」: the date), then write in one checked batch. Only today's or a later
  * Pad (an older day's open lines are 결정 대기's job). Returns true when the files were written.
  */
-export async function chooseDefer(host: PendingHost, padDate: string, section: string, ref: PadLineRef, pick: DeferPick, today: string): Promise<boolean> {
+export async function chooseDefer(host: PendingHost, padDate: string, section: string, ref: PadLineRef, pick: DeferPick, today: string, date?: string): Promise<boolean> {
 	const app = host.app;
 	const text = taskKey(ref.line);
 	if (padDate < today) {
@@ -307,14 +308,23 @@ export async function chooseDefer(host: PendingHost, padDate: string, section: s
 	let target: DeferTarget | null = null;
 	if (pick === "inbox") target = { kind: "inbox", month: padDate.slice(0, 7) };
 	else if (pick === "tomorrow") target = { kind: "day", date: addDays(padDate, 1) };
-	else {
-		const date = await pickDate(app, "다른 날로 넘기기", addDays(padDate, 1), `「${text}」을(를) 할 날을 골라요. Desk Calendar 그날 칸에 들어가요.`);
-		if (!date) return false;
-		if (date <= padDate) {
+	else if (pick === "wall") {
+		const ym = await pickMonth(app, "먼 달로 (Wall Calendar)", shiftMonth(padDate.slice(0, 7), 1), `「${text}」을(를) 보낼 달을 골라요. 아직 Desk Calendar가 없는 달이면 Wall Calendar에, 있으면 그 달 인박스에 들어가요.`);
+		if (!ym) return false;
+		if (ym <= padDate.slice(0, 7)) {
+			new Notice("다음 달부터 고를 수 있어요. 이번 달은 「다른 날…」이에요.");
+			return false;
+		}
+		target = { kind: "wall", month: ym };
+	} else {
+		// `date` given: dropped on a day of the move strip (no picker).
+		const day = date ?? (await pickDate(app, "다른 날로 넘기기", addDays(padDate, 1), `「${text}」을(를) 할 날을 골라요. Desk Calendar 그날 칸에 들어가요.`));
+		if (!day) return false;
+		if (day <= padDate) {
 			new Notice("이 Daily Pad 날짜보다 뒤의 날을 골라 주세요.");
 			return false;
 		}
-		target = { kind: "day", date };
+		target = { kind: "day", date: day };
 	}
 	try {
 		await exclusive(host, () => deferPadTask(host, padDate, section, ref, target!, today));
@@ -392,6 +402,30 @@ export async function deferPadTask(host: PendingHost, padDate: string, section: 
 	const ym = deferMonth(target);
 	const deskPath = deskMonthPath(host, ym);
 	const deskBefore = await io.read(deskPath);
+	if (target.kind === "wall") {
+		// A month that already has its Desk Calendar takes the line in its 인박스 (루트 「12-1」: 파일이 있으면 Desk).
+		const writes: Write[] = [];
+		const copy = deferCopy(cur, section === s.sections.work);
+		const inbox: DeferTarget = { kind: "inbox", month: ym };
+		if (deskBefore !== null) {
+			const put = putDeskCopy(deskBefore, inbox, copy, today);
+			if (!put.ok) throw new Error(put.reason === "duplicate" ? `${ym} 인박스에 같은 할 일이 이미 있어요. 넘기지 않았어요.` : `${ym} Desk Calendar에 인박스(## 이달 중)가 없어요.`);
+			const inboxMarked = markPadDeferred(padBefore, section, ref, inbox, today);
+			if (!inboxMarked.ok) throw new Error(PAD_LINE_CHANGED);
+			writes.push({ path: deskPath, before: deskBefore, after: put.text }, { path: pad, before: padBefore, after: inboxMarked.text });
+		} else {
+			const year = +ym.slice(0, 4);
+			const wallPath = normalizePath(`${s.wallCalendarFolder}/${year}.md`);
+			const wallBefore = await io.read(wallPath);
+			const base = wallBefore ?? wallYearSkeleton(year, today);
+			writes.push({ path: wallPath, before: wallBefore, after: setFrontmatterScalar(appendUnderWallMonth(base, ym, copy), "updated", today) }, { path: pad, before: padBefore, after: marked.text });
+		}
+		const index = normalizePath(`${s.dailyPadFolder}/${INDEX_FILE}`);
+		const idxText = await io.read(index);
+		if (idxText !== null) writes.push({ path: index, before: idxText, after: prependChangeLog(idxText, today, describeDefer(taskKey(cur), section, deskBefore !== null ? inbox : target, movedCount(cur))) });
+		await commitBatch(io, writes);
+		return;
+	}
 	if (deskBefore === null) throw new Error(`${ym} Desk Calendar가 아직 없어요. Desk Calendar에서 새 달을 만든 뒤 다시 넘겨 주세요.`);
 	const put = putDeskCopy(deskBefore, target, deferCopy(cur, section === s.sections.work), today);
 	if (!put.ok) {

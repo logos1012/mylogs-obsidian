@@ -20,7 +20,8 @@ import { appendLines, markCancelled, markMoved, movedCount, sectionItems, touchU
 import { normKey } from "../desk/model.ts";
 import { forwardCopy, type TextResult } from "./ops.ts";
 
-export type DeferTarget = { kind: "inbox"; month: string } | { kind: "day"; date: string };
+/** `wall`: a month with no Desk Calendar file yet — the Wall Calendar's `## YYYY-MM` (「미래로」, 2026-11-30). */
+export type DeferTarget = { kind: "inbox"; month: string } | { kind: "day"; date: string } | { kind: "wall"; month: string };
 
 /** A rendered Pad task line: its line offset inside the section content, and the line itself. */
 export interface PadLineRef {
@@ -33,12 +34,14 @@ const fail = (reason: string): TextResult => ({ ok: false, reason });
 /** `→` target written on the Pad line: `11/07` for a day, `11월 인박스` for a month's 인박스. */
 export function deferArrow(t: DeferTarget): string {
 	if (t.kind === "day") return `${t.date.slice(5, 7)}/${t.date.slice(8, 10)}`;
+	if (t.kind === "wall") return "Wall Calendar";
 	return `${+t.month.slice(5, 7)}월 인박스`;
 }
 
 /** Where the Desk copy goes, as a person says it (notices, change log). */
 export function deferLabel(t: DeferTarget): string {
 	if (t.kind === "day") return `${+t.date.slice(5, 7)}월 ${+t.date.slice(8, 10)}일`;
+	if (t.kind === "wall") return `Wall Calendar ${t.month}`;
 	return `${+t.month.slice(5, 7)}월 인박스`;
 }
 
@@ -119,6 +122,7 @@ export function putDeskCopy(deskText: string, target: DeferTarget, copy: string,
 	const ym = deferMonth(target);
 	const y = +ym.slice(0, 4);
 	const m = +ym.slice(5, 7);
+	if (target.kind === "wall") return fail("section-missing");
 	const where = target.kind === "inbox" ? ({ kind: "during" } as const) : ({ kind: "day", date: target.date } as const);
 	const key = normKey(parseItem(copy.replace(/^\s*[-*+]\s+/, "")).text);
 	if (sectionItems(deskText, y, m, where).some((x) => x.key === key && x.item.kind === "task" && x.item.status === "scheduled")) return fail("duplicate");
@@ -129,5 +133,5 @@ export function putDeskCopy(deskText: string, target: DeferTarget, copy: string,
 
 /** One line for the Daily Pad Index change log. */
 export function describeDefer(text: string, section: string, target: DeferTarget, moved: number): string {
-	return `${section} 「${text}」 → Desk Calendar ${deferLabel(target)} (moved:: ${moved + 1})`;
+	return `${section} 「${text}」 → ${target.kind === "wall" ? "" : "Desk Calendar "}${deferLabel(target)} (moved:: ${moved + 1})`;
 }
