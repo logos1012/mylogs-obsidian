@@ -13,7 +13,10 @@ import { askWhen } from "../drawer/modals.ts";
 import { deskMonthPath, type DeskHost, runDeskPlan } from "./actions.ts";
 import { askThirdMove, pickDate, pickMonth, promptText } from "./modals.ts";
 import { type DeskItem, findPairAlloc, mondayOf, type MonthData, parseMonthFile, parseMonthKey, shiftMonth } from "./model.ts";
-import { movedCount, pairedCopies, planDrawer, planEdit, planFuture, planLetGo, planMoveDay, planSplit, type Plan } from "./ops.ts";
+import { movedCount, pairedCopies, planDrawer, planEdit, planFuture, planLetGo, planMoveDay, planSplit, planToDeskMonth, type Plan } from "./ops.ts";
+import { getField } from "../line-edit.ts";
+import { scheduleLinkedProjectTask } from "../projects/task-actions.ts";
+import type { ProjectsHost } from "../projects/actions.ts";
 
 export interface DeskLineCtx {
 	host: DeskHost;
@@ -97,6 +100,43 @@ export async function deskFuture(c: DeskLineCtx): Promise<boolean> {
 		return false;
 	}
 	return run(c, planFuture(c.it, ym, normalizePath(`${c.host.settings.wallCalendarFolder}/${ym.slice(0, 4)}.md`), c.today));
+}
+
+/**
+ * 「다른 달로」 (2026-11-30): an 인박스 line to month `ym` — Desk 「이달 중」 when that month has a Desk
+ * file (`planToDeskMonth`), else the Wall month (`planFuture`). A line linked to a project goes
+ * through the project flow (log · 등록부). Lines placed on a week or a day use 「다른 날」 instead.
+ */
+export async function deskToMonth(c: DeskLineCtx, ym: string): Promise<boolean> {
+	if (!parseMonthKey(ym)) return false;
+	if (ym === c.it.file) {
+		new Notice("같은 달이에요.");
+		return false;
+	}
+	if (ym < c.today.slice(0, 7)) {
+		new Notice("지난 달로는 옮기지 않아요.");
+		return false;
+	}
+	if (c.it.section !== "during" || c.it.item.assignWeek.length || c.it.item.assignRaw.length) {
+		new Notice("주나 날짜에 배정한 일이에요. 「다른 날…」을 쓰거나, 배정을 먼저 빼 주세요.");
+		return false;
+	}
+	if (!(await thirdMoveGate(c))) return false;
+	if (getField(c.it.line, "task") && getField(c.it.line, "project")) {
+		try {
+			if (await scheduleLinkedProjectTask(c.host as unknown as ProjectsHost, deskMonthPath(c.host, c.it.file), c.it.index, c.it.line, ym, c.today)) return true;
+		} catch (e) {
+			new Notice(e instanceof Error ? e.message : String(e));
+			return false;
+		}
+	}
+	if (deskFileExists(c.host, ym)) return run(c, planToDeskMonth(c.it, ym, deskMonthPath(c.host, ym).replace(/\.md$/, ""), c.today));
+	return run(c, planFuture(c.it, ym, normalizePath(`${c.host.settings.wallCalendarFolder}/${ym.slice(0, 4)}.md`), c.today));
+}
+
+export async function deskOtherMonth(c: DeskLineCtx): Promise<boolean> {
+	const ym = await pickMonth(c.host.app, "다른 달로", shiftMonth(c.it.file, 1), `「${splitTitle(c.it.item.text).title}」을(를) 보낼 달을 골라요. Desk Calendar가 있는 달이면 그 달 인박스(이달 중), 없으면 Wall Calendar로 가요.`);
+	return ym ? deskToMonth(c, ym) : false;
 }
 
 export async function deskDrawer(c: DeskLineCtx): Promise<boolean> {

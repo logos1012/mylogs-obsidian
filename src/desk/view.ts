@@ -23,6 +23,7 @@ import { scheduleSource, scheduleTarget } from "../projects/schedule-dnd.ts";
 import { ItemView, Keymap, moment, normalizePath, Notice, Platform, setIcon, type TAbstractFile, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { groupPlan, isActiveProject, placeLine } from "../plan/structure.ts";
+import { deskOtherMonth } from "./item-actions.ts";
 import { addTaskFlow, linkFlow, progressChip } from "../plan/ui.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { addDays, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE } from "../parser.ts";
@@ -1380,6 +1381,13 @@ export class DeskCalendarView extends ItemView {
 					.setTitle(it.item.status === "done" ? "완료 취소" : "완료")
 					.setIcon("check")
 					.onClick(() => void this.toggleProjectAware(it, ctx.today)),
+			);
+		}
+		if (kind === "during" && isOpenTask(it) && !it.item.assignWeek.length && !it.item.assignRaw.length) {
+			menu.addItem((i) =>
+				i.setTitle("다른 달로…").setIcon("calendar-clock").setHint("그 달 인박스로 옮겨요. Desk Calendar가 없는 달이면 Wall Calendar로 가요").onClick(async () => {
+					if (await deskOtherMonth({ host: this.plugin, it, months: ctx.months, today: ctx.today })) await this.reload();
+				}),
 			);
 		}
 		if (kind === "day" && isOpenTask(it)) {

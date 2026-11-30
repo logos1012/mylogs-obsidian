@@ -1,7 +1,7 @@
 import { loadProjectBacklog, type BacklogGroup } from "../projects/backlog.ts";
 import { HIDDEN_TAGS } from "../ui/tags.ts";
 import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
-import { hoverCard } from "../ui/hovercard.ts";
+import { hideHoverCard, hoverCard } from "../ui/hovercard.ts";
 import { itemHover } from "../ui/item-hover.ts";
 import { isPicked, pickedSchedule, scheduleSource, scheduleTarget, selectSchedule, selectedSchedule, togglePicked, type ScheduleItem } from "../projects/schedule-dnd.ts";
 import { taskLabel } from "../projects/tasks.ts";
@@ -22,6 +22,7 @@ import { linkFlow, pickLink } from "../plan/ui.ts";
 import { addPlannedTask } from "../projects/plan-actions.ts";
 import { addToWallInbox, inboxBody, type InboxLine, parseWallInbox, removeFromWallInbox } from "./inbox.ts";
 import { openInboxAdd } from "../desk/modals.ts";
+import { deskOtherMonth, deskToMonth, type DeskLineCtx } from "../desk/item-actions.ts";
 import { inboxLine, prependChangeLog } from "../desk/ops.ts";
 import { withoutWorkTag } from "../side.ts";
 import { pairedCopies } from "../desk/ops.ts";
@@ -61,6 +62,8 @@ export const INDEX_FILE = "Wall Calendar Index.md";
 const DRAG_MIME = "application/x-mylogs-wall-item";
 /** A Wall 인박스 line being dragged onto a month / project cell. */
 const INBOX_MIME = "application/x-mylogs-wall-inbox";
+/** A Desk 인박스 task (shown in Wall) being dragged to another month. */
+const DESK_TASK_MIME = "application/x-mylogs-wall-desk-task";
 
 const KIND_LABEL: Record<string, string> = { task: "할 일", event: "행사", note: "메모" };
 const WEEKDAYS = "일월화수목금토"; // Date.getDay() order; display only (TODO i18n)
@@ -436,6 +439,27 @@ export class WallCalendarView extends ItemView {
 		t.appendText(splitTitle(it.item.text).title);
 		hoverCard(li, () => itemHover(it.item, [["Desk", it.date ?? (it.monday ? `W${String(isoWeekNo(it.monday)).padStart(2, "0")} 이번 주` : "인박스")]], (id) => this.milestones.titleOf?.(id)));
 		li.addEventListener("click", () => this.openDeskTaskMenu(li, it));
+		// An unassigned Desk 인박스 task can be dragged to another month (2026-11-30).
+		if (!Platform.isMobile && this.deskMovable(it)) {
+			li.draggable = true;
+			li.addClass("is-draggable");
+			li.addEventListener("dragstart", (e) => {
+				hideHoverCard();
+				e.dataTransfer?.setData(DESK_TASK_MIME, JSON.stringify({ file: it.file, index: it.index, line: it.line }));
+				if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+				this.rootEl.addClass("is-inbox-drag");
+			});
+			li.addEventListener("dragend", () => this.rootEl.removeClass("is-inbox-drag"));
+		}
+	}
+
+	/** A Desk line 「다른 달로」 can take: an open 인박스 line with no week / day yet. */
+	private deskMovable(it: DeskItem): boolean {
+		return it.item.status === "scheduled" && it.section === "during" && !it.item.assignWeek.length && !it.item.assignRaw.length;
+	}
+
+	private deskCtx(it: DeskItem): DeskLineCtx {
+		return { host: this.plugin, it, months: [...this.deskMonths.values()], today: todayIso() };
 	}
 
 	private renderRItems(ol: HTMLElement, month: number, items: RItem[]): void {
@@ -651,6 +675,8 @@ export class WallCalendarView extends ItemView {
 				),
 			);
 		}
+		if (this.deskMovable(it))
+			menu.addItem((i) => i.setTitle("다른 달로…").setIcon("calendar-clock").setHint("그 달 인박스(Desk가 있으면 「이달 중」, 없으면 Wall)로 옮겨요").onClick(() => void run(() => deskOtherMonth(this.deskCtx(it)))));
 		const week = it.date ? mondayOf(it.date) : (it.monday ?? null);
 		menu.addItem((i) => i.setTitle(week ? "Desk 주 보기에서 열기" : "Desk에서 열기").setIcon("calendar-days").onClick(() => void (week ? this.plugin.openDeskWeek(week) : this.plugin.openDeskMonth(it.file))));
 		if (it.item.status === "scheduled") {
@@ -860,7 +886,7 @@ export class WallCalendarView extends ItemView {
 	private wireInboxDrop(cell: HTMLElement, month: number, project: PlanProject | null): void {
 		if (Platform.isMobile || this.monthState(month) === "past") return;
 		cell.addEventListener("dragover", (e) => {
-			if (!e.dataTransfer?.types.includes(INBOX_MIME)) return;
+			if (!e.dataTransfer?.types.includes(INBOX_MIME) && !e.dataTransfer?.types.includes(DESK_TASK_MIME)) return;
 			e.preventDefault();
 			e.dataTransfer.dropEffect = "move";
 			cell.addClass("is-drop");
@@ -869,6 +895,15 @@ export class WallCalendarView extends ItemView {
 			if (!cell.contains(e.relatedTarget as Node | null)) cell.removeClass("is-drop");
 		});
 		cell.addEventListener("drop", (e) => {
+			const deskRaw = e.dataTransfer?.getData(DESK_TASK_MIME);
+			if (deskRaw) {
+				e.preventDefault();
+				e.stopPropagation();
+				cell.removeClass("is-drop");
+				this.rootEl.removeClass("is-inbox-drag");
+				void this.deskTaskDrop(deskRaw, month);
+				return;
+			}
 			const raw = e.dataTransfer?.getData(INBOX_MIME);
 			if (!raw) return;
 			e.preventDefault();
@@ -963,6 +998,27 @@ export class WallCalendarView extends ItemView {
 		if (!removed && !(await this.removeInboxLine(l))) new Notice(`옮겼지만 인박스 줄을 지우지 못했어요. ${this.inboxPath()}의 「## 인박스」를 확인해 주세요.`, 8000);
 		await this.logIndex(what);
 		new Notice(project ? `「${splitTitle(body).title}」 → ${project.title}${ym ? ` · ${month}월` : " (프로젝트 인박스)"}` : `「${splitTitle(body).title}」 → ${month}월`, 3000);
+		await this.reload();
+	}
+
+	/** A Desk 인박스 task dropped on month `month`: 「다른 달로」 (`deskToMonth`). */
+	private async deskTaskDrop(raw: string, month: number): Promise<void> {
+		let ref: { file: string; index: number; line: string };
+		try {
+			ref = JSON.parse(raw) as { file: string; index: number; line: string };
+		} catch {
+			return;
+		}
+		const m = +ref.file.slice(0, 4) === this.year ? this.deskMonths.get(+ref.file.slice(5, 7)) : undefined;
+		const it = m?.during.find((x) => x.index === ref.index && x.line === ref.line) ?? m?.during.find((x) => x.line === ref.line);
+		if (!it) {
+			new Notice("할 일 원본이 바뀌었어요. 다시 끌어 주세요.");
+			await this.reload();
+			return;
+		}
+		const ym = this.ym(month);
+		if (ym === it.file) return;
+		if (await deskToMonth(this.deskCtx(it), ym)) new Notice(`「${splitTitle(it.item.text).title}」 → ${month}월`, 2500);
 		await this.reload();
 	}
 

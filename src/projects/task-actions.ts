@@ -192,6 +192,19 @@ export async function changeProjectTask(host:ProjectsHost,displayed:Project,chan
 }
 
 /** Calendar/Daily checkbox entry point for id-tracked project tasks. Legacy tasks keep their old path. */
+/** A calendar line linked to a project (`task::` + `project::`) put on another month through the project flow (logs · 등록부). false when not linked. */
+export async function scheduleLinkedProjectTask(host:ProjectsHost,path:string,index:number,line:string,month:string,today:string):Promise<boolean>{
+ const id=/\(task::\s*([^)]*)\)/.exec(line)?.[1]?.trim(),project=/\(project::\s*([^)]*)\)/.exec(line)?.[1]?.trim();
+ if(!id||!project)return false;
+ const {hubLocation}=await import("./model.ts"),{activeRoot,archiveRoot}=await import("./actions.ts");
+ const found:Project[]=[];
+ for(const f of host.app.vault.getMarkdownFiles())if(hubLocation(f.path,activeRoot(host),archiveRoot(host))){const raw=parseFrontmatterText(await host.app.vault.read(f));if(raw.data.type!=="project")continue;const {p}=await readProject(host,f.path);if(p.id===project)found.push(p);}
+ if(found.length!==1)throw Error("연결된 프로젝트를 하나로 찾을 수 없어요. 원본을 확인해 주세요.");
+ const p=found[0],text=await vaultIO(host.app).read(p.path),t=(await loadProjectTasks(host,p,text!,true)).find(t=>t.path===path&&t.index===index&&t.line===line);
+ if(!t)throw Error("할 일 원본이 바뀌었어요. 다시 열어 주세요.");
+ await changeProjectTask(host,p,{kind:"schedule",task:t,target:{kind:"month",month}},today);return true;
+}
+
 export async function toggleLinkedProjectTask(host:ProjectsHost,path:string,index:number,line:string,today:string):Promise<boolean>{
  const id=/\(task::\s*([^)]*)\)/.exec(line)?.[1]?.trim(),project=/\(project::\s*([^)]*)\)/.exec(line)?.[1]?.trim();
  if(!id||!project)return false;

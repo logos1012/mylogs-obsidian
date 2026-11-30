@@ -723,6 +723,22 @@ export function planFuture(src: DeskItem, targetMonth: string, wallPath: string,
 	]);
 }
 
+/**
+ * 「다른 달로」 (2026-11-30): an 인박스 (`## 이달 중`) line to another month that has a Desk file —
+ * `[>] … → [[{targetLink}#이달 중]] (moved:: n+1)` here, the copy at the end of that month's 이달 중.
+ * Only unassigned 인박스 lines: one with `→ Wnn` must leave its week first.
+ */
+export function planToDeskMonth(src: DeskItem, targetMonth: string, targetLink: string, today: string): Plan {
+	const ref = refOf(src);
+	const n = movedCount(src.line) + 1;
+	const copy = copyTask(src.line, n);
+	const { year, month } = ymOf(targetMonth);
+	return finish(`「${src.item.text}」 다른 달로 → ${targetMonth} 이달 중 (moved:: ${n})`, [
+		monthEdit(src.file, today, (t, y, m) => editLine(t, y, m, ref, (l) => markMoved(l, `[[${targetLink}#이달 중]]`, n))),
+		monthEdit(targetMonth, today, (t) => appendLines(t, year, month, { kind: "during" }, [copy])),
+	]);
+}
+
 /** Toggle `[ ]` ↔ `[x]` of a day item (verified like the other edits). */
 export function planToggle(src: DeskItem, today: string): Plan {
 	const ref = refOf(src);
