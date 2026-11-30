@@ -18,7 +18,7 @@ import type MyLogsPlugin from "../main.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { pad2, toIsoDate } from "../parser.ts";
 import { groupPlan, isActiveProject, placeLine, type MsBucket, type PlanProject } from "../plan/structure.ts";
-import { linkFlow } from "../plan/ui.ts";
+import { addBacklogFlow, linkFlow } from "../plan/ui.ts";
 import { pairedCopies } from "../desk/ops.ts";
 import type { MilestoneMarker } from "../projects/milestone-calendar.ts";
 import { setFrontmatterScalar } from "../writer.ts";
@@ -112,7 +112,8 @@ export class WallCalendarView extends ItemView {
 	private addOpen: number | null = null;
 	/** 로드맵 cells / 달력 project groups opened (this session). */
 	private openCells = new Set<string>();
-	private expandAll = false;
+	/** Cells open by default (2026-11-30); 「할 일 접기」 folds them all. */
+	private expandAll = true;
 
 	private scheduleReload = debounce(() => void this.reload(), 250, true);
 
@@ -380,11 +381,11 @@ export class WallCalendarView extends ItemView {
 		};
 		const toggle = (key: keyof typeof s.wallShow, label: string, help: string) => button(s.wallShow[key], label, help, () => (s.wallShow[key] = !s.wallShow[key]));
 		const road = s.wallLayout === "roadmap";
-		button(road, "▤ 로드맵", "프로젝트를 행, 달을 열로 봐요. 칸에는 그달의 ◆ 마일스톤과 할 일 진행만. 누르면 펼쳐져요", () => (s.wallLayout = "roadmap"));
+		button(road, "▤ 로드맵", "프로젝트를 행, 달을 열로 봐요. 칸에는 그달의 ◆ 마일스톤과 할 일. 「할 일 접기」로 진행(n/m)만 남겨요", () => (s.wallLayout = "roadmap"));
 		button(!road, "▦ 달력", "달 카드로 봐요. 칸 안은 일정 · 프로젝트별 묶음 · 연결 안 됨으로 나뉘어요", () => (s.wallLayout = "months"));
-		if (road) {
+		{
 			const b = box.createEl("button", { cls: `wc-show-btn${this.expandAll ? " is-on" : ""}`, text: this.expandAll ? "할 일 접기" : "할 일 펼치기", attr: { type: "button" } });
-			tip(b, "모든 칸의 할 일을 펼치거나 접어요");
+			tip(b, road ? "모든 칸의 할 일을 펼치거나 접어요" : "모든 달의 프로젝트 묶음을 펼치거나 접어요");
 			b.addEventListener("click", () => {
 				this.expandAll = !this.expandAll;
 				this.openCells.clear();
@@ -692,11 +693,13 @@ export class WallCalendarView extends ItemView {
 	 * month's Desk 「이달 중」 when the Desk file exists, else to this Wall month (`changeProjectTask`).
 	 */
 	private renderBacklog(sheet: HTMLElement): void {
-		if (!this.backlog.length && !this.backlogFolded) return;
 		const box = sheet.createDiv({ cls: "wc-backlog" });
 		const head = box.createDiv({ cls: "wc-backlog-head" });
 		tip(head.createEl("h3", { text: "인박스" }), "후보 · 진행 · 대기 프로젝트에서 아직 달이 없는 할 일(첫 단계만). 달 칸으로 끌거나, 누른 뒤 달 칸을 눌러요. Shift(휴대폰은 탭)로 여러 개를 골라 한 번에 옮겨요. 묶음을 놓으면 하위 할 일이 모두 그 달로 가요. 휴대폰은 길게 눌러 끌어요");
 		const mode = this.plugin.settings.sideMode;
+		const add = head.createEl("button", { cls: "wc-backlog-add", text: "＋ 추가", attr: { type: "button" } });
+		tip(add, "프로젝트 할 일로 인박스에 넣어요. 고른 프로젝트 허브의 「## 할 일」에 들어가고, 달은 나중에 끌어서 정해요");
+		add.addEventListener("click", () => void addBacklogFlow(this.plugin, this.milestones.plan, mode, todayIso()).then(async (ok) => { if (ok) await this.reload(); }));
 		if (this.backlogFolded && mode !== "전체") {
 			const other = mode === "개인" ? "회사" : "개인";
 			tip(head.createSpan({ cls: `ml-side-hidden is-${other === "회사" ? "work" : "personal"}`, text: `${other} ${this.backlogFolded}` }), `${other} 프로젝트의 할 일 ${this.backlogFolded}개는 ${mode} 모드에서 접어 두었어요`);
@@ -798,8 +801,16 @@ export class WallCalendarView extends ItemView {
 		for (const pm of model.projects) {
 			const key = `${pm.project.id}:${month}`;
 			const det = body.createEl("details", { cls: `wc-pgroup${pm.project.scope === "회사" ? " is-work" : ""}` });
-			det.open = this.openCells.has(key);
-			det.addEventListener("toggle", () => (det.open ? this.openCells.add(key) : this.openCells.delete(key)));
+			det.open = this.expandAll || this.openCells.has(key);
+			this.allCellKeys.add(key);
+			det.addEventListener("toggle", () => {
+				if (det.open) this.openCells.add(key);
+				else {
+					// Closing one while all are open: keep the others open.
+					if (this.expandAll) { this.expandAll = false; for (const k of this.allCellKeys) this.openCells.add(k); }
+					this.openCells.delete(key);
+				}
+			});
 			const sum = det.createEl("summary");
 			sum.createSpan({ cls: "wc-pgroup-name", text: pm.project.title });
 			const ms = pm.markers.filter((m) => !m.done).length;

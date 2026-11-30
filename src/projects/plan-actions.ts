@@ -23,13 +23,17 @@ import { readMilestones } from "./milestones.ts";
 import { changeProjectTask, loadProjectTasks, newTaskId } from "./task-actions.ts";
 import { appendHubTask, hubRows, hubTopRows, insertTaskAfter, taskTitle } from "./tasks.ts";
 
-/** 「＋ 할 일」 on a 마일스톤 card (`msLine`) or a project card (null): hub row, then the month `ym`. */
-export async function addPlannedTask(host: ProjectsHost, projectPath: string, msLine: number | null, title: string, ym: string, today: string): Promise<void> {
+/**
+ * 「＋ 할 일」 on a 마일스톤 card (`msLine`) or a project card (null): hub row, then the month `ym`.
+ * `ym` null (Wall 인박스 「＋ 추가」): the hub row only — no month yet, so it shows in the Wall 인박스.
+ */
+export async function addPlannedTask(host: ProjectsHost, projectPath: string, msLine: number | null, title: string, ym: string | null, today: string): Promise<void> {
 	const { p } = await readProject(host, projectPath);
 	const id = newTaskId();
 	const clean = taskTitle(title);
 	if (msLine !== null) await saveMilestoneLink(host, p, p.milestoneSource ?? "", { kind: "addGroup", line: msLine, title: clean, taskId: id, projectId: p.id }, today);
 	else await changeProjectTask(host, p, { kind: "add", text: clean, id }, today);
+	if (ym === null) return;
 	const now = await readProject(host, projectPath);
 	const t = (await loadProjectTasks(host, now.p, now.text)).find((x) => x.kind === "hub" && x.id === id);
 	if (!t) throw new Error("할 일은 프로젝트에 넣었지만 달에 올리지 못했어요. 프로젝트에서 배정해 주세요.");
