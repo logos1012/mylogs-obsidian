@@ -62,33 +62,6 @@ export async function addTaskFlow(host: ProjectsHost & { app: App }, project: Pl
 	}
 }
 
-/**
- * Wall 인박스 「＋ 추가」 (2026-11-30): the title, then the 마일스톤 · 프로젝트. Written as a hub row of
- * that project with no month (`addPlannedTask` with ym null) — it then waits in the 인박스 to be
- * dragged onto a month. The project decides 개인 / 회사 (its `scope`). True when saved.
- */
-export async function addBacklogFlow(host: ProjectsHost & { app: App }, idx: PlanIndex | undefined, mode: SideMode, today: string): Promise<boolean> {
-	const v = await askForm(host.app, {
-		title: "인박스에 할 일 추가",
-		desc: "프로젝트의 할 일로 만들어요(그 프로젝트 허브의 「## 할 일」). 달은 나중에 달 칸으로 끌어 정해요. 제목은 한 줄로, 세부는 「 — 」 뒤에 적어요.",
-		fields: [{ key: "title", label: "할 일", type: "text", value: "" }],
-		validate: (x) => (x.title.trim() ? [] : ["할 일을 적어 주세요."]),
-		cta: "다음 · 프로젝트 고르기",
-	});
-	if (!v) return false;
-	const title = v.title.trim();
-	const pick = await pickLink(host.app, idx, mode, `「${title}」 — 어느 마일스톤 · 프로젝트의 일인가요?`);
-	if (!pick) return false;
-	try {
-		await addPlannedTask(host, pick.project.path, pick.ms?.line ?? null, title, null, today);
-		new Notice(`「${title}」 → ${pick.project.title} 인박스${pick.ms ? ` (◆ ${pick.ms.title})` : ""}`, 3000);
-		return true;
-	} catch (e) {
-		new Notice(e instanceof Error ? e.message : String(e));
-		return false;
-	}
-}
-
 /** 「할 일 n/m」 chip (nothing when there are none). */
 export function progressChip(parent: HTMLElement, p: { done: number; total: number }, cls = "ml-plan-progress"): void {
 	if (!p.total) return;

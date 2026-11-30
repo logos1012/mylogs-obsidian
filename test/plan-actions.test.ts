@@ -114,3 +114,19 @@ test("＋ 할 일: a hub row linked to the 마일스톤, put on the month's 인�
 	assert.match(inbox,/- \[ \] 발송 테스트 메일 \(task:: T-[\w-]+\) \(project:: P-newsletter\)\n/);
 	assert.doesNotMatch(inbox,/ms::/);
 });
+
+test("Wall 인박스 → 프로젝트 (달 없이): a hub row only, no calendar line", async()=>{
+	const v=await withMilestone();
+	const before=v.data.get("03 Desk Calendar/2026/2026-10.md")!;
+	await api.addPlannedTask(v.host,v.path,null,"구독자 설문 문항 정리",null,TODAY);
+	const hub=v.data.get(v.path)!;
+	assert.ok(hub.split("\n").some((l:string)=>l.includes("구독자 설문 문항 정리")&&!l.includes("→")));
+	assert.equal(v.data.get("03 Desk Calendar/2026/2026-10.md"),before);
+});
+
+test("Wall 인박스 → 프로젝트 행 × 달: hub row and the month's 인박스", async()=>{
+	const v=await withMilestone();
+	await api.addPlannedTask(v.host,v.path,null,"구독자 설문 문항 정리","2026-10",TODAY);
+	const desk=v.data.get("03 Desk Calendar/2026/2026-10.md")!;
+	assert.match(desk.slice(desk.indexOf("## 이달 중"),desk.indexOf("## W")),/- \[ \] 구독자 설문 문항 정리 \(task:: T-[\w-]+\) \(project:: P-newsletter\)\n/);
+});

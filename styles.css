@@ -13577,3 +13577,26 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 .is-mobile .mylogs-wall-calendar button.wc-layout-btn {
 	height: 36px;
 }
+
+/* 0.54.1: Wall 인박스 「미정」 (달 · 프로젝트 미정, `## 인박스`) */
+.mylogs-wall-calendar .wc-backlog-project.is-inbox {
+	color: var(--text-accent);
+	font-size: var(--font-ui-small);
+	font-weight: 700;
+}
+.mylogs-wall-calendar .wc-backlog-group.is-inbox {
+	padding-bottom: 6px;
+	margin-bottom: 4px;
+	border-bottom: 1px dashed var(--background-modifier-border);
+}
+.mylogs-wall-calendar .wc-inbox-task {
+	cursor: grab;
+}
+.mylogs-wall-calendar .wc-inbox-task.is-work {
+	box-shadow: inset 3px 0 0 var(--color-blue);
+}
+/* While an 인박스 line is dragged: show where it can land. */
+.mylogs-wall-calendar.is-inbox-drag .wc-road-cell:not(.is-past):not(.is-events),
+.mylogs-wall-calendar.is-inbox-drag .wc-month:not(.is-past) {
+	background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
+}

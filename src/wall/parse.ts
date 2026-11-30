@@ -66,6 +66,8 @@ export interface WallYear {
 export const WALL_DATE_RE =
 	/^(\d{1,2})\/(\d{1,2})(?:\s*~\s*(?:(\d{1,2})\/)?(\d{1,2}))?(?:\s+(\d{1,2}:\d{2}(?:\s*~\s*\d{1,2}:\d{2})?))?(?=\s|$)\s*/;
 export const MONTH_HEAD_RE = /^##\s+(\d{4})-(\d{1,2})\s*$/;
+/** 달 · 프로젝트 미정 할 일 섹션 (2026-11-30, `src/wall/inbox.ts`). */
+export const WALL_INBOX_HEAD = "## 인박스";
 const MONTH_PHRASE_RE = /^(\d{1,2})\s*월\s*중\s*/;
 const CHECKBOX_PREFIX_RE = /^\[(.)\](?:\s+|$)/;
 
@@ -182,6 +184,7 @@ export function parseWallYear(text: string, year: number): WallYear {
 	const issues: WallIssue[] = [];
 	let current: MonthSection | null = null;
 	let inComment = false;
+	let inInbox = false;
 	const close = (i: number) => {
 		if (current) current.end = i;
 		current = null;
@@ -201,6 +204,7 @@ export function parseWallYear(text: string, year: number): WallYear {
 		const hm = MONTH_HEAD_RE.exec(s);
 		if (hm) {
 			close(i);
+			inInbox = false;
 			const hy = parseInt(hm[1], 10);
 			const hmn = parseInt(hm[2], 10);
 			if (hy === year && hmn >= 1 && hmn <= 12 && months[hmn - 1].headingIndex === -1) {
@@ -213,6 +217,13 @@ export function parseWallYear(text: string, year: number): WallYear {
 			continue;
 		}
 		if (s.startsWith("#")) {
+			inInbox = false;
+			// `## 인박스` (2026-11-30): 달 · 프로젝트 미정 줄 — read by `parseWallInbox`, not a month.
+			if (s === WALL_INBOX_HEAD) {
+				close(i);
+				inInbox = true;
+				continue;
+			}
 			// Like the Python build: another `## …` ends the month; other `#` lines are skipped.
 			if (s.startsWith("## ")) {
 				issues.push({ line: i + 1, raw: s, why: "`## YYYY-MM` 형식이 아닌 제목이에요" });
@@ -220,6 +231,7 @@ export function parseWallYear(text: string, year: number): WallYear {
 			}
 			continue;
 		}
+		if (inInbox) continue;
 		const sec = current as MonthSection | null;
 		if (!sec) {
 			if (/^[-*+]/.test(s)) issues.push({ line: i + 1, raw: s, why: "달 제목 아래에 있지 않아 화면에 넣지 못했어요" });

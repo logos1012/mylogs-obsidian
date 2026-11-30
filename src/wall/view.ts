@@ -8,17 +8,22 @@ import { taskLabel } from "../projects/tasks.ts";
 import { asSide, inputSide, lineSide, projectRef, type ScopeLookup, setSide, shows, type Side } from "../side.ts";
 import { type DeskItem, isoWeekNo, mondayOf, type MonthData, parseMonthFile } from "../desk/model.ts";
 import { planDelete, planLetGo, planToggle } from "../desk/ops.ts";
-import { runDeskPlan } from "../desk/actions.ts";
+import { DESK_INDEX_FILE, runDeskPlan } from "../desk/actions.ts";
 import { toggleLinkedProjectTask } from "../projects/task-actions.ts";
 import { mountAppNav } from "../ui/nav.ts";
 import { ItemPopover } from "../ui/popover.ts";
 import { tip } from "../ui/tip.ts";
-import { debounce, ItemView, Keymap, normalizePath, Notice, Platform, TAbstractFile, TFile, TFolder, type ViewStateResult, WorkspaceLeaf } from "obsidian";
+import { debounce, ItemView, Keymap, Menu, normalizePath, Notice, Platform, TAbstractFile, TFile, TFolder, type ViewStateResult, WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { pad2, toIsoDate } from "../parser.ts";
 import { groupPlan, isActiveProject, placeLine, type MsBucket, type PlanProject } from "../plan/structure.ts";
-import { addBacklogFlow, linkFlow } from "../plan/ui.ts";
+import { linkFlow, pickLink } from "../plan/ui.ts";
+import { addPlannedTask } from "../projects/plan-actions.ts";
+import { addToWallInbox, inboxBody, type InboxLine, parseWallInbox, removeFromWallInbox } from "./inbox.ts";
+import { openInboxAdd } from "../desk/modals.ts";
+import { inboxLine, prependChangeLog } from "../desk/ops.ts";
+import { withoutWorkTag } from "../side.ts";
 import { pairedCopies } from "../desk/ops.ts";
 import type { MilestoneMarker } from "../projects/milestone-calendar.ts";
 import { setFrontmatterScalar } from "../writer.ts";
@@ -54,6 +59,8 @@ const WALL_BACKLOG = ["후보", "진행", "대기"];
 export const VIEW_TYPE_WALL_CALENDAR = "mylogs-wall-calendar";
 export const INDEX_FILE = "Wall Calendar Index.md";
 const DRAG_MIME = "application/x-mylogs-wall-item";
+/** A Wall 인박스 line being dragged onto a month / project cell. */
+const INBOX_MIME = "application/x-mylogs-wall-inbox";
 
 const KIND_LABEL: Record<string, string> = { task: "할 일", event: "행사", note: "메모" };
 const WEEKDAYS = "일월화수목금토"; // Date.getDay() order; display only (TODO i18n)
@@ -106,6 +113,9 @@ export class WallCalendarView extends ItemView {
 	private deskMonths = new Map<number, MonthData>();
 	/** Tasks of the other side's projects (개인 / 회사 mode), shown as a count. */
 	private backlogFolded = 0;
+	/** `## 인박스` of this year's Wall file (always the current year), on the shown side. */
+	private inbox: InboxLine[] = [];
+	private inboxFolded = 0;
 
 	private hidden = new Map<number, number>();
 	/** Month whose inline add form is open (kept across re-renders). */
@@ -150,6 +160,11 @@ export class WallCalendarView extends ItemView {
 		return this.plugin.settings.wallCalendarFolder;
 	}
 
+	/** The Wall 인박스 lives in this year's file whichever year is shown. */
+	private inboxPath(): string {
+		return this.yearPath(new Date().getFullYear());
+	}
+
 	yearPath(year = this.year): string {
 		return normalizePath(`${this.folder()}/${year}.md`);
 	}
@@ -191,7 +206,8 @@ export class WallCalendarView extends ItemView {
 			const p = this.yearPath();
 			// Desk month files too: their tasks show under 「할 일」 and leave the 인박스 when assigned.
 			const desk = normalizePath(this.plugin.settings.deskCalendarFolder) + "/";
-			if (f.path === p || old === p || f.path.startsWith(desk) || watchesMilestoneProjects(this.plugin, f.path) || (old && watchesMilestoneProjects(this.plugin, old))) this.scheduleReload();
+			const ip = this.inboxPath();
+			if (f.path === p || old === p || f.path === ip || old === ip || f.path.startsWith(desk) || watchesMilestoneProjects(this.plugin, f.path) || (old && watchesMilestoneProjects(this.plugin, old))) this.scheduleReload();
 		};
 		this.registerEvent(this.app.vault.on("modify", (f) => onFile(f)));
 		this.registerEvent(this.app.vault.on("create", (f) => onFile(f)));
@@ -227,11 +243,17 @@ export class WallCalendarView extends ItemView {
 		const all = await loadProjectBacklog(this.plugin, WALL_BACKLOG, "전체", true);
 		// Read even while 「할 일」 is off, so the toggle redraws at once.
 		const deskTasks = await this.loadDeskTasks(milestones.scopeOf);
+		const ip = this.inboxPath();
+		const inboxFile = ip === this.yearPath() ? f : this.file(ip);
+		const inboxText = ip === this.yearPath() ? text : inboxFile ? await this.app.vault.read(inboxFile) : null;
 		if (seq !== this.loadSeq) return;
 		const mode = this.plugin.settings.sideMode;
 		this.backlog = all.filter((g) => shows(g.scope, mode));
 		this.deskTasks = deskTasks;
 		this.backlogFolded = all.filter((g) => !this.backlog.includes(g)).reduce((n, g) => n + g.tasks.length, 0);
+		const inbox = inboxText === null ? [] : parseWallInbox(inboxText).lines.filter((l) => l.item.kind === "task" && l.item.status === "scheduled");
+		this.inbox = inbox.filter((l) => shows(l.side, mode));
+		this.inboxFolded = inbox.length - this.inbox.length;
 		this.text = text;
 		this.milestones = { ...milestones, markers: milestones.markers.filter((m) => shows(asSide(m.scope), mode)) };
 		// Project sync must not erase a calendar task the user is currently typing.
@@ -524,6 +546,7 @@ export class WallCalendarView extends ItemView {
 			}
 			if (this.addOpen === md.month) this.renderAddForm(h, md.month);
 			this.wireMonthDrop(h, md.month, md.hasHeading);
+			this.wireInboxDrop(h, md.month, null);
 		}
 		let scope = "";
 		for (const p of order) {
@@ -541,18 +564,20 @@ export class WallCalendarView extends ItemView {
 			for (const md of models) {
 				const cell = grid.createDiv({ cls: `wc-road-cell is-${md.state}${p.scope === "회사" ? " is-work" : ""}` });
 				this.wireMonthDrop(cell, md.month, md.hasHeading);
+				this.wireInboxDrop(cell, md.month, p);
 				const pm = md.model.projects.find((x) => x.project.id === p.id);
 				if (!pm) continue;
 				renderMilestoneMarkers(cell, pm.markers, today, open, true, this.plugin);
 				this.renderCellTasks(cell, `${p.id}:${md.month}`, md.month, pm.buckets);
 			}
 		}
-		if (models.some((md) => md.model.unlinked.length || md.model.loose.length)) {
+		if (this.inbox.length || models.some((md) => md.model.unlinked.length || md.model.loose.length)) {
 			const name = grid.createDiv({ cls: "wc-road-name is-unlinked" });
 			tip(name.createSpan({ cls: "wc-road-project", text: "연결 안 됨" }), "어느 프로젝트에도 이어지지 않은 할 일. 할 일을 누르고 「프로젝트에 잇기」로 붙여요");
 			for (const md of models) {
 				const cell = grid.createDiv({ cls: `wc-road-cell is-${md.state} is-unlinked` });
 				this.wireMonthDrop(cell, md.month, md.hasHeading);
+				this.wireInboxDrop(cell, md.month, null);
 				renderMilestoneMarkers(cell, md.model.loose, today, open, true, this.plugin);
 				this.renderCellTasks(cell, `-:${md.month}`, md.month, [{ items: md.model.unlinked }]);
 			}
@@ -698,16 +723,18 @@ export class WallCalendarView extends ItemView {
 	private renderBacklog(sheet: HTMLElement): void {
 		const box = sheet.createDiv({ cls: "wc-backlog" });
 		const head = box.createDiv({ cls: "wc-backlog-head" });
-		tip(head.createEl("h3", { text: "인박스" }), "후보 · 진행 · 대기 프로젝트에서 아직 달이 없는 할 일(첫 단계만). 달 칸으로 끌거나, 누른 뒤 달 칸을 눌러요. Shift(휴대폰은 탭)로 여러 개를 골라 한 번에 옮겨요. 묶음을 놓으면 하위 할 일이 모두 그 달로 가요. 휴대폰은 길게 눌러 끌어요");
+		tip(head.createEl("h3", { text: "인박스" }), "「미정」은 달 · 프로젝트를 아직 정하지 않은 할 일(Wall 올해 파일 「## 인박스」). 로드맵의 프로젝트 행 × 달 칸에 놓으면 그 프로젝트 할 일이 되어 그 달로, 「연결 안 됨」이나 달 카드에 놓으면 프로젝트 없이 그 달로 가요. 아래 프로젝트 묶음은 허브에 있지만 아직 달이 없는 할 일이에요");
 		const mode = this.plugin.settings.sideMode;
 		const add = head.createEl("button", { cls: "wc-backlog-add", text: "＋ 추가", attr: { type: "button" } });
-		tip(add, "프로젝트 할 일로 인박스에 넣어요. 고른 프로젝트 허브의 「## 할 일」에 들어가고, 달은 나중에 끌어서 정해요");
-		add.addEventListener("click", () => void addBacklogFlow(this.plugin, this.milestones.plan, mode, todayIso()).then(async (ok) => { if (ok) await this.reload(); }));
-		if (this.backlogFolded && mode !== "전체") {
+		tip(add, `할 일만 적어 인박스(미정)에 넣어요. ${this.inboxPath()}의 「## 인박스」에 들어가요. 프로젝트와 달은 나중에 끌어서 정해요`);
+		add.addEventListener("click", () => this.openInboxAddForm());
+		const folded = this.backlogFolded + this.inboxFolded;
+		if (folded && mode !== "전체") {
 			const other = mode === "개인" ? "회사" : "개인";
-			tip(head.createSpan({ cls: `ml-side-hidden is-${other === "회사" ? "work" : "personal"}`, text: `${other} ${this.backlogFolded}` }), `${other} 프로젝트의 할 일 ${this.backlogFolded}개는 ${mode} 모드에서 접어 두었어요`);
+			tip(head.createSpan({ cls: `ml-side-hidden is-${other === "회사" ? "work" : "personal"}`, text: `${other} ${folded}` }), `${other} 할 일 ${folded}개는 ${mode} 모드에서 접어 두었어요`);
 		}
-		if (!this.backlog.length) box.createDiv({ cls: "wc-backlog-empty", text: `${mode} 인박스가 비었어요.` });
+		if (this.inbox.length) this.renderInboxLines(box);
+		if (!this.backlog.length && !this.inbox.length) box.createDiv({ cls: "wc-backlog-empty", text: `${mode === "전체" ? "" : `${mode} `}인박스가 비었어요.` });
 		const chosen = selectedSchedule(this.plugin);
 		const picked = pickedSchedule(this.plugin);
 		if (chosen?.kind === "task") {
@@ -743,6 +770,214 @@ export class WallCalendarView extends ItemView {
 		}
 	}
 
+	// ── Wall 인박스 (`## 인박스`, 2026-11-30) ──
+
+	/** 「＋ 추가」: 할 일 only; the 회사 일 switch starts from the mode (개인 · 회사 alike). */
+	private openInboxAddForm(): void {
+		const path = this.inboxPath();
+		openInboxAdd(this.app, {
+			side: inputSide(this.plugin.settings.sideMode),
+			kind: "task",
+			taskOnly: true,
+			title: "인박스에 할 일 추가",
+			hint: "달 · 프로젝트는 아직 정하지 않아도 돼요. 로드맵의 프로젝트 행 × 달 칸으로 끌어 놓을 때 정해져요.",
+			submit: async (v) => {
+				const line = inboxLine(v.text, "task", v.side);
+				if (!line) {
+					new Notice("내용을 적어 주세요.");
+					return false;
+				}
+				const f = this.file(path);
+				if (!f) {
+					new Notice(`${path} 파일이 없어요. 올해 Wall Calendar 파일을 먼저 만들어 주세요.`);
+					return false;
+				}
+				try {
+					await this.app.vault.process(f, (d) => setFrontmatterScalar(addToWallInbox(d, line), "updated", todayIso()));
+				} catch (err) {
+					console.error("[MyLogs] Wall 인박스 추가 실패", err);
+					new Notice("MyLogs: 인박스에 넣지 못했어요.");
+					return false;
+				}
+				await this.logIndex(`인박스에 추가: ${inboxBody(line)}`);
+				const mode = this.plugin.settings.sideMode;
+				new Notice(`인박스에 넣었어요.${shows(v.side, mode) ? "" : `\n${v.side} 일이라 지금 「${mode}」 모드에서는 안 보여요.`}`, shows(v.side, mode) ? undefined : 8000);
+				await this.reload();
+				return true;
+			},
+		});
+	}
+
+	/** 「미정」: the 인박스 lines — drag onto a month / project cell, or tap for the menu. */
+	private renderInboxLines(box: HTMLElement): void {
+		const row = box.createDiv({ cls: "wc-backlog-group is-inbox" });
+		tip(row.createSpan({ cls: "wc-backlog-project is-inbox", text: "미정" }), "달 · 프로젝트를 아직 정하지 않은 할 일");
+		const list = row.createDiv({ cls: "wc-backlog-tasks" });
+		for (const l of this.inbox) {
+			const b = list.createEl("button", { cls: `wc-backlog-task wc-inbox-task${l.side === "회사" ? " is-work" : ""}`, text: `□ ${splitTitle(l.item.text).title}`, attr: { type: "button" } });
+			hoverCard(b, () => itemHover(l.item, [["자리", "Wall 인박스 · 달 · 프로젝트 미정"]]));
+			if (!Platform.isMobile) {
+				b.draggable = true;
+				b.addEventListener("dragstart", (e) => {
+					e.dataTransfer?.setData(INBOX_MIME, JSON.stringify({ index: l.index, line: l.line }));
+					if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+					this.rootEl.addClass("is-inbox-drag");
+				});
+				b.addEventListener("dragend", () => this.rootEl.removeClass("is-inbox-drag"));
+			}
+			b.addEventListener("click", (e) => this.inboxMenu(e, l));
+		}
+	}
+
+	private inboxMenu(e: MouseEvent, l: InboxLine): void {
+		const m = new Menu();
+		const body = inboxBody(l.line);
+		m.addItem((i) =>
+			i.setTitle("프로젝트에 넣기…").setIcon("folder-kanban").onClick(async () => {
+				const pick = await pickLink(this.app, this.milestones.plan, this.plugin.settings.sideMode, `「${splitTitle(l.item.text).title}」 — 어느 마일스톤 · 프로젝트의 일인가요?`);
+				if (pick) await this.inboxMove(l, null, { path: pick.project.path, title: pick.project.title, msLine: pick.ms?.line ?? null });
+			}),
+		);
+		m.addItem((i) =>
+			i.setTitle("달로 보내기…").setIcon("calendar").onClick(async () => {
+				const month = await new MonthPickerModal(this.app, { title: `「${splitTitle(l.item.text).title}」 — 어느 달?`, year: this.year, disabled: (mm) => this.monthState(mm) === "past" }).ask();
+				if (month !== null) await this.inboxMove(l, month, null);
+			}),
+		);
+		m.addSeparator();
+		m.addItem((i) =>
+			i.setTitle("삭제").setIcon("trash-2").onClick(async () => {
+				const ans = await confirmDelete(this.app, { title: "인박스에서 삭제", removes: [`${this.inboxPath()} · 인박스`, l.line.trim()], footer: "잘못 넣은 줄, 중복을 지울 때 써요. 미룰 일은 Drawer로 보내요." });
+				if (ans !== "delete") return;
+				if (await this.removeInboxLine(l)) await this.logIndex(`인박스에서 삭제: ${body}`);
+				await this.reload();
+			}),
+		);
+		m.showAtMouseEvent(e);
+	}
+
+	/** Drop target for 인박스 lines: `project` given = that project's task in `month`, null = the month only. */
+	private wireInboxDrop(cell: HTMLElement, month: number, project: PlanProject | null): void {
+		if (Platform.isMobile || this.monthState(month) === "past") return;
+		cell.addEventListener("dragover", (e) => {
+			if (!e.dataTransfer?.types.includes(INBOX_MIME)) return;
+			e.preventDefault();
+			e.dataTransfer.dropEffect = "move";
+			cell.addClass("is-drop");
+		});
+		cell.addEventListener("dragleave", (e) => {
+			if (!cell.contains(e.relatedTarget as Node | null)) cell.removeClass("is-drop");
+		});
+		cell.addEventListener("drop", (e) => {
+			const raw = e.dataTransfer?.getData(INBOX_MIME);
+			if (!raw) return;
+			e.preventDefault();
+			e.stopPropagation();
+			cell.removeClass("is-drop");
+			this.rootEl.removeClass("is-inbox-drag");
+			let ref: { index: number; line: string };
+			try {
+				ref = JSON.parse(raw) as { index: number; line: string };
+			} catch {
+				return;
+			}
+			const l = this.inbox.find((x) => x.index === ref.index && x.line === ref.line) ?? this.inbox.find((x) => x.line === ref.line);
+			if (!l) return;
+			void this.inboxMove(l, month, project ? { path: project.path, title: project.title, msLine: null } : null);
+		});
+	}
+
+	/**
+	 * Move an 인박스 line out:
+	 *  - `project` → a hub row of that project (마일스톤 when `msLine`), put on `month` when given
+	 *    (Desk 「이달 중」 when that month has a Desk file, else the Wall month) — `addPlannedTask`.
+	 *    The project's `scope` decides 개인 / 회사, so the line's `#회사` is dropped.
+	 *  - no project → the line itself to `month`: Desk 「이달 중」 when the Desk file exists, else the
+	 *    Wall month section.
+	 * The destination is written first; the 인박스 line is removed after it.
+	 */
+	private async inboxMove(l: InboxLine, month: number | null, project: { path: string; title: string; msLine: number | null } | null): Promise<void> {
+		if (this.busy) return;
+		const body = inboxBody(l.line);
+		const today = todayIso();
+		const ym = month === null ? null : this.ym(month);
+		if (month !== null && this.monthState(month) === "past") {
+			new Notice("지난 달에는 넣지 않아요.");
+			return;
+		}
+		this.busy = true;
+		let what = "";
+		let removed = false;
+		try {
+			if (project) {
+				await addPlannedTask(this.plugin, project.path, project.msLine, withoutWorkTag(body), ym, today);
+				what = `인박스 → ${project.title}${ym ? ` · ${ym}` : ""}: ${body}`;
+			} else if (ym !== null && month !== null) {
+				const line = `- [ ] ${body}`;
+				const deskPath = normalizePath(`${this.plugin.settings.deskCalendarFolder}/${ym.slice(0, 4)}/${ym}.md`);
+				const desk = this.file(deskPath);
+				if (desk) {
+					let ok = false;
+					await this.app.vault.process(desk, (d) => {
+						const r = insertIntoDesk(d, line, null);
+						ok = r.ok;
+						return r.ok ? setFrontmatterScalar(r.text, "updated", today) : d;
+					});
+					if (!ok) throw new Error(`${deskPath}에 「## 이달 중」이 없어요.`);
+					const idx = this.file(normalizePath(`${this.plugin.settings.deskCalendarFolder}/${DESK_INDEX_FILE}`));
+					if (idx) await this.app.vault.process(idx, (d) => prependChangeLog(d, today, `Wall 인박스에서 ${ym} 인박스로: ${body}`));
+					what = `인박스 → Desk ${ym} 이달 중: ${body}`;
+				} else {
+					const wall = this.file(this.yearPath());
+					if (!wall) throw new Error(`${this.yearPath()} 파일이 없어요.`);
+					const same = this.yearPath() === this.inboxPath();
+					let err = "";
+					await this.app.vault.process(wall, (d) => {
+						const r = insertIntoMonth(d, this.year, month, line);
+						if (!r.ok) {
+							err = this.reasonText(r.reason);
+							return d;
+						}
+						let out = r.text;
+						if (same) {
+							const cut = removeFromWallInbox(out, l.index, l.line);
+							if (cut !== null) {
+								out = cut;
+								removed = true;
+							}
+						}
+						return setFrontmatterScalar(out, "updated", today);
+					});
+					if (err) throw new Error(err);
+					what = `인박스 → ${ym}: ${body}`;
+				}
+			} else return;
+		} catch (err) {
+			console.error("[MyLogs] Wall 인박스 옮기기 실패", err);
+			new Notice(err instanceof Error ? err.message : String(err));
+			this.busy = false;
+			await this.reload();
+			return;
+		}
+		this.busy = false;
+		if (!removed && !(await this.removeInboxLine(l))) new Notice(`옮겼지만 인박스 줄을 지우지 못했어요. ${this.inboxPath()}의 「## 인박스」를 확인해 주세요.`, 8000);
+		await this.logIndex(what);
+		new Notice(project ? `「${splitTitle(body).title}」 → ${project.title}${ym ? ` · ${month}월` : " (프로젝트 인박스)"}` : `「${splitTitle(body).title}」 → ${month}월`, 3000);
+		await this.reload();
+	}
+
+	private async removeInboxLine(l: InboxLine): Promise<boolean> {
+		const f = this.file(this.inboxPath());
+		if (!f) return false;
+		let ok = false;
+		await this.app.vault.process(f, (d) => {
+			const cut = removeFromWallInbox(d, l.index, l.line);
+			ok = cut !== null;
+			return cut === null ? d : setFrontmatterScalar(cut, "updated", todayIso());
+		});
+		return ok;
+	}
+
 	/** How many 하위 할 일 a 묶음 in the 인박스 would take to the month. */
 	private groupSize(g: BacklogGroup, t: { id: string; key?: string }): number {
 		return g.children?.[t.key ?? t.id] ?? 0;
@@ -751,6 +986,7 @@ export class WallCalendarView extends ItemView {
 	private renderMonth(grid: HTMLElement, month: number, lines: WallLine[], hasHeading: boolean): void {
 		const state = this.monthState(month);
 		const cell = grid.createEl("section", { cls: `wc-month is-${state}`, attr: { "aria-label": `${this.year}년 ${month}월` } });
+		this.wireInboxDrop(cell, month, null);
 		if (state !== "past" && this.text !== null && this.backlog.length)
 			scheduleTarget(cell, this.plugin, { kind: "month", month: this.ym(month) }, () => this.reload(), (it) => {
 				const ym = this.ym(month);
