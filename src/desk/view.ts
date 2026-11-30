@@ -1,4 +1,7 @@
 import { changeProjectTask, loadProjectTasks, toggleLinkedProjectTask } from "../projects/task-actions.ts";
+import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
+import { hoverCard } from "../ui/hovercard.ts";
+import { itemHover } from "../ui/item-hover.ts";
 import { type ProjectTask, taskLabel } from "../projects/tasks.ts";
 import { readProject, vaultIO } from "../pinboard/create-actions.ts";
 import { isFlywheelLine } from "../flywheel/model.ts";
@@ -706,31 +709,20 @@ export class DeskCalendarView extends ItemView {
 	}
 
 	/**
-	 * The line's text. A 하위 할 일 (`묶음 · 하위`, project-linked) takes two lines — the 묶음 small
-	 * above, the task below — with the checkbox centred on both. Hover names the project.
+	 * The line's text, 제목 only on one line (`제목 — 세부`, 2026-11-30, `../title.ts`). A 하위 할 일
+	 * (`묶음 · 하위`, project-linked) takes two lines — the 묶음 small above, the task below — with the
+	 * checkbox centred on both. Resting the mouse shows the whole line (`hoverCard`).
 	 */
 	private itemText(li: HTMLElement, body: HTMLElement, it: DeskItem): void {
 		const ref = projectRef(it.item.raw);
 		const cut = ref ? it.item.text.indexOf(" · ") : -1;
-		let txt: HTMLElement;
 		if (cut > 0) {
 			li.addClass("dc-nested");
 			body.createSpan({ cls: "dc-parent", text: it.item.text.slice(0, cut) });
-			txt = body.createSpan({ cls: "dc-txt", text: it.item.text.slice(cut + 3) });
-		} else txt = body.createSpan({ cls: "dc-txt", text: it.item.text });
-		const project = ref ? `프로젝트: ${this.milestones.titleOf?.(ref) ?? ref}` : "";
-		if (ref) li.setAttr("title", project);
-		// 월 보기 칸은 두 줄까지 (CSS); the whole text is on hover, and a click on it opens / folds it.
-		txt.setAttr("title", project ? `${it.item.text}\n${project}` : it.item.text);
-		txt.addEventListener("click", (e) => {
-			if (!txt.closest(".dc-cal")) return; // only the month grid clamps
-			const open = li.hasClass("is-expanded");
-			const box = li.hasClass("dc-nested") ? txt : body; // the clamped box (styles.css)
-			if (!open && box.scrollHeight <= box.clientHeight + 1) return; // fits: the row's own click (menu / sheet)
-			e.preventDefault();
-			e.stopPropagation();
-			li.toggleClass("is-expanded", !open);
-		});
+			body.createSpan({ cls: "dc-txt", text: splitTitle(it.item.text.slice(cut + 3)).title });
+		} else body.createSpan({ cls: "dc-txt", text: splitTitle(it.item.text).title });
+		if (splitTitle(it.item.text).detail) li.addClass("has-detail");
+		hoverCard(li, () => (this.drag ? null : itemHover(it.item, [["칸", this.sectionLabel(it)]], (id) => this.milestones.titleOf?.(id))));
 	}
 
 	private finishMeta(body: HTMLElement, meta: HTMLElement, it: DeskItem, warn: string | null): void {
@@ -1236,7 +1228,8 @@ export class DeskCalendarView extends ItemView {
 				? `배정된 다른 칸(${copies.map((x) => this.sectionLabel(x)).join(", ")})도 같이 고쳐요.`
 				: undefined,
 			fields: [
-				{ key: "text", label: "내용", type: "text", value: contentText(body, TIME_LEAD_RE) },
+				{ key: "title", label: "제목", type: "text", value: splitTitle(contentText(body, TIME_LEAD_RE)).title, desc: `한눈에 보이게 한 줄로 (${TITLE_SOFT_MAX}자 안팎). 달력에는 제목만 보여요.` },
+				{ key: "detail", label: "세부", type: "textarea", value: splitTitle(contentText(body, TIME_LEAD_RE)).detail, placeholder: "장소·연락처·메모 (선택). 마우스를 올리면 보여요." },
 				{ key: "time", label: "시각", type: "text", value: splitContent(body, TIME_LEAD_RE).lead.trim(), placeholder: "14:00 (비우면 없음)" },
 				...(isDay ? [{ key: "date", label: "날짜", type: "date" as const, value: it.date!, desc: "잘못 적은 날을 고칠 때. 미루는 것은 「다른 날…」이에요." }] : []),
 				{ key: "goal", label: "목표", type: "text", value: getField(body, "goal"), placeholder: "연결할 목표 (선택)" },
@@ -1245,7 +1238,7 @@ export class DeskCalendarView extends ItemView {
 			],
 			validate: (x) => {
 				const out: string[] = [];
-				if (!x.text) out.push("내용을 적어 주세요.");
+				if (!x.title) out.push("제목을 적어 주세요.");
 				if (normalizeTime(x.time) === null) out.push("시각은 HH:MM 형식이에요 (예: 09:30, 14:00~15:00).");
 				if (isDay && !/^\d{4}-\d{2}-\d{2}$/.test(x.date)) out.push("날짜를 골라 주세요.");
 				if (hasWhy && it.item.status === "cancelled" && it.item.kind === "task" && !x.why) out.push("놓아준 할 일에는 이유가 있어야 해요.");
@@ -1262,8 +1255,9 @@ export class DeskCalendarView extends ItemView {
 			return;
 		}
 		const alloc = date ? findPairAlloc(it, ctx.months) : null;
+		const text = joinTitle(v.title, v.detail);
 		const change = {
-			text: v.text !== contentText(body, TIME_LEAD_RE) ? v.text : undefined,
+			text: text !== contentText(body, TIME_LEAD_RE) ? text : undefined,
 			time: time !== splitContent(body, TIME_LEAD_RE).lead.trim() ? time : undefined,
 			fields,
 			date,

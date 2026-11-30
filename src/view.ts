@@ -1,4 +1,7 @@
 import { toggleLinkedProjectTask } from "./projects/task-actions.ts";
+import { splitTitle } from "./title.ts";
+import { hoverCard } from "./ui/hovercard.ts";
+import { itemHover } from "./ui/item-hover.ts";
 import { mountAppNav } from "./ui/nav.ts";
 import { tip } from "./ui/tip.ts";
 import { attachToRow } from "./ui/row-tail.ts";
@@ -188,7 +191,11 @@ function renderItem(li: HTMLElement, sl: SourceLine, it: ParsedItem, opts: ItemR
 	const body = li.createDiv({ cls: "ml-body" });
 	const main = body.createSpan({ cls: "ml-main" });
 	if (it.time) main.createSpan({ cls: "ml-time", text: it.time });
-	main.createSpan({ cls: "ml-txt", text: it.text });
+	// 제목만 한 줄 (`제목 — 세부`, 2026-11-30); the rest is on hover and in the popover.
+	const parts = splitTitle(it.text);
+	main.createSpan({ cls: "ml-txt", text: parts.title });
+	if (parts.detail) main.createSpan({ cls: "ml-has-detail", attr: { "aria-hidden": "true" } });
+	hoverCard(li, () => itemHover(it));
 
 	// The row shows what to read: time, text, tags. Fields (출처, 목표, 미룸, 이유, →) are in the
 	// detail popover (click the item).
@@ -199,7 +206,8 @@ function renderItem(li: HTMLElement, sl: SourceLine, it: ParsedItem, opts: ItemR
 	if (it.test && opts.showTest) meta.push(tip(metaEl.createSpan({ cls: "ml-test", text: "test" }), "#test 테스트 데이터"));
 	if (meta.length) body.appendChild(metaEl);
 	const detailRows = (pop: ItemPopover) => {
-		pop.title = it.text;
+		pop.title = parts.title;
+		if (parts.detail) pop.sub = parts.detail;
 		pop.badge = `${kind === "task" ? "할 일" : kind === "event" ? "행사" : "메모"}${kind === "task" ? ` · ${STATUS_LABEL[it.status]}` : ""}`;
 		if (it.time) pop.row("시각", it.time);
 		if (it.movedTo) pop.row("보낸 곳", it.movedTo);

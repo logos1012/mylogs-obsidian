@@ -1,4 +1,7 @@
 import { loadProjectBacklog, type BacklogGroup } from "../projects/backlog.ts";
+import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
+import { hoverCard } from "../ui/hovercard.ts";
+import { itemHover } from "../ui/item-hover.ts";
 import { isPicked, pickedSchedule, scheduleSource, scheduleTarget, selectSchedule, selectedSchedule, togglePicked, type ScheduleItem } from "../projects/schedule-dnd.ts";
 import { taskLabel } from "../projects/tasks.ts";
 import { asSide, inputSide, lineSide, projectRef, type ScopeLookup, setSide, shows, type Side } from "../side.ts";
@@ -681,7 +684,11 @@ export class WallCalendarView extends ItemView {
 		}
 
 		const body = li.createSpan({ cls: "wc-body" });
-		body.createSpan({ cls: "wc-t", text: it.text });
+		// 제목만 한 줄 (`제목 — 세부`, 2026-11-30); the whole line is on hover and in the popover.
+		const parts = splitTitle(it.text);
+		body.createSpan({ cls: "wc-t", text: parts.title });
+		if (parts.detail) li.addClass("has-detail");
+		hoverCard(li, () => (li.hasClass("is-dragging") ? null : itemHover(it, it.start ? [["날짜", `${it.start}${it.end && it.end !== it.start ? ` ~ ${it.end}` : ""}`]] : [])));
 		// Only what the user reads at a glance: date, text, tags. Fields (goal, project, from, why, →)
 		// are in the item popover (click).
 		if (it.problems.length) tip(body.createSpan({ cls: "wc-qmark", text: "형식 확인" }), it.problems.join(" · "));
@@ -740,7 +747,8 @@ export class WallCalendarView extends ItemView {
 		if ((e.target as HTMLElement).closest("a")) return;
 		const it = l.item;
 		const menu = new ItemPopover();
-		menu.title = it.text || l.line.trim();
+		menu.title = splitTitle(it.text).title || l.line.trim();
+		if (splitTitle(it.text).detail) menu.sub = splitTitle(it.text).detail;
 		menu.badge = [KIND_LABEL[it.kind ?? "note"] ?? "형식 확인", it.status === "scheduled" ? "" : it.status === "cancelled" && it.kind === "task" ? "놓아줌" : it.status === "cancelled" ? "취소" : it.status === "done" ? "완료" : "옮김"].filter(Boolean).join(" · ");
 		if (it.start) menu.row("날짜", `${it.start}${it.end && it.end !== it.start ? ` ~ ${it.end}` : ""}${it.time ? ` ${it.time}` : ""}`);
 		else menu.row("날짜", `${month}월 중`);
@@ -851,7 +859,8 @@ export class WallCalendarView extends ItemView {
 			title: `${KIND_LABEL[it.kind ?? "note"] ?? "항목"} 수정`,
 			desc: "날짜나 달을 바꾸면 그 자리로 옮겨요.",
 			fields: [
-				{ key: "text", label: "내용", type: "text", value: contentText(body, WALL_DATE_RE) },
+				{ key: "title", label: "제목", type: "text", value: splitTitle(contentText(body, WALL_DATE_RE)).title, desc: `한눈에 보이게 한 줄로 (${TITLE_SOFT_MAX}자 안팎). 달력에는 제목만 보여요.` },
+				{ key: "detail", label: "세부", type: "textarea", value: splitTitle(contentText(body, WALL_DATE_RE)).detail, placeholder: "장소·연락처·메모 (선택). 마우스를 올리면 보여요." },
 				...(it.kind !== "note"
 					? [{ key: "date", label: "날짜", type: "text" as const, value: oldDate, desc: "비우면 ‘이달 중’", placeholder: `${pad2(month)}/DD` }]
 					: []),
@@ -862,7 +871,7 @@ export class WallCalendarView extends ItemView {
 			],
 			validate: (x) => {
 				const out: string[] = [];
-				if (!x.text) out.push("내용을 적어 주세요.");
+				if (!x.title) out.push("제목을 적어 주세요.");
 				// An unchanged date follows a new month by itself (same day), like 「다른 달로 옮기기」.
 				if (x.date && x.date !== oldDate) {
 					const n = normalizeDateInput(x.date, this.year, +x.month);
@@ -873,6 +882,7 @@ export class WallCalendarView extends ItemView {
 			},
 		});
 		if (!v) return;
+		v.text = joinTitle(v.title, v.detail);
 		const toMonth = +v.month;
 		let date: string | undefined;
 		if (it.kind !== "note" && v.date !== oldDate) {
@@ -932,7 +942,7 @@ export class WallCalendarView extends ItemView {
 		const row = form.createDiv({ cls: "wc-addrow" });
 		const date = row.createEl("input", { cls: "wc-addate", attr: { type: "text", placeholder: `${pad2(month)}/DD`, "aria-label": "날짜 (MM/DD, 비우면 이달 중)", inputmode: "numeric" } });
 		tip(date, "비우면 ‘이달 중’ · 기간은 10/15~10/17 · 시각은 10/15 14:00");
-		const text = row.createEl("input", { cls: "wc-addtext", attr: { type: "text", placeholder: "내용", "aria-label": "내용" } });
+		const text = row.createEl("input", { cls: "wc-addtext", attr: { type: "text", placeholder: "제목 — 세부(선택)", "aria-label": "내용" } });
 		const setKind = (k: NewKind) => {
 			kind = k;
 			for (const [kk, b] of Object.entries(btns)) {

@@ -8,6 +8,7 @@
  * Reached only through `DeskCalendarView.render()`'s `Platform.isMobile` dispatch.
  */
 
+import { splitTitle } from "../title.ts";
 import { type App, setIcon } from "obsidian";
 import { addDays } from "../parser.ts";
 import { tip } from "../ui/tip.ts";
@@ -268,8 +269,8 @@ function weekCard(h: DeskMobileHost, root: HTMLElement, s: State, w: WeekSlot, t
 			if (cut > 0) {
 				li.addClass("dc-nested");
 				t.createSpan({ cls: "dc-parent", text: it.item.text.slice(0, cut) });
-				t.appendText(it.item.text.slice(cut + 3));
-			} else t.appendText(it.item.text);
+				t.appendText(splitTitle(it.item.text.slice(cut + 3)).title);
+			} else t.appendText(splitTitle(it.item.text).title);
 			li.addEventListener("click", () => {
 				s.day = d;
 				s.mode = "grid";
