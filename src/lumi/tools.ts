@@ -450,8 +450,8 @@ export const LUMI_TOOLS: LumiTool[] = [
 	},
 	{
 		name: "project_create",
-		description: `프로젝트 만들기(확인 카드). scope: ${SCOPES.join("|")}. kind: ${KINDS.join("|")}. id는 'P-' + 영문 소문자·숫자·하이픈(예: P-ai-film-policy). summary는 한 문장. action은 지금 가장 효과적인 한 가지 행동(선택).`,
-		shape: { name: z.string(), summary: z.string(), scope: z.enum(SCOPES), area: z.string(), kind: z.enum(KINDS), id: z.string(), action: z.string().default(""), aliases: z.string().default("") },
+		description: `프로젝트 만들기(확인 카드). scope: ${SCOPES.join("|")}. kind: ${KINDS.join("|")}. id는 'P-' + 영문 소문자·숫자·하이픈(예: P-ai-film-policy). summary는 한 문장.`,
+		shape: { name: z.string(), summary: z.string(), scope: z.enum(SCOPES), area: z.string(), kind: z.enum(KINDS), id: z.string(), aliases: z.string().default("") },
 		big: () => true,
 		async preview(ctx, a) {
 			const input = projectInput(a);
@@ -461,7 +461,7 @@ export const LUMI_TOOLS: LumiTool[] = [
 			const taken = [...r.active, ...r.done];
 			const problems = validateInput(input, { ids: taken.map((p) => p.id), names: taken.map((p) => p.name) });
 			if (problems.length) throw new Error(problems.join(" "));
-			return { title: `프로젝트 만들기: ${input.name}`, lines: [`${input.scope} · ${input.kind} · ${input.area}`, input.summary, ...(input.action ? [`지금 할 한 가지 · ${input.action}`] : [])] };
+			return { title: `프로젝트 만들기: ${input.name}`, lines: [`${input.scope} · ${input.kind} · ${input.area}`, input.summary] };
 		},
 		async run(ctx, a) {
 			const hub = await createProject(ctx.host, projectInput(a));
@@ -682,7 +682,7 @@ LUMI_TOOLS.push(...MORE_TOOLS);
 
 function projectInput(a: Record<string, unknown>): NewProjectInput {
 	const s = (k: string) => String(a[k] ?? "").trim();
-	return { name: s("name"), summary: s("summary"), scope: s("scope") as NewProjectInput["scope"], area: s("area"), kind: s("kind"), id: s("id"), aliases: s("aliases"), action: s("action") };
+	return { name: s("name"), summary: s("summary"), scope: s("scope") as NewProjectInput["scope"], area: s("area"), kind: s("kind"), id: s("id"), aliases: s("aliases") };
 }
 
 export function todayIsoNow(): string {

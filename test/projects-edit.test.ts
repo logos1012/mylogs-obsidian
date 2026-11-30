@@ -16,7 +16,6 @@ import {
 	type ProjectEdit,
 	removeRegistryRow,
 	renameInProjectText,
-	setActionText,
 } from "../src/projects/edit.ts";
 import { fillAgents } from "../src/projects/create.ts";
 import { newLogIndex } from "../src/projects/ops.ts";
@@ -41,7 +40,6 @@ const same = (p: Project): ProjectEdit => ({
 	scope: "개인",
 	area: p.area,
 	kind: p.kind,
-	action: p.action,
 	goals: p.goals.join(", "),
 });
 
@@ -51,8 +49,9 @@ test("plan: nothing changed → no changes, no moves", () => {
 	assert.deepEqual(plan.changes, []);
 	assert.equal(plan.folder, null);
 	assert.deepEqual(plan.files, []);
-	// the untouched draft action keeps its (AI 초안) mark in the registry
-	assert.equal(plan.registry.action, "인스타그램 릴스 3개 기획안 쓰기 (AI 초안)");
+	assert.ok(!("action" in plan.registry));
+	assert.ok(!("action" in plan.hub));
+	assert.equal(plan.entry.next, "미확인");
 });
 
 test("plan: rename + 개인 → 회사 moves the folder and renames the project files", () => {
@@ -88,38 +87,37 @@ test("plan: rename + 개인 → 회사 moves the folder and renames the project 
 		area: "브랜드",
 		kind: "콘텐츠 제작",
 		status: "진행",
-		action: "인스타그램 릴스 3개 기획안 쓰기 (AI 초안)",
 		goals: "G-2026-03.1, G-2026-01.2",
 		path: nf,
 		updated: TODAY,
 	});
 });
 
-test("hub edit: fields, H1, summary, action (checkbox kept, draft dropped), goals list, decision", () => {
+test("hub edit: fields, H1, summary, goals list, decision", () => {
 	const p = active();
 	const plan = planProjectEdit(
 		p,
-		{ ...same(p), name: "혼팀 스튜디오", area: "사업", summary: "혼팀을 AI 스튜디오로 키운다.", action: "릴스 3개 기획안 쓰기", goals: "" },
+		{ ...same(p), name: "혼팀 스튜디오", area: "사업", summary: "혼팀을 AI 스튜디오로 키운다.", goals: "" },
 		{ activeRoot: ROOT, today: TODAY, registryAliases: "혼팀", monthlyLogs: [] },
 	);
-	const out = applyHubEdit(HUB.replace("- [ ] 인스타그램", "- [x] 인스타그램"), plan.hub);
+	const out = applyHubEdit(HUB, plan.hub);
 	assert.match(out, /^title: 혼팀 스튜디오$/m);
 	assert.match(out, /^area: 사업$/m);
 	assert.match(out, /^goals: \[\]$/m);
 	assert.ok(!out.includes("  - G-2026-03.1"));
 	assert.match(out, /^# 혼팀 스튜디오$/m);
-	assert.match(out, /## 한 문장 설명\n혼팀을 AI 스튜디오로 키운다\.\n\n## 지금 가장 효과적인 한 가지 행동\n- \[x\] 릴스 3개 기획안 쓰기\n/);
+	assert.match(out, /## 한 문장 설명\n혼팀을 AI 스튜디오로 키운다\.\n\n## 목표\n/);
+	assert.ok(!out.includes("지금 가장 효과적인 한 가지 행동"));
 	assert.match(out, new RegExp(`^updated: ${TODAY}$`, "m"));
 	assert.match(out, new RegExp(`- ${TODAY} — 프로젝트 이름을 「혼팀 스튜디오」\\(으\\)로 바꾼다\\. 사용자 결정\\n?$`));
 	// untouched parts are byte-identical
 	assert.ok(out.includes("## 목표\n- 미확인\n\n## 성공 기준\n- 미확인"));
 	assert.ok(out.includes('cover: "99 작업실/cover.png"'));
-	assert.equal(plan.registry.action, "릴스 3개 기획안 쓰기");
 	assert.deepEqual(plan.goalsRemoved, ["G-2026-03.1"]);
 });
 
 test("rename inside the current-state files (AGENTS.md, log index); other words stay", () => {
-	const agents = fillAgents(fx("템플릿/AGENTS.md"), { name: "혼팀 브랜드", id: "P-honteam", kind: "콘텐츠 제작", scope: "개인", area: "브랜드", summary: "", aliases: "", action: "" }, "2026-10", "2026-10-01");
+	const agents = fillAgents(fx("템플릿/AGENTS.md"), { name: "혼팀 브랜드", id: "P-honteam", kind: "콘텐츠 제작", scope: "개인", area: "브랜드", summary: "", aliases: "" }, "2026-10", "2026-10-01");
 	const out = renameInProjectText(agents, "혼팀 브랜드", "혼팀 스튜디오");
 	assert.ok(!out.includes("혼팀 브랜드"), out);
 	assert.ok(out.includes('hub: "혼팀 스튜디오.md"'));
@@ -133,10 +131,20 @@ test("rename inside the current-state files (AGENTS.md, log index); other words 
 	assert.ok(out2.includes("혼팀 브랜드 기획 시작"));
 });
 
-test("setActionText keeps the checkbox; adds a line when the section is empty", () => {
-	assert.match(setActionText(HUB, "새 행동"), /## 지금 가장 효과적인 한 가지 행동\n- \[ \] 새 행동\n/);
-	const empty = HUB.replace("- [ ] 인스타그램 릴스 3개 기획안 쓰기 (AI 초안)\n", "");
-	assert.match(setActionText(empty, "새 행동"), /## 지금 가장 효과적인 한 가지 행동\n- \[ \] 새 행동\n/);
+// Hubs made before 2026-11-30 may still have 「지금 가장 효과적인 한 가지 행동」: it is read past and left as written.
+test("old hub with the removed action section: parsed, and an edit leaves that section alone", () => {
+	const legacy = "## 지금 가장 효과적인 한 가지 행동\n- [x] 인스타그램 릴스 3개 기획안 쓰기 (AI 초안)\n\n";
+	const old = HUB.replace("## 목표\n", `${legacy}## 목표\n`);
+	const path = `${ROOT}/개인/혼팀 브랜드/혼팀 브랜드.md`;
+	const { data, body } = parseFrontmatterText(old);
+	const p = parseProject(data, body, hubLocation(path, ROOT, "10 Archive Box/Projects")!, path)!;
+	assert.equal(p.summary, "혼팀 브랜드를 AI 콘텐츠로 키운다.");
+	assert.deepEqual(p.goals, active().goals);
+	const plan = planProjectEdit(p, { ...same(p), summary: "혼팀을 AI 스튜디오로 키운다.", area: "사업" }, { activeRoot: ROOT, today: TODAY, registryAliases: "혼팀", monthlyLogs: [] });
+	assert.deepEqual(plan.changes, ["한 문장 설명", "area 브랜드 → 사업"]);
+	const out = applyHubEdit(old, plan.hub);
+	assert.ok(out.includes(`혼팀을 AI 스튜디오로 키운다.\n\n${legacy}## 목표\n`));
+	assert.equal(out, applyHubEdit(HUB, plan.hub).replace("## 목표\n", `${legacy}## 목표\n`));
 });
 
 test("registry: remove a row (either table); goal unlink on the hub", () => {

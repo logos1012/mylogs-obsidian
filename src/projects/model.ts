@@ -43,11 +43,14 @@ export const STALE_DAYS = 14;
 /** The 완료 column shows only this many (most recently completed). */
 export const DONE_COLUMN_LIMIT = 3;
 
-export const ACTION_SECTION = "지금 가장 효과적인 한 가지 행동";
+/**
+ * Removed from hubs on 2026-11-30. Old hubs may still have it; it is ignored when read and left
+ * alone when a hub is edited. Only used to keep it out of new hubs made from an old template.
+ */
+export const LEGACY_ACTION_SECTION = "지금 가장 효과적인 한 가지 행동";
 export const SUMMARY_SECTION = "한 문장 설명";
 export const STATE_SECTION = "현재 상태";
 export const DECISIONS_SECTION = "주요 결정";
-export const AI_DRAFT = "(AI 초안)";
 export const UNCONFIRMED = "미확인";
 
 export interface Project {
@@ -71,10 +74,6 @@ export interface Project {
 	cover: string;
 	goals: string[];
 	updated: string;
-	/** First item of 「지금 가장 효과적인 한 가지 행동」, without `(AI 초안)`. */
-	action: string;
-	actionDraft: boolean;
-	actionDone: boolean;
 	summary: string;
 	/** 한 줄 결과 (`- **결과:** …` in 「현재 상태」), for completed projects. */
 	result: string;
@@ -150,20 +149,6 @@ function isoOrEmpty(v: unknown): string {
 	return isIsoDate(s) ? s : "";
 }
 
-/** The first list item of 「지금 가장 효과적인 한 가지 행동」. */
-export function parseAction(section: string): { text: string; draft: boolean; done: boolean } {
-	for (const line of section.split(/\r?\n/)) {
-		const m = /^\s*[-*+]\s+(?:\[([ xX])\]\s*)?(.*)$/.exec(line);
-		if (!m) continue;
-		const done = m[1] === "x" || m[1] === "X";
-		let text = bulletItems(m[2])[0] ?? "";
-		const draft = text.includes(AI_DRAFT);
-		text = text.replace(AI_DRAFT, "").trim();
-		if (text) return { text, draft, done };
-	}
-	return { text: "", draft: false, done: false };
-}
-
 /** `- **결과:** …` inside 「현재 상태」 (the line the completion procedure writes). */
 export function parseResult(section: string): string {
 	for (const item of bulletItems(section)) {
@@ -178,7 +163,6 @@ export function parseProject(fm: Record<string, unknown> | null | undefined, bod
 	if (!fm || valueToString(fm.type) !== "project") return null;
 	const s = (k: string) => valueToString(fm[k]);
 	const secs = parseSections(body);
-	const action = parseAction(findSectionText(secs, ACTION_SECTION));
 	const summary = bulletItems(findSectionText(secs, SUMMARY_SECTION)).join(" ");
 	let milestones: Milestone[] = [], milestoneSource = "", milestoneError = "";
 	try { const m = readMilestones(body); milestones = m.items; milestoneSource = m.source; }
@@ -199,9 +183,6 @@ export function parseProject(fm: Record<string, unknown> | null | undefined, bod
 		cover: s("cover"),
 		goals: valueToList(fm.goals),
 		updated: isoOrEmpty(fm.updated),
-		action: action.text,
-		actionDraft: action.draft,
-		actionDone: action.done,
 		summary,
 		result: parseResult(findSectionText(secs, STATE_SECTION)),
 		milestones, milestoneSource, milestoneError,
@@ -350,8 +331,6 @@ export interface NewProjectInput {
 	id: string;
 	/** Comma-separated, optional. */
 	aliases: string;
-	/** User's own 「지금 가장 효과적인 한 가지 행동」, optional. */
-	action: string;
 	/** Sources that led here (hub `from`), e.g. the Drawer item's `from::` sessions (Drawer 「4-3」 1). Optional. */
 	from?: string[];
 }

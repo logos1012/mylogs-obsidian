@@ -225,6 +225,17 @@ export function replaceSectionContent(text: string, name: string, content: strin
 	return head + newBody + text.slice(r.bodyEnd);
 }
 
+/**
+ * Remove `## name` with its body (up to the next `#`/`##` heading). Everything else is kept
+ * byte-for-byte. No-op when the section is absent.
+ */
+export function removeSection(text: string, name: string): string {
+	const r = findSection(text, name);
+	if (!r) return text;
+	const headStart = text.lastIndexOf("\n", r.bodyStart - 2) + 1;
+	return text.slice(0, headStart) + text.slice(r.bodyEnd);
+}
+
 /** Append one line at the end of a section's content. */
 export function appendToSection(text: string, name: string, line: string): string {
 	const current = getSectionContent(text, name) ?? "";

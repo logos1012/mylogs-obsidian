@@ -191,7 +191,7 @@ export async function changeStatus(host: ProjectsHost, p: Project, to: string, o
 	const full = activeRowOf(next);
 	const problem = await editRegistry(
 		host,
-		(text) => upsertActiveRow(text, { id: p.id, name: next.title, status: to, action: full.action, path: p.folder, updated: today }, full),
+		(text) => upsertActiveRow(text, { id: p.id, name: next.title, status: to, path: p.folder, updated: today }, full),
 		t.change,
 		today,
 	).catch((err) => {
@@ -554,9 +554,7 @@ export async function setGoalProjectLink(host: ProjectsHost, hub: string, goalId
 			failed.push("허브");
 		}
 		if (!failed.length) {
-			const cache = app.metadataCache.getFileCache(f);
-			const p = parseProject({ ...(cache?.frontmatter ?? {}), type: "project" }, text.slice(cache?.frontmatterPosition?.end.offset ?? 0), loc, f.path);
-			const t = goalLinkTexts({ id }, goalId, link, after, p?.action ?? "", today);
+			const t = goalLinkTexts({ id }, goalId, link, after, today);
 			failed.push(...(await writeRecord(host, loc.folder, loc.name, t.entry, t.recent, today, await loadTemplates(host))));
 			const problem = await editRegistry(host, (x) => upsertActiveRow(x, { id, goals: after.join(", "), updated: today }), t.change, today).catch(() => "등록부 갱신 실패");
 			if (problem) failed.push(`등록부 (${problem})`);

@@ -11,6 +11,7 @@ import {
 	findSection,
 	getSectionContent,
 	listSections,
+	removeSection,
 	replaceSectionContent,
 	setFrontmatterScalar,
 	splitBody,
@@ -126,6 +127,15 @@ test("last section (to EOF), empty sections, missing sections", () => {
 	const s3 = replaceSectionContent(skel, "결정 대기", "- [ ] 무언가");
 	assert.ok(s3.startsWith(skel));
 	assert.ok(s3.endsWith("\n## 결정 대기\n- [ ] 무언가\n"));
+});
+
+test("removeSection drops a heading and its body; the rest stays byte-identical", () => {
+	const t = "---\na: 1\n---\n# T\n\n## A\n- a\n\n## X\n- [ ] x\n\n## B\n- b\n";
+	assert.equal(removeSection(t, "X"), "---\na: 1\n---\n# T\n\n## A\n- a\n\n## B\n- b\n");
+	assert.equal(removeSection(t, "B"), "---\na: 1\n---\n# T\n\n## A\n- a\n\n## X\n- [ ] x\n\n");
+	assert.equal(removeSection(t, "없음"), t);
+	const crlf = t.replace(/\n/g, "\r\n");
+	assert.equal(removeSection(crlf, "X"), removeSection(t, "X").replace(/\n/g, "\r\n"));
 });
 
 test("appendToSection adds a task line only inside that section", () => {

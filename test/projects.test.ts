@@ -34,7 +34,7 @@ import {
 	updateProjectAgents,
 	upsertActiveRow,
 } from "../src/projects/ops.ts";
-import { leftoverPlaceholders, planNewProject, type Templates } from "../src/projects/create.ts";
+import { fillAgents, fillHub, leftoverPlaceholders, planNewProject, type Templates } from "../src/projects/create.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fx = (p: string) => readFileSync(join(here, "fixtures/projects", p), "utf8");
@@ -84,7 +84,7 @@ test("hubLocation: only <root>/<개인|회사>/<name>/<file>.md", () => {
 	assert.equal(hubLocation("05 Project Folders/AGENTS.md", ACTIVE, ARCHIVE), null);
 });
 
-test("parseProject: frontmatter, action (AI 초안 flag), summary, goals", () => {
+test("parseProject: frontmatter, summary, goals (an old hub's action section is ignored)", () => {
 	const p = active();
 	assert.equal(p.id, "P-honteam");
 	assert.equal(p.title, "혼팀 브랜드");
@@ -97,15 +97,13 @@ test("parseProject: frontmatter, action (AI 초안 flag), summary, goals", () =>
 	assert.equal(p.cover, "99 작업실/cover.png");
 	assert.deepEqual(p.goals, ["G-2026-03.1"]);
 	assert.equal(p.updated, "2026-10-01");
-	assert.equal(p.action, "인스타그램 릴스 3개 기획안 쓰기");
-	assert.equal(p.actionDraft, true);
 	assert.equal(p.summary, "혼팀 브랜드를 AI 콘텐츠로 키운다.");
 	assert.equal(p.archived, false);
 
 	const d = done();
 	assert.equal(d.archived, true);
 	assert.equal(d.result, "보고서 제출, 승인받음");
-	assert.equal(d.actionDone, true);
+	assert.ok(!("action" in d));
 	assert.deepEqual(d.goals, []);
 });
 
@@ -243,7 +241,7 @@ test("monthly log: entry format, append, new file from template", () => {
 			"- **결과:** status: 대기",
 			"- **결정:** 상태를 진행에서 대기로 바꾼다. 사용자 결정",
 			"- **미해결:** 없음",
-			"- **다음:** 인스타그램 릴스 3개 기획안 쓰기 (AI 초안)",
+			"- **다음:** 미확인",
 			"- **근거:** MyLogs 플러그인, 사용자 조작",
 		].join("\n"),
 	);
@@ -291,6 +289,31 @@ test("parseRegistry: both tables (empty real registry and filled fixture)", () =
 	assert.equal(r.active[0].id, "P-honteam");
 	assert.equal(r.active[0].aliases, "혼팀");
 	assert.equal(r.active[1].path, "05 Project Folders/회사/다른 일");
+	assert.ok(!("action" in r.active[0]));
+});
+
+// Registries made before 2026-11-30 still have the 「지금 가장 효과적인 한 가지 행동」 column.
+test("registry: a table that still has the removed action column is read and updated by header", () => {
+	const src = fx("vault/registry-legacy-action.md");
+	const r = parseRegistry(src);
+	assert.equal(r.active.length, 2);
+	assert.equal(r.active[0].goals, "G-2026-03.1");
+	assert.equal(r.active[0].path, "05 Project Folders/개인/혼팀 브랜드");
+	assert.equal(r.active[1].status, "대기");
+	assert.ok(!("action" in r.active[0]));
+	// Updating a row keeps the old cell as written (the column count stays the same).
+	const u = upsertActiveRow(src, { id: "P-honteam", status: "대기", goals: "", updated: "2026-10-24" });
+	assert.ok(u.ok && !u.added);
+	const ch = changedLines(src, u.text);
+	assert.equal(ch.length, 1);
+	assert.equal(ch[0][1], "| P-honteam | 혼팀 브랜드 | 혼팀 | 개인 | 브랜드 | 콘텐츠 제작 | 대기 | 인스타그램 릴스 3개 기획안 쓰기 (AI 초안) |  | 05 Project Folders/개인/혼팀 브랜드 | 2026-10-24 |");
+	// A new row gets an empty cell there, so the table stays consistent.
+	const a = upsertActiveRow(src, { id: "P-new" }, { ...activeRowOf(active(), ""), id: "P-new", name: "새 일" });
+	assert.ok(a.ok && a.added);
+	const line = a.text.split("\n").find((l) => l.startsWith("| P-new "))!;
+	assert.equal(line, "| P-new | 새 일 |  | 개인 | 브랜드 | 콘텐츠 제작 | 진행 |  | G-2026-03.1 | 05 Project Folders/개인/혼팀 브랜드 | 2026-10-01 |");
+	assert.equal(line.split("|").length, a.text.split("\n").find((l) => l.startsWith("| id "))!.split("|").length);
+	assert.deepEqual(parseRegistry(a.text).active.map((x) => [x.id, x.goals]), [["P-honteam", "G-2026-03.1"], ["P-other", ""], ["P-new", "G-2026-03.1"]]);
 });
 
 test("upsertActiveRow: updates only the given cells of that row", () => {
@@ -301,21 +324,21 @@ test("upsertActiveRow: updates only the given cells of that row", () => {
 	assert.equal(ch.length, 1);
 	assert.equal(
 		ch[0][1],
-		"| P-honteam | 혼팀 브랜드 | 혼팀 | 개인 | 브랜드 | 콘텐츠 제작 | 대기 | 인스타그램 릴스 3개 기획안 쓰기 (AI 초안) | G-2026-03.1 | 05 Project Folders/개인/혼팀 브랜드 | 2026-10-24 |",
+		"| P-honteam | 혼팀 브랜드 | 혼팀 | 개인 | 브랜드 | 콘텐츠 제작 | 대기 | G-2026-03.1 | 05 Project Folders/개인/혼팀 브랜드 | 2026-10-24 |",
 	);
 });
 
 test("upsertActiveRow: adds a missing row (empty real registry) and escapes pipes", () => {
 	const src = fx("Project Folders Index.md");
 	const p = active();
-	const row = { ...activeRowOf(p, "혼팀"), action: "A | B" };
+	const row = { ...activeRowOf(p, "혼팀"), area: "A | B" };
 	const r = upsertActiveRow(src, { id: p.id }, row);
 	assert.ok(r.ok && r.added);
 	assert.match(
 		r.text,
-		/\|---\|---\|---\|---\|---\|---\|---\|---\|---\|---\|---\|\n\| P-honteam \| 혼팀 브랜드 \| 혼팀 \| 개인 \| 브랜드 \| 콘텐츠 제작 \| 진행 \| A \\\| B \| G-2026-03\.1 \| 05 Project Folders\/개인\/혼팀 브랜드 \| 2026-10-01 \|\n\n## 완료/,
+		/\|---\|---\|---\|---\|---\|---\|---\|---\|---\|---\|\n\| P-honteam \| 혼팀 브랜드 \| 혼팀 \| 개인 \| A \\\| B \| 콘텐츠 제작 \| 진행 \| G-2026-03\.1 \| 05 Project Folders\/개인\/혼팀 브랜드 \| 2026-10-01 \|\n\n## 완료/,
 	);
-	assert.equal(parseRegistry(r.text).active[0].action, "A | B");
+	assert.equal(parseRegistry(r.text).active[0].area, "A | B");
 });
 
 test("moveRowToDone + logRegistryChange: row moves to 완료 with new path", () => {
@@ -353,7 +376,6 @@ const input: NewProjectInput = {
 	kind: "콘텐츠 제작",
 	id: "P-honteam",
 	aliases: "혼팀,  honteam ",
-	action: "",
 };
 
 test("validateInput / suggestId", () => {
@@ -391,8 +413,9 @@ test("planNewProject: minimal-visible layout, filled templates, registry row", (
 	assert.equal(p.updated, "2026-10-24");
 	assert.equal(p.kind, "콘텐츠 제작");
 	assert.equal(p.summary, "혼팀 브랜드를 AI 콘텐츠로 키운다.");
-	assert.equal(p.action, "미확인");
 	assert.match(hub, /## 목표\n- 미확인\n/);
+	assert.ok(!hub.includes("지금 가장 효과적인 한 가지 행동"));
+	assert.equal(plan.files[3].content.match(/- \*\*다음:\*\* (.*)/)?.[1], "미확인");
 
 	const agents = plan.files[1].content;
 	assert.match(agents, /^id: P-honteam$/m);
@@ -413,6 +436,18 @@ test("planNewProject: minimal-visible layout, filled templates, registry row", (
 	const reg = upsertActiveRow(fx("Project Folders Index.md"), { id: plan.id }, plan.row);
 	assert.ok(reg.ok && reg.added);
 	assert.equal(parseRegistry(reg.text).active[0].name, "혼팀 브랜드");
+});
+
+// Vault templates from before 2026-11-30 still have the removed 「지금 가장 효과적인 한 가지 행동」.
+test("new hub / AGENTS.md from an old template: the removed action section is left out", () => {
+	const oldHub = templates.hub.replace("## 목표\n", "## 지금 가장 효과적인 한 가지 행동\n- [ ] \n\n## 목표\n");
+	assert.ok(oldHub.includes("## 지금 가장 효과적인 한 가지 행동"));
+	const hub = fillHub(oldHub, input, "2026-10-24");
+	assert.equal(hub, fillHub(templates.hub, input, "2026-10-24"));
+	assert.match(hub, /## 한 문장 설명\n혼팀 브랜드를 AI 콘텐츠로 키운다\.\n\n## 목표\n- 미확인\n/);
+	const oldAgents = templates.agents.replace("허브 갱신 (현재 상태", "허브 갱신 (지금 가장 효과적인 한 가지 행동, 현재 상태");
+	assert.notEqual(oldAgents, templates.agents);
+	assert.equal(fillAgents(oldAgents, input, "2026-10", "2026-10-24"), fillAgents(templates.agents, input, "2026-10", "2026-10-24"));
 });
 
 test("planNewProject: `from` sources (Drawer 「4-3」 1) go to the hub frontmatter as a list", () => {

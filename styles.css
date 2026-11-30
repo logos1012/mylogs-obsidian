@@ -4923,8 +4923,7 @@ body.is-mobile .mylogs-inbox-add-modal input.dc-ia-input {
 .mylogs-projects .pf-scope,
 .mylogs-projects .pf-status,
 .mylogs-projects .pf-kind,
-.mylogs-projects .pf-chip,
-.mylogs-projects .pf-draft {
+.mylogs-projects .pf-chip {
 	font-size: 10.5px;
 	font-weight: 600;
 	padding: 1px 7px;
@@ -4963,40 +4962,6 @@ body.is-mobile .mylogs-inbox-add-modal input.dc-ia-input {
 }
 .mylogs-projects .pf-name:hover {
 	color: var(--pf-accent);
-}
-.mylogs-projects .pf-action {
-	border-left: 3px solid var(--pf-accent);
-	padding: 2px 0 2px 9px;
-}
-.mylogs-projects .pf-action-k {
-	display: block;
-	font-size: 10.5px;
-	color: var(--pf-muted);
-	margin-bottom: 2px;
-}
-.mylogs-projects .pf-action-v {
-	font-size: 17px;
-	font-weight: 650;
-	line-height: 1.35;
-	letter-spacing: -0.015em;
-	color: var(--pf-ink);
-}
-.mylogs-projects .pf-action.is-empty {
-	border-left-color: var(--pf-line-strong);
-}
-.mylogs-projects .pf-action.is-empty .pf-action-v {
-	color: var(--pf-faint);
-	font-weight: 500;
-}
-.mylogs-projects .pf-action.is-done .pf-action-v {
-	text-decoration: line-through;
-	color: var(--pf-muted);
-}
-.mylogs-projects .pf-draft {
-	display: inline-block;
-	margin-top: 4px;
-	color: var(--pf-warn);
-	background: var(--pf-warn-bg);
 }
 .mylogs-projects .pf-result {
 	font-size: 12.5px;
@@ -10227,8 +10192,6 @@ body.is-mobile .mylogs-projects .pf-ms-row button.pf-ms-current { padding: 6px 2
 .mylogs-projects .pf-workspace-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .mylogs-projects .pf-workspace-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr); gap: 36px; }
 .mylogs-projects :is(.pf-workspace-main, .pf-workspace-side) { min-width: 0; }
-.mylogs-projects .pf-workspace-action { background: var(--pf-accent-soft); border-left: 3px solid var(--pf-accent); padding: 14px 16px; margin-bottom: 20px; }
-.mylogs-projects .pf-workspace-action .pf-action-v { font-size: 18px; overflow-wrap: anywhere; }
 .mylogs-projects .pf-workspace-section { border-top: 1px solid var(--pf-line); margin-top: 16px; }
 .mylogs-projects :is(.pf-workspace-section, .pf-workspace-files) > summary { cursor: pointer; min-height: 44px; padding: 12px 0; font-weight: 600; }
 .mylogs-projects .pf-workspace-markdown { overflow-wrap: anywhere; color: var(--pf-ink-2); }
@@ -10695,7 +10658,6 @@ button.mylogs-pop-act.is-warning {
 .mylogs-projects .pf-workspace-titlerow h1 { margin: 6px 0; }
 .mylogs-projects button.pf-status-pill { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--pf-accent-soft); color: var(--pf-accent); border: 0; box-shadow: none; }
 .mylogs-projects .pf-status-pill.is-archived { padding: 3px 12px; border-radius: 999px; font-size: 12px; background: var(--background-modifier-hover); color: var(--text-muted); }
-.mylogs-projects .pf-workspace-action .pf-action-k { display: flex; align-items: center; justify-content: space-between; }
 .mylogs-projects button.pf-icon-btn { width: 32px; height: 32px; padding: 4px; }
 .mylogs-projects .pf-workspace-goal { display: flex; align-items: center; gap: 6px; }
 .mylogs-projects .pf-workspace-goal .pf-workspace-link { flex: 1; text-align: left; }

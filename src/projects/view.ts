@@ -310,7 +310,6 @@ export class ProjectFoldersView extends ItemView {
 				{ key: "scope", label: "개인 / 회사", type: "select", value: p.scope, options: SCOPES.map((x) => [x, x] as [string, string]) },
 				{ key: "area", label: "area", type: "text", value: p.area, list: areas },
 				{ key: "kind", label: "유형", type: "select", value: p.kind, options: [["", "고르기"], ...KINDS.map((k) => [k, k] as [string, string])] },
-				{ key: "action", label: "지금 가장 효과적인 한 가지 행동", type: "text", value: p.action, desc: p.actionDraft ? "지금은 AI 초안이에요. 고치면 사용자 행동으로 적어요." : undefined },
 				{ key: "goals", label: "목표 (Sub Goal id)", type: "text", value: p.goals.join(", "), desc: `쉼표로 구분. Pinboard Sub Goal에도 연결을 적어요.${known.length ? ` 있는 id: ${known.join(", ")}` : ""}` },
 			],
 			validate: (x) => {
@@ -326,7 +325,7 @@ export class ProjectFoldersView extends ItemView {
 			},
 		});
 		if (!v) return;
-		await this.run(() => editProject(this.plugin, p, { name: v.name, aliases: v.aliases, summary: v.summary, scope: v.scope as Scope, area: v.area, kind: v.kind, action: v.action, goals: v.goals }));
+		await this.run(() => editProject(this.plugin, p, { name: v.name, aliases: v.aliases, summary: v.summary, scope: v.scope as Scope, area: v.area, kind: v.kind, goals: v.goals }));
 	}
 
 	private async remove(p: Project): Promise<void> {
@@ -640,14 +639,7 @@ export class ProjectFoldersView extends ItemView {
 		const name = card.createEl("h3", { cls: "pf-name" }).createEl("button", { text: p.title, attr: { type: "button", title: "프로젝트 관리" } });
 		name.addEventListener("click", () => void this.openProject(p.id));
 
-		if (p.archived) {
-			if (p.result) card.createDiv({ cls: "pf-result", text: p.result });
-		} else {
-			const act = card.createDiv({ cls: `pf-action${p.action ? "" : " is-empty"}${p.actionDone ? " is-done" : ""}` });
-			act.createSpan({ cls: "pf-action-k", text: "지금 가장 효과적인 한 가지 행동" });
-			act.createDiv({ cls: "pf-action-v", text: p.action || "미확인" });
-			if (p.actionDraft) act.createSpan({ cls: "pf-draft", text: "AI 초안" });
-		}
+		if (p.archived && p.result) card.createDiv({ cls: "pf-result", text: p.result });
 
 		if (p.goals.length) {
 			const chips = card.createDiv({ cls: "pf-chips" });

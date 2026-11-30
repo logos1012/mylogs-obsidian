@@ -226,10 +226,10 @@ test("project link, hub side: goals add / remove, updated, idempotent; 「3-4」
 	const b = hubGoalsLinked(hubGoalsLinked(a, "G-2026-03.1", true, TODAY), "G-2026-01.2", false, TODAY);
 	assert.deepEqual(getFmList(b, "goals"), ["G-2026-03.1"]);
 	assert.equal(hubGoalsLinked(hub, "G-2026-01.2", false, TODAY), hub);
-	const t = goalLinkTexts({ id: "P-newsletter" }, "G-2026-01.2", true, ["G-2026-01.2"], "1호 발송", TODAY);
+	const t = goalLinkTexts({ id: "P-newsletter" }, "G-2026-01.2", true, ["G-2026-01.2"], TODAY);
 	assert.equal(t.recent, "목표 연결: G-2026-01.2");
 	assert.match(t.change, /^P-newsletter 목표 연결: G-2026-01\.2/);
 	assert.equal(t.entry.result, "goals: G-2026-01.2");
-	assert.equal(t.entry.next, "1호 발송");
-	assert.equal(goalLinkTexts({ id: "P-newsletter" }, "G-2026-01.2", false, [], "", TODAY).entry.result, "goals: 없음");
+	assert.equal(t.entry.next, "미확인");
+	assert.equal(goalLinkTexts({ id: "P-newsletter" }, "G-2026-01.2", false, [], TODAY).entry.result, "goals: 없음");
 });

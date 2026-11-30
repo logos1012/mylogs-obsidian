@@ -47,7 +47,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	button(nav, "← 프로젝트 목록", h.back);
 	iconButton(nav, "more-horizontal", "프로젝트 메뉴", (e) => {
 		const m = new Menu();
-		if (!p.archived) m.addItem((i) => i.setTitle("정보·다음 행동 수정").setIcon("pencil").onClick(h.edit));
+		if (!p.archived) m.addItem((i) => i.setTitle("정보 수정").setIcon("pencil").onClick(h.edit));
 		m.addItem((i) => i.setTitle("원문 열기").setIcon("file-text").onClick(h.raw));
 		if (logs[0]) m.addItem((i) => i.setTitle("최근 작업 로그").setIcon("history").onClick(() => h.file(logs[0])));
 		if (!p.archived) {
@@ -92,11 +92,6 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	if (!p.archived) button(goals, "+ 목표 연결", h.link, "pf-btn-quiet");
 	// 할 일·일정 달력 sits here, under 연결 목표 (wide enough; the task list keeps the main column).
 	const calendarSlot = side.createDiv({ cls: "pf-workspace-calendar" });
-	const action = main.createDiv({ cls: "pf-workspace-action" });
-	const ak = action.createDiv({ cls: "pf-action-k", text: "지금 가장 효과적인 한 가지 행동" });
-	action.createDiv({ cls: "pf-action-v", text: p.action || "아직 정하지 않았어요" });
-	if (p.actionDraft) tip(action.createSpan({ text: "AI 초안", cls: "pf-draft" }), "AI가 제안한 행동이에요. 확인 후 수정해 주세요.");
-	if (!p.archived) iconButton(ak, "pencil", "다음 행동 수정", () => h.edit());
 	h.milestones(main);
 	h.schedule?.(main, calendarSlot);
 	// The calendar lines up with 할 일·일정 (its top level with the schedule's), not with the page top.

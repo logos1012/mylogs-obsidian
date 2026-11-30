@@ -13,7 +13,7 @@ export interface NewProjectOptions {
 	autoId?: boolean;
 }
 
-/** 「3-2」: 이름, 한 문장 설명, 개인/회사, area, 유형 (+ id, 별칭, 한 가지 행동). Resolves null when cancelled. */
+/** 「3-2」: 이름, 한 문장 설명, 개인/회사, area, 유형 (+ id, 별칭). Resolves null when cancelled. */
 export function askNewProject(app: App, opts: NewProjectOptions): Promise<NewProjectInput | null> {
 	return new Promise((resolve) => new NewProjectModal(app, opts, resolve).open());
 }
@@ -31,7 +31,7 @@ class NewProjectModal extends Modal {
 	) {
 		super(app);
 		const p = opts.prefill ?? {};
-		this.v = { name: p.name ?? "", summary: p.summary ?? "", scope: p.scope ?? opts.scope ?? "개인", area: p.area ?? "", kind: p.kind ?? "", id: p.id ?? (p.name ? suggestId(p.name) : "P-"), aliases: p.aliases ?? "", action: p.action ?? "", from: p.from };
+		this.v = { name: p.name ?? "", summary: p.summary ?? "", scope: p.scope ?? opts.scope ?? "개인", area: p.area ?? "", kind: p.kind ?? "", id: p.id ?? (p.name ? suggestId(p.name) : "P-"), aliases: p.aliases ?? "", from: p.from };
 		if(opts.autoId){const prefix=`P-${toIsoDate(new Date()).replace(/-/g,"")}-`;let n=1;while(opts.taken.ids.includes(prefix+n))n++;this.v.id=prefix+n;this.idTouched=true;}
 	}
 
@@ -93,10 +93,6 @@ class NewProjectModal extends Modal {
 			.setName("별칭")
 			.setDesc("선택. 쉼표로 구분")
 			.addText((t) => t.setValue(this.v.aliases).onChange((x) => (this.v.aliases = x)));
-		new Setting(el)
-			.setName("지금 가장 효과적인 한 가지 행동")
-			.setDesc("선택. 비우면 「미확인」으로 둬요")
-			.addText((t) => t.setValue(this.v.action).onChange((x) => (this.v.action = x)));
 		if (this.v.from?.length) new Setting(el).setName("출처 (from)").setDesc("허브 frontmatter `from`에 적어요.").controlEl.createEl("code", { text: this.v.from.join(", ") });
 		// TODO(계획 §6 「후보」): Drawer 「프로젝트 후보」를 Project Folders 후보 열에도 보여 주기 (별도 작업).
 

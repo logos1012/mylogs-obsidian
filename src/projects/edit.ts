@@ -2,13 +2,13 @@
  * Project 수정 / 삭제 as a plan of pure text transforms and file moves
  * (`05 Project Folders/AGENTS.md` 「3-4. 작업 기록」, 「4. 등록부 형식」, 「6. 허브 형식」):
  *
- * - hub: `title`, `scope`, `area`, `kind`, `goals`, `updated`, the H1, 「한 문장 설명」,
- *   「지금 가장 효과적인 한 가지 행동」 (checkbox state kept);
+ * - hub: `title`, `scope`, `area`, `kind`, `goals`, `updated`, the H1, 「한 문장 설명」
+ *   (other sections, e.g. the 「지금 가장 효과적인 한 가지 행동」 of old hubs, are left as written);
  * - a new name or 개인/회사 moves the folder (`<root>/<개인|회사>/<프로젝트명>/`) and renames the
  *   files named after the project (hub, log index, monthly logs). Past monthly-log *contents* are
  *   not rewritten (「8. 금지」: 과거 로그를 다시 쓰지 않는다); the current-state files (AGENTS.md,
  *   log index) follow the new name;
- * - registry row (이름, 별칭, 개인/회사, area, 유형, 행동, 목표, 경로, 갱신) and 「변경 기록」;
+ * - registry row (이름, 별칭, 개인/회사, area, 유형, 목표, 경로, 갱신) and 「변경 기록」;
  * - the 「3-4」 record: monthly log entry, log index 최근 작업.
  *
  * Pure module (no Obsidian imports) so it can be unit-tested with `node --test`.
@@ -16,7 +16,7 @@
 
 import { splitLinesKeepEol, stripEol } from "../parser.ts";
 import { appendToSection, getSectionContent, replaceSectionContent } from "../writer.ts";
-import { ACTION_SECTION, AI_DRAFT, DECISIONS_SECTION, LOG_DIR, logIndexPath, type Project, type Scope, SUMMARY_SECTION, WORK_DIR, hubPath } from "./model.ts";
+import { DECISIONS_SECTION, LOG_DIR, logIndexPath, type Project, type Scope, SUMMARY_SECTION, WORK_DIR, hubPath } from "./model.ts";
 import { type ActiveRow, getFmList, getFmValue, type LogEntry, PLUGIN_MARK, setFmList, setFmValue, yamlScalar } from "./ops.ts";
 
 export const GOAL_ID_RE = /^G-\d{4}-\d{2}(?:\.\d+)?$/;
@@ -29,7 +29,6 @@ export interface ProjectEdit {
 	scope: Scope;
 	area: string;
 	kind: string;
-	action: string;
 	/** Comma-separated Sub Goal ids. */
 	goals: string;
 }
@@ -70,24 +69,6 @@ export function renameInProjectText(text: string, oldName: string, newName: stri
 	return text.replace(re, (_m, pre: string) => `${pre}${newName}`);
 }
 
-/** The first item of 「지금 가장 효과적인 한 가지 행동」 with a new text; checkbox state kept. */
-export function setActionText(text: string, action: string): string {
-	const cur = getSectionContent(text, ACTION_SECTION);
-	const a = oneLine(action) || "미확인";
-	if (cur === null) return replaceSectionContent(text, ACTION_SECTION, `- [ ] ${a}`);
-	const lines = cur.split("\n");
-	const i = lines.findIndex((l) => /^\s*[-*+]\s/.test(l));
-	if (i === -1) return replaceSectionContent(text, ACTION_SECTION, [`- [ ] ${a}`, ...lines.filter((l) => l.trim())].join("\n"));
-	const m = /^(\s*[-*+]\s+(?:\[[ xX]\]\s*)?)/.exec(lines[i])!;
-	lines[i] = `${m[1]}${a}`;
-	return replaceSectionContent(text, ACTION_SECTION, lines.join("\n"));
-}
-
-/** The action as written (with `(AI 초안)` when it is still a draft). */
-export function actionAsWritten(p: Pick<Project, "action" | "actionDraft">): string {
-	return p.action ? (p.actionDraft ? `${p.action} ${AI_DRAFT}` : p.action) : "";
-}
-
 export interface HubEdit {
 	today: string;
 	title?: string;
@@ -95,8 +76,6 @@ export interface HubEdit {
 	area?: string;
 	kind?: string;
 	summary?: string;
-	/** The action exactly as it should be written (a user edit drops `(AI 초안)`). */
-	action?: string;
 	goals?: string[];
 	/** A 「주요 결정」 line (without date). */
 	decision?: string;
@@ -127,7 +106,6 @@ export function applyHubEdit(text: string, e: HubEdit): string {
 		}
 	}
 	if (e.summary !== undefined && oneLine(e.summary) !== oneLine(getSectionContent(out, SUMMARY_SECTION) ?? "")) out = replaceSectionContent(out, SUMMARY_SECTION, oneLine(e.summary));
-	if (e.action !== undefined) out = setActionText(out, e.action);
 	if (e.decision) out = appendToSection(out, DECISIONS_SECTION, `- ${e.today} — ${oneLine(e.decision)}`);
 	return setFmValue(out, "updated", e.today);
 }
@@ -178,9 +156,6 @@ export function planProjectEdit(
 		.map((a) => a.trim())
 		.filter(Boolean)
 		.join(", ");
-	const oldAction = actionAsWritten(p);
-	// A user edit of the action makes it the user's (no `(AI 초안)`).
-	const action = oneLine(e.action) === p.action ? oldAction : oneLine(e.action);
 	const changes: string[] = [];
 	if (renamed || name !== p.title) changes.push(`이름 「${p.title}」 → 「${name}」`);
 	if (aliases !== o.registryAliases.trim()) changes.push(`별칭 ${o.registryAliases.trim() || "—"} → ${aliases || "—"}`);
@@ -188,7 +163,6 @@ export function planProjectEdit(
 	if (e.scope !== p.scope) changes.push(`${p.scope} → ${e.scope}`);
 	if (e.area.trim() !== p.area) changes.push(`area ${p.area || "—"} → ${e.area.trim()}`);
 	if (e.kind !== p.kind) changes.push(`유형 ${p.kind || "—"} → ${e.kind}`);
-	if (action !== oldAction) changes.push("지금 가장 효과적인 한 가지 행동");
 	const goalsAdded = goals.filter((g) => !p.goals.includes(g));
 	const goalsRemoved = p.goals.filter((g) => !goals.includes(g));
 	if (goalsAdded.length || goalsRemoved.length) changes.push(`목표 ${p.goals.join(", ") || "—"} → ${goals.join(", ") || "—"}`);
@@ -220,7 +194,6 @@ export function planProjectEdit(
 			area: e.area.trim(),
 			kind: e.kind,
 			summary: e.summary,
-			action: action !== oldAction ? action : undefined,
 			goals: goalsAdded.length || goalsRemoved.length ? goals : undefined,
 			decision: decisions.length ? `${decisions.join(". ")}. 사용자 결정` : undefined,
 		},
@@ -231,7 +204,6 @@ export function planProjectEdit(
 			scope: e.scope,
 			area: e.area.trim(),
 			kind: e.kind,
-			action: action || "미확인",
 			goals: goals.join(", "),
 			path: newFolder,
 			updated: o.today,
@@ -249,7 +221,7 @@ export function planProjectEdit(
 			result: moved ? `경로: ${newFolder}` : `status: ${p.status}`,
 			decision: decisions.length ? `${decisions.join(". ")}. 사용자 결정` : "없음",
 			open: "없음",
-			next: action || "미확인",
+			next: "미확인",
 			evidence: "MyLogs 플러그인, 사용자 조작",
 		},
 		recent: `프로젝트 정보 수정: ${summary}`,
@@ -269,7 +241,7 @@ export function goalUnlinkTexts(p: Project, removed: string[], today: string): {
 			result: `goals: ${p.goals.filter((g) => !removed.includes(g)).join(", ") || "없음"}`,
 			decision: "없음",
 			open: "없음",
-			next: actionAsWritten(p) || "미확인",
+			next: "미확인",
 			evidence: "MyLogs 플러그인, 사용자 조작",
 		},
 		recent: `목표 연결 해제: ${list}`,
@@ -311,7 +283,7 @@ export function hubGoalsLinked(text: string, goalId: string, link: boolean, toda
 }
 
 /** The 「3-4」 texts when the Pinboard goal panel links or unlinks a Sub Goal (Pinboard 「3-6」). */
-export function goalLinkTexts(p: { id: string }, goalId: string, link: boolean, goalsAfter: string[], next: string, today: string): { entry: LogEntry; recent: string; change: string } {
+export function goalLinkTexts(p: { id: string }, goalId: string, link: boolean, goalsAfter: string[], today: string): { entry: LogEntry; recent: string; change: string } {
 	const word = link ? "목표 연결" : "목표 연결 해제";
 	return {
 		entry: {
@@ -322,7 +294,7 @@ export function goalLinkTexts(p: { id: string }, goalId: string, link: boolean, 
 			result: `goals: ${goalsAfter.join(", ") || "없음"}`,
 			decision: `${word}. 사용자 결정`,
 			open: "없음",
-			next: next || "미확인",
+			next: "미확인",
 			evidence: "MyLogs 플러그인, 사용자 조작",
 		},
 		recent: `${word}: ${goalId}`,

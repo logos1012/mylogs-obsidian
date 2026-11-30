@@ -17,7 +17,7 @@ class CreateModal extends Modal {
 		this.setTitle(sub?"하위 목표 만들기":"목표 만들기");
 		el.createEl("p",{text:sub?`「${o.parent!.title}」의 측정 기준과 실행 공간을 함께 만들어요.`:`${o.year}년에 이루려는 방향을 적어 주세요.`,cls:"mylogs-modal-desc"});
 		const i:GoalInput={title:"",area:o.parent?.area??"",why:"",measure:"metric",baseline:"",current:"",target:"",unit:"",due:""};
-		const p:NewProjectInput={id:autoId(o),name:"",summary:"",area:i.area,scope:"개인",kind:"",aliases:"",action:""};
+		const p:NewProjectInput={id:autoId(o),name:"",summary:"",area:i.area,scope:"개인",kind:"",aliases:""};
 		let mode:"new"|"project"|"flywheel"="new",projectPath="",flywheelId="",nameTouched=false;
 		let nameInput:HTMLInputElement|null=null;
 		new Setting(el).setName("이름").addText(t=>{t.inputEl.addClass("mylogs-form-wide");t.onChange(v=>{i.title=v;if(!nameTouched){p.name=v;if(nameInput)nameInput.value=v;}});setTimeout(()=>t.inputEl.focus(),0);});
@@ -41,7 +41,6 @@ class CreateModal extends Modal {
 			new Setting(fresh).setName("한 문장 설명").addText(t=>t.onChange(v=>p.summary=v));
 			new Setting(fresh).setName("개인 / 회사").addDropdown(d=>d.addOption("개인","개인").addOption("회사","회사").onChange(v=>p.scope=v as Scope));
 			new Setting(fresh).setName("유형").addDropdown(d=>{d.addOption("","고르기");for(const k of KINDS)d.addOption(k,k);d.onChange(v=>p.kind=v);});
-			new Setting(fresh).setName("지금 할 한 가지").setDesc("선택. 비우면 미확인으로 둬요.").addText(t=>t.onChange(v=>p.action=v));
 			new Setting(existing).setName("프로젝트").addDropdown(d=>{d.addOption("","고르기");for(const x of o.projects.filter(p=>!p.archived))d.addOption(x.path,x.title);d.onChange(v=>projectPath=v);});
 			if(!o.projects.some(p=>!p.archived))existing.createEl("p",{text:"연결할 프로젝트가 없어요. 새 프로젝트 함께 만들기를 선택해 주세요."});
 			const warning=wheel.createEl("p",{cls:"mylogs-modal-desc"});

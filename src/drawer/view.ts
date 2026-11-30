@@ -622,7 +622,7 @@ export class DrawerView extends ItemView {
 		const input = await askNewProject(this.app, {
 			areas: this.pinboardAreas(),
 			taken: await takenIdsAndNames(this.plugin, []),
-			prefill: { name: it.text, from: it.from, action: "" },
+			prefill: { name: it.text, from: it.from },
 			note: `Drawer 「${it.section}」의 「${it.text}」에서 시작해요. 만들면 Drawer에는 꺼낸 기록이 남아요.`,
 		});
 		if (!input) return;

@@ -57,7 +57,7 @@ async function projectSideWrites(host:ProjectsHost,path:string,goalId:string,lin
 	const io=vaultIO(host.app),{p,text}=await readProject(host,path);if(p.archived)throw new Error("보관된 프로젝트의 연결은 바꾸지 않아요.");
 	if(p.goals.includes(goalId)===link)return [];
 	const templates=await strictTemplates(host),after=hubGoalsLinked(text,goalId,link,today),goals=getFmList(after,"goals");
-	const t=goalLinkTexts(p,goalId,link,goals,p.action,today),ym=today.slice(0,7),mp=monthlyLogPath(p.folder,p.name,ym),lp=logIndexPath(p.folder,p.name),ap=p.folder+"/AGENTS.md",rp=registryPath(host);
+	const t=goalLinkTexts(p,goalId,link,goals,today),ym=today.slice(0,7),mp=monthlyLogPath(p.folder,p.name,ym),lp=logIndexPath(p.folder,p.name),ap=p.folder+"/AGENTS.md",rp=registryPath(host);
 	const m=await io.read(mp),l=await required(io,lp),a=await required(io,ap),r=await required(io,rp);
 	const rr=upsertActiveRow(r,{id:p.id,goals:goals.join(", "),updated:today});if(!rr.ok)throw new Error(rr.reason);
 	return [{path,before:text,after},{path:mp,before:m,after:m?appendLogEntry(m,formatLogEntry(t.entry)):newMonthlyLog(templates.monthlyLog,p.name,ym,formatLogEntry(t.entry))},{path:lp,before:l,after:updateLogIndex(l,{name:p.name,ym,today,recent:t.recent})},{path:ap,before:a,after:updateProjectAgents(a,{name:p.name,ym,today})},{path:rp,before:r,after:logRegistryChange(rr.text,today,t.change)}];

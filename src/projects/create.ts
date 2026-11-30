@@ -8,11 +8,11 @@
  * Pure module (no Obsidian imports) so it can be unit-tested with `node --test`.
  */
 
-import { replaceSectionContent } from "../writer.ts";
+import { removeSection, replaceSectionContent } from "../writer.ts";
 import {
-	ACTION_SECTION,
 	DRAFT_DIR,
 	KIND_PLACES,
+	LEGACY_ACTION_SECTION,
 	LOG_DIR,
 	monthlyLogPath,
 	type NewProjectInput,
@@ -24,7 +24,7 @@ import {
 	hubPath,
 	logIndexPath,
 } from "./model.ts";
-import { type ActiveRow, actionSectionBody, formatLogEntry, newLogIndex, newMonthlyLog, PLUGIN_MARK, setFmList, setFmValue, yamlScalar } from "./ops.ts";
+import { type ActiveRow, formatLogEntry, newLogIndex, newMonthlyLog, PLUGIN_MARK, setFmList, setFmValue, yamlScalar } from "./ops.ts";
 
 /** The template files in `05 Project Folders/99 작업실/템플릿/`. */
 export const TEMPLATE_FILES = {
@@ -75,7 +75,8 @@ export function fillHub(template: string, i: NewProjectInput, today: string): st
 	t = setFmValue(t, "updated", today);
 	if (i.from?.length) t = setFmList(t, "from", i.from);
 	t = replaceSectionContent(t, SUMMARY_SECTION, i.summary.trim());
-	t = replaceSectionContent(t, ACTION_SECTION, actionSectionBody(i.action));
+	// A vault template from before 2026-11-30 may still have this section; new hubs don't.
+	t = removeSection(t, LEGACY_ACTION_SECTION);
 	for (const s of ["목표", "성공 기준", "비목표"]) t = replaceSectionContent(t, s, `- ${UNCONFIRMED}`);
 	t = replaceSectionContent(t, STATE_SECTION, `- **단계:** ${UNCONFIRMED}`);
 	return t;
@@ -85,6 +86,8 @@ export function fillHub(template: string, i: NewProjectInput, today: string): st
 export function fillAgents(template: string, i: NewProjectInput, ym: string, today: string): string {
 	const name = i.name.trim();
 	let t = template.split("{{프로젝트명}}").join(name).replace(/YYYY-MM(?!-DD)/g, ym);
+	// A vault template from before 2026-11-30 still names the removed hub section in its checklist.
+	t = t.split(`${LEGACY_ACTION_SECTION}, `).join("");
 	t = setFmValue(t, "id", i.id.trim());
 	t = setFmValue(t, "updated", today);
 	const places = KIND_PLACES[i.kind] ?? [];
@@ -114,7 +117,7 @@ export function planNewProject(i: NewProjectInput, templates: Templates, o: { ac
 		result: "status: 후보",
 		decision: "새 프로젝트로 등록한다. 사용자 요청",
 		open: "목표·성공 기준·비목표 미확인",
-		next: i.action.trim() || UNCONFIRMED,
+		next: UNCONFIRMED,
 		evidence: "MyLogs 플러그인, 사용자 입력",
 	});
 	const files: PlannedFile[] = [
@@ -135,7 +138,6 @@ export function planNewProject(i: NewProjectInput, templates: Templates, o: { ac
 		area: i.area.trim(),
 		kind: i.kind,
 		status: "후보",
-		action: i.action.trim() || UNCONFIRMED,
 		goals: "",
 		path: folder,
 		updated: o.today,

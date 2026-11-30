@@ -24,7 +24,6 @@ import { cleanLine, type Candidate, DEFAULT_SOURCES, hash, isReferenceSource } f
 import type { LumiTool, ToolCtx } from "./tools.ts";
 import { activeRoot, archiveRoot, aliasesOf, completeProject, deleteProject, editProject } from "../projects/actions.ts";
 import { hubLocation, KINDS, type Project, SCOPES, type Scope } from "../projects/model.ts";
-import { actionAsWritten } from "../projects/edit.ts";
 import { saveMilestone } from "../projects/milestone-actions.ts";
 import { readMilestones } from "../projects/milestones.ts";
 import { connectFlywheel, connectProject, readGoals, readProject } from "../pinboard/create-actions.ts";
@@ -134,8 +133,8 @@ export const MORE_TOOLS: LumiTool[] = [
 	// ── Projects ──
 	{
 		name: "project_edit",
-		description: `프로젝트 정보 고치기(화면의 「수정」과 같다). 바꿀 칸만 준다: name(이름 — 폴더 · 허브 · 로그 · 목표 링크 · 등록부까지 함께 바뀐다), summary(한 문장 설명), scope(${SCOPES.join("|")} — 폴더가 옮겨진다), area(영역), kind(${KINDS.join("|")}), action(지금 가장 효과적인 한 가지 행동), aliases(다른 이름, 쉼표), goals(연결할 Sub Goal id, 쉼표 — 통째로 바뀐다).`,
-		shape: { project: z.string(), name: z.string().optional(), summary: z.string().optional(), scope: z.enum(SCOPES).optional(), area: z.string().optional(), kind: z.enum(KINDS).optional(), action: z.string().optional(), aliases: z.string().optional(), goals: z.string().optional() },
+		description: `프로젝트 정보 고치기(화면의 「수정」과 같다). 바꿀 칸만 준다: name(이름 — 폴더 · 허브 · 로그 · 목표 링크 · 등록부까지 함께 바뀐다), summary(한 문장 설명), scope(${SCOPES.join("|")} — 폴더가 옮겨진다), area(영역), kind(${KINDS.join("|")}), aliases(다른 이름, 쉼표), goals(연결할 Sub Goal id, 쉼표 — 통째로 바뀐다).`,
+		shape: { project: z.string(), name: z.string().optional(), summary: z.string().optional(), scope: z.enum(SCOPES).optional(), area: z.string().optional(), kind: z.enum(KINDS).optional(), aliases: z.string().optional(), goals: z.string().optional() },
 		async run(ctx, a) {
 			const { p } = await projectBy(ctx, String(a.project));
 			if (p.archived) throw new Error("완료되어 보관된 프로젝트는 고치지 않아요.");
@@ -147,7 +146,6 @@ export const MORE_TOOLS: LumiTool[] = [
 				scope: s("scope", p.scope) as Scope,
 				area: s("area", p.area),
 				kind: s("kind", p.kind),
-				action: s("action", actionAsWritten(p)),
 				goals: s("goals", p.goals.join(", ")),
 			});
 			return `「${p.title}」을(를) 고쳤어요${a.name ? `: 이름 → 「${String(a.name)}」` : ""}.`;

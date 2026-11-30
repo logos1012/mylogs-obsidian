@@ -1,7 +1,7 @@
 /**
  * Project Folders write operations, following `05 Project Folders/AGENTS.md`:
  * - 「3-4. 작업 기록」: monthly log entry, hub (`updated`, …), log index (`latest_log`, `updated`,
- *   최근 작업), registry row (상태, 다음 행동, 갱신).
+ *   최근 작업), registry row (상태, 갱신).
  * - 「3-5. 상태 바꾸기 · 완료하기」: hub `status` / `completed` / 한 줄 결과, registry row
  *   「진행 중」 → 「완료」 with the new path.
  * - 「4. 등록부 형식」: `99 작업실/Project Folders Index.md` tables and 「변경 기록」.
@@ -13,7 +13,7 @@
 import { frontmatterEnd, splitLinesKeepEol, stripEol } from "../parser.ts";
 import { prependChangeLog } from "../pinboard/index-writer.ts";
 import { appendToSection, detectEol, findSection, getSectionContent, listSections, replaceSectionContent, sectionLineRange, setFrontmatterScalar } from "../writer.ts";
-import { AI_DRAFT, DECISIONS_SECTION, monthlyLogRel, type Project, STATE_SECTION } from "./model.ts";
+import { DECISIONS_SECTION, monthlyLogRel, type Project, STATE_SECTION } from "./model.ts";
 
 export const REGISTRY_FILE = "Project Folders Index.md";
 export const TEMPLATE_DIR = "템플릿";
@@ -196,12 +196,6 @@ export function setResultLine(text: string, result: string): string {
 	return replaceSectionContent(text, STATE_SECTION, lines.join("\n"));
 }
 
-/** The text for 「지금 가장 효과적인 한 가지 행동」 as written in the registry (with `(AI 초안)`). */
-export function actionCell(p: Pick<Project, "action" | "actionDraft">): string {
-	if (!p.action) return "";
-	return p.actionDraft ? `${p.action} ${AI_DRAFT}` : p.action;
-}
-
 // ───────────────────────── monthly log ─────────────────────────
 
 export interface LogEntry {
@@ -301,7 +295,6 @@ export interface ActiveRow {
 	area: string;
 	kind: string;
 	status: string;
-	action: string;
 	goals: string;
 	path: string;
 	updated: string;
@@ -317,7 +310,12 @@ export interface DoneRow {
 	path: string;
 }
 
-/** Header label → row field. Labels follow 「4. 등록부 형식」. */
+/**
+ * Header label → row field. Labels follow 「4. 등록부 형식」. Columns are matched by header, so a
+ * column not listed here (e.g. the 「지금 가장 효과적인 한 가지 행동」 column of registries made before
+ * 2026-11-30) is ignored when read, kept as written when a row is updated, and left empty in a new
+ * row; a registry without it works the same.
+ */
 const ACTIVE_COLS: Record<string, keyof ActiveRow> = {
 	id: "id",
 	프로젝트: "name",
@@ -326,7 +324,6 @@ const ACTIVE_COLS: Record<string, keyof ActiveRow> = {
 	area: "area",
 	유형: "kind",
 	상태: "status",
-	"지금 가장 효과적인 한 가지 행동": "action",
 	목표: "goals",
 	경로: "path",
 	갱신: "updated",
@@ -495,7 +492,6 @@ export function activeRowOf(p: Project, aliases = ""): ActiveRow {
 		area: p.area,
 		kind: p.kind,
 		status: p.status,
-		action: actionCell(p),
 		goals: p.goals.join(", "),
 		path: p.folder,
 		updated: p.updated,
@@ -527,7 +523,7 @@ export function statusChangeTexts(p: Project, to: string, today: string, opts: {
 	const from = p.status;
 	const same = from === to;
 	const title = same ? `리뷰: ${to} 유지` : `상태 변경: ${from} → ${to}`;
-	const next = to === "완료" ? "없음 (완료, Archive Box로 옮김)" : actionCell(p) || "미확인";
+	const next = to === "완료" ? "없음 (완료, Archive Box로 옮김)" : "미확인";
 	const decision = same ? `${to} 상태를 계속 유지한다. 사용자 확인 (${STALE_DAYS_LABEL} 리뷰)` : `상태를 ${from}에서 ${withRo(to)} 바꾼다. 사용자 결정`;
 	return {
 		entry: {
@@ -548,9 +544,4 @@ export function statusChangeTexts(p: Project, to: string, today: string, opts: {
 }
 
 const STALE_DAYS_LABEL = "14일";
-
-/** `## 지금 가장 효과적인 한 가지 행동` body for a new hub. */
-export function actionSectionBody(action: string): string {
-	return `- [ ] ${action.trim() || "미확인"}`;
-}
 
