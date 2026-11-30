@@ -494,7 +494,7 @@ export class WallCalendarView extends ItemView {
 		const events = ok.filter((l) => l.item.kind !== "task");
 		// A Wall task sent on (→ Desk / another month) shows where it went, not twice.
 		const tasks: RItem[] = [...ok.filter((l) => l.item.kind === "task" && l.item.status !== "moved").map((l) => ({ kind: "wall" as const, l })), ...(s.wallShow.task ? (this.deskTasks.get(month) ?? []).filter((it) => !(s.wallHideDone && it.item.status === "done")).map((it) => ({ kind: "desk" as const, it })) : [])];
-		const markers = s.wallShow.milestone ? this.milestones.markers.filter((m) => m.date.startsWith(`${this.year}-${pad2(month)}-`) && !(s.wallHideDone && m.done)) : [];
+		const markers = s.wallShow.milestone ? this.milestones.markers.filter((m) => !m.metric && m.date.startsWith(`${this.year}-${pad2(month)}-`) && !(s.wallHideDone && m.done)) : [];
 		const g = groupPlan(tasks, (x) => (x.kind === "wall" ? x.l.line : x.it.line), plan);
 		// Only 진행 projects get a row (2026-11-30): a 완료 · 보관 · 대기 project's ◆ and done tasks drop
 		// out; its still-open tasks go to 「끝난 프로젝트」 so nothing open disappears.
@@ -1256,7 +1256,7 @@ export class WallCalendarView extends ItemView {
 			}
 		}
 		const mini = head.createDiv({ cls: "wc-mini", attr: { "aria-label": "날짜 배정 달력" } });
-		const milestoneDays = new Set(this.milestones.markers.filter(m => m.date.startsWith(`${this.year}-${pad2(month)}-`)).map(m => Number(m.date.slice(8))));
+		const milestoneDays = new Set(this.milestones.markers.filter(m => !m.metric && m.date.startsWith(`${this.year}-${pad2(month)}-`)).map(m => Number(m.date.slice(8))));
 		for (let i = 0; i < 7; i++) mini.createEl("i", { cls: i === 0 ? "sun" : i === 6 ? "sat" : "", text: WEEKDAYS[i] });
 		const first = new Date(this.year, month - 1, 1, 12);
 		for (let i = 0; i < first.getDay(); i++) mini.createSpan();
