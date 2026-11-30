@@ -19,6 +19,7 @@ import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, w
 import { pad2, toIsoDate } from "../parser.ts";
 import { groupPlan, isActiveProject, placeLine, type MsBucket, type PlanProject } from "../plan/structure.ts";
 import { linkFlow, pickLink } from "../plan/ui.ts";
+import { shortLabel } from "../projects/milestone-timeline-model.ts";
 import { addPlannedTask } from "../projects/plan-actions.ts";
 import { addToWallInbox, inboxBody, type InboxLine, parseWallInbox, removeFromWallInbox } from "./inbox.ts";
 import { openInboxAdd } from "../desk/modals.ts";
@@ -75,6 +76,12 @@ function tagHue(tag: string): number {
 	let s = 0;
 	for (const ch of tag) s += ch.codePointAt(0) ?? 0;
 	return FALLBACK_HUES[s % FALLBACK_HUES.length];
+}
+
+/** `iso` + `n` days (local calendar). */
+function addDaysIso(iso: string, n: number): string {
+	const d = new Date(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10) + n);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function todayIso(): string {
@@ -508,11 +515,19 @@ export class WallCalendarView extends ItemView {
 	}
 
 	/** A cell's tasks: the 「할 일 n/m」 chip, and when open the list by 마일스톤. */
-	private renderCellTasks(cell: HTMLElement, key: string, month: number, buckets: MsBucket<RItem>[]): void {
+	/**
+	 * A cell's ◆ and tasks (2026-11-30): while open, a ◆ due this month that has tasks here heads
+	 * those tasks (one place, its own menu), a ◆ with none stands alone, and tasks for a ◆ of another
+	 * month sit under a quiet 「◆ 제목 → M/D」. Folded: every ◆ and the 「할 일 n/m」 chip.
+	 */
+	private renderCellTasks(cell: HTMLElement, key: string, month: number, buckets: MsBucket<RItem>[], markers: MilestoneMarker[] = []): void {
 		const items = buckets.flatMap((b) => b.items);
+		const open = this.expandAll || this.openCells.has(key);
+		const openProject = (path: string) => void this.plugin.openProjectAt(path);
+		const headed = new Set(open ? buckets.filter((b) => b.items.length && b.milestone).map((b) => b.milestone!.line) : []);
+		renderMilestoneMarkers(cell, markers.filter((m) => !headed.has(m.line)), todayIso(), openProject, true, this.plugin);
 		if (!items.length) return;
 		const p = this.rProgress(items);
-		const open = this.expandAll || this.openCells.has(key);
 		const chip = cell.createEl("button", { cls: `wc-road-chip${open ? " is-open" : ""}${p.total && p.done === p.total ? " is-full" : ""}`, text: p.total ? `할 일 ${p.done}/${p.total}` : `할 일 ${items.length}`, attr: { type: "button", "aria-expanded": String(open) } });
 		tip(chip, open ? "접기" : "이 달의 할 일을 마일스톤별로 펼쳐요");
 		chip.addEventListener("click", (e) => {
@@ -527,9 +542,28 @@ export class WallCalendarView extends ItemView {
 		const many = buckets.filter((b) => b.items.length).length > 1;
 		for (const b of buckets) {
 			if (!b.items.length) continue;
-			if (many || b.milestone) cell.createDiv({ cls: `wc-road-ms${b.milestone ? "" : " is-none"}`, text: b.milestone ? `◆ ${b.milestone.title}` : "마일스톤 없음" });
+			if (many || b.milestone) this.msHeader(cell, b, markers);
 			this.renderRItems(cell.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
 		}
+	}
+
+	/** The head of a 마일스톤's tasks: its ◆ when due in this cell's month, else 「◆ 제목 → M/D」 (quiet). */
+	private msHeader(where: HTMLElement, b: MsBucket<RItem>, markers: MilestoneMarker[]): void {
+		if (!b.milestone) {
+			where.createDiv({ cls: "wc-road-ms is-none", text: "마일스톤 없음" });
+			return;
+		}
+		const m = b.milestone;
+		const mk = markers.find((x) => x.line === m.line);
+		if (mk) {
+			const head = where.createDiv({ cls: "wc-road-ms is-here" });
+			renderMilestoneMarkers(head, [mk], todayIso(), (path: string) => void this.plugin.openProjectAt(path), true, this.plugin);
+			return;
+		}
+		const el = where.createDiv({ cls: "wc-road-ms is-elsewhere" });
+		el.createSpan({ cls: "wc-road-ms-t", text: `◆ ${shortLabel(m.title, 20)}` });
+		if (m.due) el.createSpan({ cls: "wc-road-ms-due", text: `→ ${+m.due.slice(5, 7)}/${+m.due.slice(8, 10)}` });
+		tip(el, `${m.title}${m.due ? `\n목표일 ${m.due} (다른 달)` : "\n목표일 없음"} · 이 할 일들은 이 마일스톤을 위한 것`);
 	}
 	private allCellKeys = new Set<string>();
 
@@ -591,8 +625,7 @@ export class WallCalendarView extends ItemView {
 				this.wireInboxDrop(cell, md.month, p);
 				const pm = md.model.projects.find((x) => x.project.id === p.id);
 				if (!pm) continue;
-				renderMilestoneMarkers(cell, pm.markers, today, open, true, this.plugin);
-				this.renderCellTasks(cell, `${p.id}:${md.month}`, md.month, pm.buckets);
+				this.renderCellTasks(cell, `${p.id}:${md.month}`, md.month, pm.buckets, pm.markers);
 			}
 		}
 		if (this.inbox.length || models.some((md) => md.model.unlinked.length || md.model.loose.length)) {
@@ -698,29 +731,61 @@ export class WallCalendarView extends ItemView {
 		menu.show(anchor);
 	}
 
-	/** Desk month files of this year: each task once, the most planned copy (날짜 > 이번 주 > 인박스). */
+	/**
+	 * Desk month files of this year: each task once, the most planned copy (날짜 > 이번 주 > 인박스),
+	 * across files too (2026-11-30): a week whose Monday is in the month before (W49 = 11/30~12/06)
+	 * keeps its 「이번 주」 line in that earlier file while the 인박스 line is in the later one. Copies
+	 * pair by `(task::)`, or by the same text when the 인박스 line's `→ Wnn` is that week. A task shows
+	 * in its home month: a day line in its date's month, a week line in the month holding most of the
+	 * week (its Thursday), an 인박스 line in its file's month.
+	 */
 	private async loadDeskTasks(scopeOf: ScopeLookup | undefined): Promise<Map<number, DeskItem[]>> {
 		const out = new Map<number, DeskItem[]>();
 		const mode = this.plugin.settings.sideMode;
+		const all: { it: DeskItem; m: number }[] = [];
 		for (let m = 1; m <= 12; m++) {
 			const ym = this.ym(m);
 			const f = this.file(normalizePath(`${this.plugin.settings.deskCalendarFolder}/${this.year}/${ym}.md`));
 			if (!f) continue;
 			const md = parseMonthFile(await this.app.vault.cachedRead(f), this.year, m);
 			this.deskMonths.set(m, md);
-			const rank = (it: DeskItem) => (it.section === "day" ? 0 : it.section === "alloc" ? 1 : 2);
-			const best = new Map<string, DeskItem>();
-			const all = [...[...md.days.values()].flat(), ...[...md.weeks.values()].flatMap((w) => w.alloc ?? []), ...md.during];
-			for (const it of all) {
+			for (const it of [...[...md.days.values()].flat(), ...[...md.weeks.values()].flatMap((w) => w.alloc ?? []), ...md.during]) {
 				if (it.item.kind !== "task" || (it.item.status !== "scheduled" && it.item.status !== "done")) continue;
 				it.side = lineSide(it.item.raw, scopeOf);
 				if (!shows(it.side, mode)) continue;
-				const k = it.key;
-				const cur = best.get(k);
-				if (!cur || rank(it) < rank(cur)) best.set(k, it);
+				all.push({ it, m });
 			}
-			if (best.size) out.set(m, [...best.values()].sort((a, b) => (a.date ?? a.monday ?? "9").localeCompare(b.date ?? b.monday ?? "9")));
 		}
+		const rank = (it: DeskItem) => (it.section === "day" ? 0 : it.section === "alloc" ? 1 : 2);
+		const idOf = (it: DeskItem) => getField(it.line, "task") ?? "";
+		// The group of a copy: its task id, else its text in its file — a week line joins the 인박스
+		// line of the next file that points at its week.
+		const groupOf = (x: { it: DeskItem; m: number }): string => {
+			const id = idOf(x.it);
+			if (id) return `id:${id}`;
+			if (x.it.section === "alloc" && x.it.monday) {
+				const no = isoWeekNo(x.it.monday);
+				const next = all.find((y) => y.m === x.m + 1 && y.it.section === "during" && !idOf(y.it) && y.it.key === x.it.key && y.it.item.assignWeek.includes(no));
+				if (next) return `k:${next.m}:${x.it.key}`;
+			}
+			return `k:${x.m}:${x.it.key}`;
+		};
+		const best = new Map<string, { it: DeskItem; m: number }>();
+		for (const x of all) {
+			const g = groupOf(x);
+			const cur = best.get(g);
+			if (!cur || rank(x.it) < rank(cur.it)) best.set(g, x);
+		}
+		const home = (x: { it: DeskItem; m: number }): number => {
+			const d = x.it.section === "day" ? x.it.date : x.it.section === "alloc" && x.it.monday ? addDaysIso(x.it.monday, 3) : null;
+			return d && +d.slice(0, 4) === this.year ? +d.slice(5, 7) : x.m;
+		};
+		for (const x of best.values()) {
+			const m = home(x);
+			if (!out.has(m)) out.set(m, []);
+			out.get(m)!.push(x.it);
+		}
+		for (const list of out.values()) list.sort((a, b) => (a.date ?? a.monday ?? "9").localeCompare(b.date ?? b.monday ?? "9"));
 		return out;
 	}
 
@@ -1115,11 +1180,12 @@ export class WallCalendarView extends ItemView {
 				const p = this.rProgress(items);
 				sum.createSpan({ cls: `ml-plan-progress${p.total && p.done === p.total ? " is-full" : ""}`, text: p.total ? `할 일 ${p.done}/${p.total}` : `할 일 ${items.length}` });
 			}
-			renderMilestoneMarkers(det, pm.markers, today, open, true, this.plugin);
+			const headed = new Set(pm.buckets.filter((b) => b.items.length && b.milestone).map((b) => b.milestone!.line));
+			renderMilestoneMarkers(det, pm.markers.filter((m) => !headed.has(m.line)), today, open, true, this.plugin);
 			const many = pm.buckets.filter((b) => b.items.length).length > 1;
 			for (const b of pm.buckets) {
 				if (!b.items.length) continue;
-				if (many || b.milestone) det.createDiv({ cls: `wc-road-ms${b.milestone ? "" : " is-none"}`, text: b.milestone ? `◆ ${b.milestone.title}` : "마일스톤 없음" });
+				if (many || b.milestone) this.msHeader(det, b, pm.markers);
 				this.renderRItems(det.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
 			}
 		}
