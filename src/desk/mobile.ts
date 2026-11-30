@@ -55,7 +55,8 @@ export interface DeskMobileHost {
 	/** 이달 중 of the shown month. */
 	duringItems(): DeskItem[];
 	/** The 인박스 lines the month list draws (`inboxShown`: assigned lines left out unless 「배정된 일도 보기」). */
-	inboxItems(): DeskItem[];
+	/** 마일스톤 보드 cards: each list and its 인박스 items in order. */
+	inboxLists(): { ul: HTMLElement; items: DeskItem[] }[];
 	/** 이달 중 → 이번 주 할 일 → that day, in one go (주 보기 drop). */
 	assignDuringToDay(it: DeskItem, iso: string): Promise<void>;
 	/** 인박스 일정 → that day (`planAssignEventDay`). */
@@ -172,14 +173,13 @@ export function renderDeskMobile(h: DeskMobileHost): void {
 /** 이달: 이달의 초점 · 이달 중 · Wall Calendar에서 — always open. 이달 중 items drag onto week cards. */
 function monthBand(h: DeskMobileHost, root: HTMLElement, cur: MonthData): void {
 	const month = root.createDiv({ cls: "dc-m-month" });
-	tip(month.createDiv({ cls: "dc-m-sec-title", text: "인박스" }), "인박스 항목을 길게 눌러 주차 카드에 놓으면 그 주에 배정돼요. 눌러서 보낼 곳을 골라도 돼요.");
+	tip(month.createDiv({ cls: "dc-m-sec-title", text: "이달의 마일스톤 · 인박스" }), "인박스 항목을 길게 눌러 주차 카드에 놓으면 그 주에 배정돼요. 눌러서 보낼 곳을 골라도 돼요.");
 	h.renderBands(month);
 	// On a phone ◆ are shown per day / per week: no month list.
 	month.querySelector(".dc-milestone-month")?.remove();
-	const ul = month.querySelector<HTMLElement>(".dc-during ul");
-	const items = h.inboxItems();
-	wire(h, ul, items, "during");
-	if (ul && ul.children.length === items.length) {
+	for (const { ul, items } of h.inboxLists()) {
+		wire(h, ul, items, "during");
+		if (ul.children.length !== items.length) continue;
 		Array.from(ul.children).forEach((li, i) => {
 			const it = items[i];
 			if (h.isOpenTask(it)) dragToWeek(h, li as HTMLElement, it);

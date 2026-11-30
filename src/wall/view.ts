@@ -17,6 +17,10 @@ import { debounce, ItemView, Keymap, normalizePath, Notice, Platform, TAbstractF
 import type MyLogsPlugin from "../main.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { pad2, toIsoDate } from "../parser.ts";
+import { groupPlan, placeLine, type MsBucket, type PlanProject } from "../plan/structure.ts";
+import { linkFlow } from "../plan/ui.ts";
+import { pairedCopies } from "../desk/ops.ts";
+import type { MilestoneMarker } from "../projects/milestone-calendar.ts";
 import { setFrontmatterScalar } from "../writer.ts";
 import {
 	addIndexChange,
@@ -76,6 +80,12 @@ function weekday(iso: string): string {
 }
 
 type MonthState = "past" | "now" | "upcoming" | "later";
+/** A task on the Wall: its own line, or the month's Desk task (best copy). */
+type RItem = { kind: "wall"; l: WallLine } | { kind: "desk"; it: DeskItem };
+/** One project in one month: its ◆ and its tasks by 마일스톤. */
+interface ProjectMonth { project: PlanProject; markers: MilestoneMarker[]; buckets: MsBucket<RItem>[]; count: number }
+interface MonthModel { events: WallLine[]; projects: ProjectMonth[]; unlinked: RItem[]; broken: WallLine[]; loose: MilestoneMarker[] }
+interface MonthRow { month: number; shown: WallLine[]; hasHeading: boolean }
 
 export class WallCalendarView extends ItemView {
 	readonly plugin: MyLogsPlugin;
@@ -99,6 +109,9 @@ export class WallCalendarView extends ItemView {
 	private hidden = new Map<number, number>();
 	/** Month whose inline add form is open (kept across re-renders). */
 	private addOpen: number | null = null;
+	/** 로드맵 cells / 달력 project groups opened (this session). */
+	private openCells = new Set<string>();
+	private expandAll = false;
 
 	private scheduleReload = debounce(() => void this.reload(), 250, true);
 
@@ -261,12 +274,11 @@ export class WallCalendarView extends ItemView {
 		}
 
 		const wy = parseWallYear(this.text ?? wallYearSkeleton(this.year, todayIso()), this.year);
-		const grid = sheet.createDiv({ cls: "wc-months" });
 		const mode = this.plugin.settings.sideMode;
 		const scopeOf = this.milestones.scopeOf;
 		const show = this.plugin.settings.wallShow;
 		const hidePast = this.plugin.settings.wallHidePast;
-		let drawn = 0;
+		const rows: MonthRow[] = [];
 		for (const sec of wy.months) {
 			for (const l of sec.lines) this.sides.set(l.index, lineSide(l.line, scopeOf));
 			if (hidePast && this.monthState(sec.month) === "past") continue;
@@ -275,10 +287,14 @@ export class WallCalendarView extends ItemView {
 			this.hidden.set(sec.month, sec.lines.filter((l) => l.item.status === "scheduled").length - side.filter((l) => l.item.status === "scheduled").length);
 			const hideDone = this.plugin.settings.wallHideDone;
 			const shown = side.filter((l) => (l.item.kind === "event" ? show.event : l.item.kind === "task" ? show.task : true) && !(hideDone && l.item.status === "done"));
-			this.renderMonth(grid, sec.month, shown, sec.headingIndex !== -1);
-			drawn++;
+			rows.push({ month: sec.month, shown, hasHeading: sec.headingIndex !== -1 });
 		}
-		if (!drawn) grid.createDiv({ cls: "wc-empty", text: "이 해의 달은 모두 지났어요. 「지난 달」을 켜면 보여요." });
+		if (!rows.length) sheet.createDiv({ cls: "wc-empty", text: "이 해의 달은 모두 지났어요. 「지난 달」을 켜면 보여요." });
+		else if (this.plugin.settings.wallLayout === "roadmap") this.renderRoadmap(sheet, rows);
+		else {
+			const grid = sheet.createDiv({ cls: "wc-months" });
+			for (const r of rows) this.renderMonth(grid, r.month, r.shown, r.hasHeading);
+		}
 
 		const global = wy.issues.filter((x) => x.month === undefined);
 		if (global.length) {
@@ -295,6 +311,15 @@ export class WallCalendarView extends ItemView {
 		this.renderLegend(sheet);
 		this.contentEl.scrollTop = scroll;
 		if (this.scrollToNow) {
+			const head = sheet.querySelector<HTMLElement>(".wc-road-mh.is-now");
+			const wrap = sheet.querySelector<HTMLElement>(".wc-road-wrap");
+			if (head && wrap) {
+				this.scrollToNow = false;
+				window.requestAnimationFrame(() => {
+					const name = wrap.querySelector<HTMLElement>(".wc-road-corner")?.offsetWidth ?? 0;
+					wrap.scrollLeft = Math.max(0, head.offsetLeft - name - 8);
+				});
+			}
 			const now = sheet.querySelector<HTMLElement>(".wc-month.is-now");
 			if (now) {
 				this.scrollToNow = false;
@@ -353,6 +378,19 @@ export class WallCalendarView extends ItemView {
 			});
 		};
 		const toggle = (key: keyof typeof s.wallShow, label: string, help: string) => button(s.wallShow[key], label, help, () => (s.wallShow[key] = !s.wallShow[key]));
+		const road = s.wallLayout === "roadmap";
+		button(road, "▤ 로드맵", "프로젝트를 행, 달을 열로 봐요. 칸에는 그달의 ◆ 마일스톤과 할 일 진행만. 누르면 펼쳐져요", () => (s.wallLayout = "roadmap"));
+		button(!road, "▦ 달력", "달 카드로 봐요. 칸 안은 일정 · 프로젝트별 묶음 · 연결 안 됨으로 나뉘어요", () => (s.wallLayout = "months"));
+		if (road) {
+			const b = box.createEl("button", { cls: `wc-show-btn${this.expandAll ? " is-on" : ""}`, text: this.expandAll ? "할 일 접기" : "할 일 펼치기", attr: { type: "button" } });
+			tip(b, "모든 칸의 할 일을 펼치거나 접어요");
+			b.addEventListener("click", () => {
+				this.expandAll = !this.expandAll;
+				this.openCells.clear();
+				this.render();
+			});
+		}
+		box.createSpan({ cls: "wc-show-sep" });
 		toggle("milestone", "◆ 마일스톤", "프로젝트 마일스톤");
 		toggle("event", "● 이벤트", "일정 · 약속 · 행사");
 		toggle("task", "□ 할 일", "할 일. Desk가 있는 달은 Desk의 인박스 · 이번 주 · 날짜 할 일도 보여요");
@@ -361,20 +399,170 @@ export class WallCalendarView extends ItemView {
 		button(!s.wallHideDone, "✓ 완료", "끝낸 할 일 · 달성한 마일스톤을 보이거나 숨겨요", () => (s.wallHideDone = !s.wallHideDone));
 	}
 
-	/** The month's tasks kept in its Desk file (read only here; open Desk to plan them). */
-	private renderDeskTasks(body: HTMLElement, month: number, items: DeskItem[]): void {
-		const sub = body.createDiv({ cls: "wc-sub" });
-		tip(sub.createSpan({ text: `Desk 할 일 ${items.length}` }), "이 달 Desk Calendar의 할 일 · 누르면 Desk를 열어요");
-		const ol = body.createEl("ol", { cls: "wc-items is-undated wc-desk-tasks" });
-		for (const it of items) {
-			const li = ol.createEl("li", { cls: `wc-item k-task s-${it.item.status}${it.side === "회사" ? " is-work" : ""}` });
-			li.createSpan({ cls: "wc-sym" });
-			const t = li.createSpan({ cls: "wc-t" });
-			const where = it.date ? `${+it.date.slice(5, 7)}/${+it.date.slice(8, 10)}` : it.monday ? `W${String(isoWeekNo(it.monday)).padStart(2, "0")}` : "";
-			if (where) t.createSpan({ cls: "wc-d", text: `${where} ` });
-			t.appendText(it.item.text);
-			li.addEventListener("click", () => this.openDeskTaskMenu(li, it));
+	/** One Desk task on the Wall (read only here; open Desk to plan it): title only, the rest on hover. */
+	private deskTaskLi(ol: HTMLElement, it: DeskItem): void {
+		const li = ol.createEl("li", { cls: `wc-item k-task s-${it.item.status}${it.side === "회사" ? " is-work" : ""} is-desk` });
+		li.createSpan({ cls: "wc-sym" });
+		const t = li.createSpan({ cls: "wc-t" });
+		const where = it.date ? `${+it.date.slice(5, 7)}/${+it.date.slice(8, 10)}` : it.monday ? `W${String(isoWeekNo(it.monday)).padStart(2, "0")}` : "";
+		if (where) t.createSpan({ cls: "wc-where", text: `${where} ` });
+		t.appendText(splitTitle(it.item.text).title);
+		hoverCard(li, () => itemHover(it.item, [["Desk", it.date ?? (it.monday ? `W${String(isoWeekNo(it.monday)).padStart(2, "0")} 이번 주` : "인박스")]], (id) => this.milestones.titleOf?.(id)));
+		li.addEventListener("click", () => this.openDeskTaskMenu(li, it));
+	}
+
+	private renderRItems(ol: HTMLElement, month: number, items: RItem[]): void {
+		for (const x of items) x.kind === "wall" ? this.renderItem(ol, month, x.l) : this.deskTaskLi(ol, x.it);
+	}
+
+	private rStatus(x: RItem): string {
+		return x.kind === "wall" ? x.l.item.status : x.it.item.status;
+	}
+
+	/** 「할 일 n/m」 of a cell: 놓아줌 and 옮김 (→ Desk) count in neither. */
+	private rProgress(items: RItem[]): { done: number; total: number } {
+		const live = items.filter((x) => this.rStatus(x) === "scheduled" || this.rStatus(x) === "done");
+		return { done: live.filter((x) => this.rStatus(x) === "done").length, total: live.length };
+	}
+
+	/**
+	 * A month, structured (2026-11-30): 일정 (events · notes), each project's ◆ and tasks by 마일스톤,
+	 * and the tasks no project claims. Tasks are the Wall lines and the month's Desk tasks.
+	 */
+	private monthModel(month: number, shown: WallLine[]): MonthModel {
+		const s = this.plugin.settings;
+		const plan = this.milestones.plan;
+		const ok = shown.filter((l) => l.item.ok);
+		const events = ok.filter((l) => l.item.kind !== "task");
+		// A Wall task sent on (→ Desk / another month) shows where it went, not twice.
+		const tasks: RItem[] = [...ok.filter((l) => l.item.kind === "task" && l.item.status !== "moved").map((l) => ({ kind: "wall" as const, l })), ...(s.wallShow.task ? (this.deskTasks.get(month) ?? []).filter((it) => !(s.wallHideDone && it.item.status === "done")).map((it) => ({ kind: "desk" as const, it })) : [])];
+		const markers = s.wallShow.milestone ? this.milestones.markers.filter((m) => m.date.startsWith(`${this.year}-${pad2(month)}-`) && !(s.wallHideDone && m.done)) : [];
+		const g = groupPlan(tasks, (x) => (x.kind === "wall" ? x.l.line : x.it.line), plan);
+		const byId = new Map<string, ProjectMonth>(g.projects.map((pb) => [pb.project.id, { project: pb.project, markers: [], buckets: pb.buckets, count: pb.count }]));
+		const loose: MilestoneMarker[] = [];
+		for (const m of markers) {
+			const p = plan?.projects.find((x) => x.id === m.projectId);
+			if (!p) { loose.push(m); continue; }
+			let pm = byId.get(p.id);
+			if (!pm) byId.set(p.id, (pm = { project: p, markers: [], buckets: [], count: 0 }));
+			pm.markers.push(m);
 		}
+		const projects = [...byId.values()].sort((a, b) => Number(a.project.scope !== "회사") - Number(b.project.scope !== "회사") || a.project.title.localeCompare(b.project.title, "ko"));
+		return { events, projects, unlinked: g.unlinked, broken: shown.filter((l) => !l.item.ok), loose };
+	}
+
+	/** A cell's tasks: the 「할 일 n/m」 chip, and when open the list by 마일스톤. */
+	private renderCellTasks(cell: HTMLElement, key: string, month: number, buckets: MsBucket<RItem>[]): void {
+		const items = buckets.flatMap((b) => b.items);
+		if (!items.length) return;
+		const p = this.rProgress(items);
+		const open = this.expandAll || this.openCells.has(key);
+		const chip = cell.createEl("button", { cls: `wc-road-chip${open ? " is-open" : ""}${p.total && p.done === p.total ? " is-full" : ""}`, text: p.total ? `할 일 ${p.done}/${p.total}` : `할 일 ${items.length}`, attr: { type: "button", "aria-expanded": String(open) } });
+		tip(chip, open ? "접기" : "이 달의 할 일을 마일스톤별로 펼쳐요");
+		chip.addEventListener("click", (e) => {
+			e.stopPropagation();
+			if (this.expandAll) { this.expandAll = false; for (const k of this.allCellKeys) this.openCells.add(k); }
+			if (open) this.openCells.delete(key);
+			else this.openCells.add(key);
+			this.render();
+		});
+		this.allCellKeys.add(key);
+		if (!open) return;
+		const many = buckets.filter((b) => b.items.length).length > 1;
+		for (const b of buckets) {
+			if (!b.items.length) continue;
+			if (many || b.milestone) cell.createDiv({ cls: `wc-road-ms${b.milestone ? "" : " is-none"}`, text: b.milestone ? `◆ ${b.milestone.title}` : "마일스톤 없음" });
+			this.renderRItems(cell.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
+		}
+	}
+	private allCellKeys = new Set<string>();
+
+	/**
+	 * 로드맵 (제안 1): 진행 중인 프로젝트가 행, 달이 열. 칸 = 그달의 ◆ + 할 일 진행 (누르면 마일스톤별로
+	 * 펼침). 아래에 「연결 안 됨」 · 「일정」 행. Every cell is a drop target for its month.
+	 */
+	private renderRoadmap(sheet: HTMLElement, rows: MonthRow[]): void {
+		const mode = this.plugin.settings.sideMode;
+		const today = todayIso();
+		const open = (path: string) => void this.plugin.openProjectAt(path);
+		const models = rows.map((r) => ({ ...r, state: this.monthState(r.month), model: this.monthModel(r.month, r.shown) }));
+		const projects = new Map<string, PlanProject>();
+		for (const md of models) for (const pm of md.model.projects) projects.set(pm.project.id, pm.project);
+		for (const p of this.milestones.plan?.projects ?? []) if (!p.archived && p.status === "진행" && shows(p.scope, mode)) projects.set(p.id, p);
+		const order = [...projects.values()].sort((a, b) => Number(a.scope !== "회사") - Number(b.scope !== "회사") || Number(a.status !== "진행") - Number(b.status !== "진행") || a.title.localeCompare(b.title, "ko"));
+		const wrap = sheet.createDiv({ cls: "wc-road-wrap" });
+		const grid = wrap.createDiv({ cls: "wc-road" });
+		grid.style.setProperty("--cols", String(models.length));
+		grid.createDiv({ cls: "wc-road-corner", text: "프로젝트" });
+		for (const md of models) {
+			const h = grid.createDiv({ cls: `wc-road-mh is-${md.state}` });
+			const t = h.createDiv({ cls: "wc-road-mtitle" });
+			t.createSpan({ cls: "wc-mnum", text: String(md.month) });
+			t.createSpan({ cls: "wc-mwol", text: "월" });
+			if (md.state === "now") t.createSpan({ cls: "wc-nowmark", text: "이번 달" });
+			const folded = this.hidden.get(md.month) ?? 0;
+			if (folded && mode !== "전체") {
+				const other = mode === "개인" ? "회사" : "개인";
+				tip(t.createSpan({ cls: `ml-side-hidden is-${other === "회사" ? "work" : "personal"}`, text: `${other} ${folded}` }), `${other} 일 ${folded}개는 ${mode} 모드에서 접어 두었어요`);
+			}
+			if (this.editable(md.month) && md.hasHeading) {
+				const add = t.createEl("button", { cls: "wc-add", text: "+", attr: { type: "button", "aria-label": `${md.month}월에 추가`, title: "이 달에 추가" } });
+				add.addEventListener("click", () => {
+					this.addOpen = this.addOpen === md.month ? null : md.month;
+					this.render();
+				});
+			}
+			if (this.addOpen === md.month) this.renderAddForm(h, md.month);
+			this.wireMonthDrop(h, md.month, md.hasHeading);
+		}
+		let scope = "";
+		for (const p of order) {
+			if (mode === "전체" && p.scope !== scope) {
+				scope = p.scope;
+				grid.createDiv({ cls: `wc-road-sep${scope === "회사" ? " is-work" : ""}`, text: scope });
+			}
+			const name = grid.createDiv({ cls: `wc-road-name${p.scope === "회사" ? " is-work" : ""}` });
+			const b = name.createEl("button", { cls: "wc-road-project", text: p.title, attr: { type: "button" } });
+			tip(b, `${p.scope} · ${p.status} · 프로젝트 열기`);
+			b.addEventListener("click", () => open(p.path));
+			const ms = p.milestones.filter((m) => !m.metric);
+			if (ms.length) name.createSpan({ cls: "wc-road-pmeta", text: `◆ ${ms.filter((m) => m.done).length}/${ms.length}${p.status !== "진행" ? ` · ${p.status}` : ""}` });
+			else if (p.status !== "진행") name.createSpan({ cls: "wc-road-pmeta", text: p.status });
+			for (const md of models) {
+				const cell = grid.createDiv({ cls: `wc-road-cell is-${md.state}${p.scope === "회사" ? " is-work" : ""}` });
+				this.wireMonthDrop(cell, md.month, md.hasHeading);
+				const pm = md.model.projects.find((x) => x.project.id === p.id);
+				if (!pm) continue;
+				renderMilestoneMarkers(cell, pm.markers, today, open, true, this.plugin);
+				this.renderCellTasks(cell, `${p.id}:${md.month}`, md.month, pm.buckets);
+			}
+		}
+		if (models.some((md) => md.model.unlinked.length || md.model.loose.length)) {
+			const name = grid.createDiv({ cls: "wc-road-name is-unlinked" });
+			tip(name.createSpan({ cls: "wc-road-project", text: "연결 안 됨" }), "어느 프로젝트에도 이어지지 않은 할 일. 할 일을 누르고 「프로젝트에 잇기」로 붙여요");
+			for (const md of models) {
+				const cell = grid.createDiv({ cls: `wc-road-cell is-${md.state} is-unlinked` });
+				this.wireMonthDrop(cell, md.month, md.hasHeading);
+				renderMilestoneMarkers(cell, md.model.loose, today, open, true, this.plugin);
+				this.renderCellTasks(cell, `-:${md.month}`, md.month, [{ items: md.model.unlinked }]);
+			}
+		}
+		if (models.some((md) => md.model.events.length || md.model.broken.length)) {
+			const name = grid.createDiv({ cls: "wc-road-name is-events" });
+			tip(name.createSpan({ cls: "wc-road-project", text: "일정" }), "날짜가 정해진 일정 · 행사 · 메모 (Wall Calendar 줄)");
+			for (const md of models) {
+				const cell = grid.createDiv({ cls: `wc-road-cell is-${md.state} is-events` });
+				this.wireMonthDrop(cell, md.month, md.hasHeading);
+				const dated = md.model.events.filter((l) => l.item.start !== null).sort((a, b) => (itemSortKey(a.item) < itemSortKey(b.item) ? -1 : itemSortKey(a.item) > itemSortKey(b.item) ? 1 : a.index - b.index));
+				const undated = md.model.events.filter((l) => l.item.start === null);
+				if (dated.length || undated.length) this.renderItems(cell.createEl("ol", { cls: "wc-items wc-road-items" }), md.month, [...dated, ...undated]);
+				if (md.model.broken.length) {
+					cell.createDiv({ cls: "wc-sub is-warn" }).createSpan({ text: "형식 확인 필요" });
+					this.renderItems(cell.createEl("ol", { cls: "wc-items is-undated" }), md.month, md.model.broken);
+				}
+			}
+		}
+		if (!order.length && !grid.querySelector(".wc-road-name")) wrap.createDiv({ cls: "wc-empty", text: "진행 중인 프로젝트도, 이 해에 적힌 일도 없어요." });
 	}
 
 	/**
@@ -388,7 +576,19 @@ export class WallCalendarView extends ItemView {
 		menu.row("자리", it.date ? `Desk ${it.date}` : it.monday ? `Desk W${String(isoWeekNo(it.monday)).padStart(2, "0")} 이번 주 할 일` : `Desk ${it.file} 인박스`);
 		const project = getField(it.line, "project");
 		if (project) menu.row("프로젝트", this.milestones.titleOf?.(project) ?? project, () => void this.plugin.openProjectAt(project));
+		const placed = placeLine(it.line, this.milestones.plan);
+		if (placed.milestone) menu.row("마일스톤", `◆ ${placed.milestone.title}${placed.milestone.due ? ` · ${placed.milestone.due}` : ""}`);
 		const today = todayIso();
+		if (it.item.status === "scheduled" && !placed.milestone) {
+			menu.addItem((i) =>
+				i.setTitle(placed.project ? "마일스톤에 잇기…" : "프로젝트에 잇기…").setIcon("link").setHint("어느 마일스톤 · 프로젝트의 일인지 붙여요. 연결은 프로젝트 허브에 적혀요").onClick(async () => {
+					const months = [...this.deskMonths.values()];
+					const all = [it, ...pairedCopies(it, months).filter((x) => !(x.file === it.file && x.index === it.index))];
+					const lines = all.map((x) => ({ path: normalizePath(`${this.plugin.settings.deskCalendarFolder}/${x.file.slice(0, 4)}/${x.file}.md`), index: x.index, line: x.line }));
+					if (await linkFlow(this.plugin, this.milestones.plan, this.plugin.settings.sideMode, it.item.text, lines, today)) await this.reload();
+				}),
+			);
+		}
 		const run = async (fn: () => Promise<unknown>) => {
 			try {
 				await fn();
@@ -561,53 +761,93 @@ export class WallCalendarView extends ItemView {
 		this.renderMini(head, month, lines);
 
 		const body = cell.createDiv({ cls: "wc-mbody" });
-		const milestones = this.plugin.settings.wallShow.milestone ? this.milestones.markers.filter(m => m.date.startsWith(`${this.year}-${pad2(month)}-`) && !(this.plugin.settings.wallHideDone && m.done)) : [];
-		const desk = this.plugin.settings.wallShow.task ? (this.deskTasks.get(month) ?? []).filter((it) => !(this.plugin.settings.wallHideDone && it.item.status === "done")) : [];
-		renderMilestoneMarkers(body, milestones, todayIso(), path => void this.plugin.openProjectAt(path), true, this.plugin);
+		const model = this.monthModel(month, lines);
+		const today = todayIso();
+		const open = (path: string) => void this.plugin.openProjectAt(path);
 		if (this.addOpen === month) this.renderAddForm(body, month);
-		const dated = lines.filter((l) => l.item.start !== null && l.item.ok).sort((a, b) => (itemSortKey(a.item) < itemSortKey(b.item) ? -1 : itemSortKey(a.item) > itemSortKey(b.item) ? 1 : a.index - b.index));
-		const undated = lines.filter((l) => l.item.start === null && l.item.ok);
-		const broken = lines.filter((l) => !l.item.ok);
-		if (!lines.length && !milestones.length && !desk.length && this.addOpen !== month) {
+		const empty = !model.events.length && !model.projects.length && !model.unlinked.length && !model.broken.length && !model.loose.length;
+		if (empty && this.addOpen !== month) {
 			const e = body.createDiv({ cls: "wc-empty" });
 			e.createSpan({ text: !hasHeading ? `## ${this.year}-${pad2(month)} 제목이 없어요` : state === "past" ? "적힌 일이 없던 달" : "아직 비어 있어요" });
 		}
+		// 일정: dated, then 이달 중.
+		const dated = model.events.filter((l) => l.item.start !== null).sort((a, b) => (itemSortKey(a.item) < itemSortKey(b.item) ? -1 : itemSortKey(a.item) > itemSortKey(b.item) ? 1 : a.index - b.index));
+		const undated = model.events.filter((l) => l.item.start === null);
 		if (dated.length) this.renderItems(body.createEl("ol", { cls: "wc-items" }), month, dated);
 		if (undated.length) {
 			body.createDiv({ cls: "wc-sub" }).createSpan({ text: "이달 중" });
 			this.renderItems(body.createEl("ol", { cls: "wc-items is-undated" }), month, undated);
 		}
-		if (desk.length) this.renderDeskTasks(body, month, desk);
-		if (broken.length) {
+		renderMilestoneMarkers(body, model.loose, today, open, true, this.plugin);
+		// 프로젝트별 묶음: one folding row each (◆ · 할 일 n/m); open = its ◆ and tasks by 마일스톤.
+		for (const pm of model.projects) {
+			const key = `${pm.project.id}:${month}`;
+			const det = body.createEl("details", { cls: `wc-pgroup${pm.project.scope === "회사" ? " is-work" : ""}` });
+			det.open = this.openCells.has(key);
+			det.addEventListener("toggle", () => (det.open ? this.openCells.add(key) : this.openCells.delete(key)));
+			const sum = det.createEl("summary");
+			sum.createSpan({ cls: "wc-pgroup-name", text: pm.project.title });
+			const ms = pm.markers.filter((m) => !m.done).length;
+			if (pm.markers.length) tip(sum.createSpan({ cls: "wc-pgroup-ms", text: `◆ ${ms || "✓"}` }), pm.markers.map((m) => `${m.date.slice(5).replace("-", "/")} ${m.title}${m.done ? " ✓" : ""}`).join("\n"));
+			const items = pm.buckets.flatMap((b) => b.items);
+			if (items.length) {
+				const p = this.rProgress(items);
+				sum.createSpan({ cls: `ml-plan-progress${p.total && p.done === p.total ? " is-full" : ""}`, text: p.total ? `할 일 ${p.done}/${p.total}` : `할 일 ${items.length}` });
+			}
+			renderMilestoneMarkers(det, pm.markers, today, open, true, this.plugin);
+			const many = pm.buckets.filter((b) => b.items.length).length > 1;
+			for (const b of pm.buckets) {
+				if (!b.items.length) continue;
+				if (many || b.milestone) det.createDiv({ cls: `wc-road-ms${b.milestone ? "" : " is-none"}`, text: b.milestone ? `◆ ${b.milestone.title}` : "마일스톤 없음" });
+				this.renderRItems(det.createEl("ol", { cls: "wc-items wc-road-items" }), month, b.items);
+			}
+		}
+		if (model.unlinked.length) {
+			tip(body.createDiv({ cls: "wc-sub is-unlinked" }).createSpan({ text: `연결 안 됨 ${model.unlinked.length}` }), "어느 프로젝트에도 이어지지 않은 할 일. 누르고 「프로젝트에 잇기」로 붙여요");
+			this.renderRItems(body.createEl("ol", { cls: "wc-items wc-road-items" }), month, model.unlinked);
+		}
+		if (model.broken.length) {
 			body.createDiv({ cls: "wc-sub is-warn" }).createSpan({ text: "형식 확인 필요" });
-			this.renderItems(body.createEl("ol", { cls: "wc-items is-undated" }), month, broken);
+			this.renderItems(body.createEl("ol", { cls: "wc-items is-undated" }), month, model.broken);
 		}
+		this.wireMonthDrop(cell, month, hasHeading, false);
+	}
 
-		// Drop target (another month of this year).
-		if (this.editable(month) && hasHeading) {
-			cell.addEventListener("dragover", (e) => {
-				if (!e.dataTransfer?.types.includes(DRAG_MIME)) return;
-				e.preventDefault();
-				e.dataTransfer.dropEffect = "move";
-				cell.addClass("is-drop");
+	/**
+	 * A month's drop target: an 인박스 task (→ that month) and a Wall line dragged from another month.
+	 * `backlog` false when the caller already wired the 인박스 drop.
+	 */
+	private wireMonthDrop(cell: HTMLElement, month: number, hasHeading: boolean, backlog = true): void {
+		const state = this.monthState(month);
+		if (backlog && state !== "past" && this.text !== null && this.backlog.length)
+			scheduleTarget(cell, this.plugin, { kind: "month", month: this.ym(month) }, () => this.reload(), (it) => {
+				const ym = this.ym(month);
+				const desk = this.file(normalizePath(`${this.plugin.settings.deskCalendarFolder}/${ym.slice(0, 4)}/${ym}.md`));
+				new Notice(`「${it.title}」 → ${month}월${desk ? " (Desk 인박스)" : ""}`, 2500);
 			});
-			cell.addEventListener("dragleave", (e) => {
-				if (!cell.contains(e.relatedTarget as Node | null)) cell.removeClass("is-drop");
-			});
-			cell.addEventListener("drop", (e) => {
-				cell.removeClass("is-drop");
-				const raw = e.dataTransfer?.getData(DRAG_MIME);
-				if (!raw) return;
-				e.preventDefault();
-				try {
-					const t = JSON.parse(raw) as WallTarget & { year: number };
-					if (t.year !== this.year || t.month === month) return;
-					void this.moveItem(t, month);
-				} catch {
-					/* ignore foreign drops */
-				}
-			});
-		}
+		if (!(this.editable(month) && hasHeading)) return;
+		cell.addEventListener("dragover", (e) => {
+			if (!e.dataTransfer?.types.includes(DRAG_MIME)) return;
+			e.preventDefault();
+			e.dataTransfer.dropEffect = "move";
+			cell.addClass("is-drop");
+		});
+		cell.addEventListener("dragleave", (e) => {
+			if (!cell.contains(e.relatedTarget as Node | null)) cell.removeClass("is-drop");
+		});
+		cell.addEventListener("drop", (e) => {
+			cell.removeClass("is-drop");
+			const raw = e.dataTransfer?.getData(DRAG_MIME);
+			if (!raw) return;
+			e.preventDefault();
+			try {
+				const t = JSON.parse(raw) as WallTarget & { year: number };
+				if (t.year !== this.year || t.month === month) return;
+				void this.moveItem(t, month);
+			} catch {
+				/* ignore foreign drops */
+			}
+		});
 	}
 
 	private renderMini(head: HTMLElement, month: number, lines: WallLine[]): void {
@@ -763,7 +1003,9 @@ export class WallCalendarView extends ItemView {
 		const goal = getField(l.line, "goal");
 		if (goal) menu.row("목표", goal, () => void this.plugin.openPinboardGoal(goal));
 		const project = getField(l.line, "project");
-		if (project) menu.row("프로젝트", project, () => void this.plugin.openProjectAt(project));
+		if (project) menu.row("프로젝트", this.milestones.titleOf?.(project) ?? project, () => void this.plugin.openProjectAt(project));
+		const placed = placeLine(l.line, this.milestones.plan);
+		if (placed.milestone) menu.row("마일스톤", `◆ ${placed.milestone.title}${placed.milestone.due ? ` · ${placed.milestone.due}` : ""}`);
 		menu.row("이유", getField(l.line, "why"));
 		menu.row("출처", getField(l.line, "from"));
 		if (it.problems.length) menu.row("형식 확인", it.problems.join(" · "));
@@ -776,6 +1018,13 @@ export class WallCalendarView extends ItemView {
 					.setTitle(it.status === "done" ? "완료 취소" : "완료")
 					.setIcon("check")
 					.onClick(() => void this.toggleProjectAware(month, target)),
+			);
+		}
+		if (canEdit && it.ok && it.kind === "task" && it.status === "scheduled" && !placed.milestone) {
+			menu.addItem((m) =>
+				m.setTitle(placed.project ? "마일스톤에 잇기…" : "프로젝트에 잇기…").setIcon("link").setHint("어느 마일스톤 · 프로젝트의 일인지 붙여요. 연결은 프로젝트 허브에 적혀요").onClick(async () => {
+					if (await linkFlow(this.plugin, this.milestones.plan, this.plugin.settings.sideMode, it.text, [{ path: this.yearPath(), index: l.index, line: l.line }], todayIso())) await this.reload();
+				}),
 			);
 		}
 		if (canEdit && it.ok && !projectRef(l.line)) {

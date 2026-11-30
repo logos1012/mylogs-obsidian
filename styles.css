@@ -13418,3 +13418,94 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 	font-size: 10px !important;
 	font-weight: 600;
 }
+
+/* ───────── 0.54.0: Desk 이달의 마일스톤 보드 (프로젝트 카드 → 마일스톤 → 인박스 할 일) ───────── */
+.mylogs-desk-calendar .dc-band.dc-board { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.mylogs-desk-calendar .dc-board .dc-during-title { font-size: 12px; font-weight: 600; color: var(--dc-ink-2); }
+.mylogs-desk-calendar .dc-board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; align-items: start; }
+.mylogs-desk-calendar .dc-mcard { min-width: 0; border: 1px solid var(--dc-line-strong); border-left: 3px solid var(--color-green); border-radius: 8px; padding: 6px 8px; background: var(--dc-paper); }
+.mylogs-desk-calendar .dc-mcard.is-work { border-left-color: var(--interactive-accent); }
+.mylogs-desk-calendar .dc-mcard.is-unlinked { border-style: dashed; border-left-width: 1px; }
+.mylogs-desk-calendar .dc-mcard-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin-bottom: 3px; }
+.mylogs-desk-calendar button.dc-mcard-project { all: unset; cursor: pointer; min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--dc-ink-2); }
+.mylogs-desk-calendar button.dc-mcard-project:hover { color: var(--interactive-accent); text-decoration: underline; }
+.mylogs-desk-calendar .dc-mcard-count { flex-shrink: 0; font-size: 10.5px; color: var(--dc-muted); }
+.mylogs-desk-calendar .dc-mcard-title { font-size: 12px; font-weight: 600; color: var(--dc-ink-2); }
+.mylogs-desk-calendar .dc-ms { padding: 2px 0 2px 4px; border-top: 1px dotted var(--dc-line); }
+.mylogs-desk-calendar .dc-ms:first-of-type { border-top: 0; }
+.mylogs-desk-calendar .dc-ms-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mylogs-desk-calendar .dc-ms-row .ml-milestone-markers { margin: 0; min-width: 0; flex: 1 1 auto; }
+.mylogs-desk-calendar .dc-ms-row .ml-milestone-marker { max-width: 100%; }
+.mylogs-desk-calendar .dc-ms-title { flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: var(--dc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mylogs-desk-calendar .dc-ms.is-overdue .ml-milestone-title { color: var(--color-red); }
+.mylogs-desk-calendar .dc-ms.is-done { opacity: 0.7; }
+.mylogs-desk-calendar .dc-board .dc-ms ul { display: flex; flex-direction: column; gap: 1px; margin: 0 0 2px; padding: 0 0 0 12px; }
+.mylogs-desk-calendar .dc-board .dc-mcard ul { display: flex; flex-direction: column; gap: 1px; margin: 0; }
+.mylogs-desk-calendar .dc-board .dc-mcard .dc-it { padding-top: 1px; }
+.mylogs-desk-calendar .dc-ms-achieved { margin-top: 2px; font-size: 11px; color: var(--color-green); cursor: default; }
+.ml-plan-progress { flex-shrink: 0; font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: var(--background-modifier-hover); color: var(--text-muted); white-space: nowrap; }
+.ml-plan-progress.is-full { background: rgba(var(--color-green-rgb), 0.15); color: var(--color-green); }
+.mylogs-desk-calendar button.dc-mcard-add { all: unset; cursor: pointer; flex-shrink: 0; font-size: 12px; line-height: 16px; width: 18px; text-align: center; color: var(--dc-muted); border-radius: 5px; }
+.mylogs-desk-calendar button.dc-mcard-add:hover { color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.mylogs-desk-calendar .dc-board-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 11px; }
+.mylogs-desk-calendar .dc-board-metrics-lbl { color: var(--dc-muted); }
+.mylogs-desk-calendar .dc-board-metrics .ml-milestone-markers { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; }
+body.is-mobile .mylogs-desk-calendar .dc-board-grid { grid-template-columns: minmax(0, 1fr); }
+body.is-mobile .mylogs-desk-calendar button.dc-mcard-add { width: 36px; line-height: 32px; }
+
+/* ───────── 0.54.0: Wall 로드맵 (프로젝트 행 × 달 열) · 달 카드 프로젝트별 묶음 ───────── */
+.mylogs-wall-calendar .wc-road-wrap { overflow-x: auto; margin: 10px 0 18px; border: 1px solid var(--wc-edge); border-radius: 10px; background: var(--wc-paper); }
+.mylogs-wall-calendar .wc-road { display: grid; grid-template-columns: 180px repeat(var(--cols), minmax(190px, 1fr)); width: max(100%, calc(180px + var(--cols) * 190px)); }
+.mylogs-wall-calendar .wc-road > div { min-width: 0; border-bottom: 1px solid var(--wc-rule); }
+.mylogs-wall-calendar .wc-road-corner, .mylogs-wall-calendar .wc-road-name { position: sticky; left: 0; z-index: 2; background: var(--wc-paper); border-right: 1px solid var(--wc-edge); }
+.mylogs-wall-calendar .wc-road-corner { z-index: 3; padding: 8px 10px; font-size: 11px; color: var(--wc-ink-3); }
+.mylogs-wall-calendar .wc-road-mh { padding: 6px 8px; border-left: 1px solid var(--wc-rule); }
+.mylogs-wall-calendar .wc-road-mh.is-now { background: var(--wc-soon-bg); }
+.mylogs-wall-calendar .wc-road-mh.is-past { opacity: 0.65; }
+.mylogs-wall-calendar .wc-road-mtitle { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.mylogs-wall-calendar .wc-road-mtitle .wc-mnum { font-size: 18px; font-weight: 700; }
+.mylogs-wall-calendar .wc-road-mtitle .wc-add { margin-left: auto; }
+.mylogs-wall-calendar .wc-road-sep { grid-column: 1 / -1; padding: 4px 10px; font-size: 11px; font-weight: 600; color: var(--color-green); background: var(--background-secondary); position: sticky; left: 0; }
+.mylogs-wall-calendar .wc-road-sep.is-work { color: var(--wc-blue); }
+.mylogs-wall-calendar .wc-road-name { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-left: 3px solid var(--color-green); }
+.mylogs-wall-calendar .wc-road-name.is-work { border-left-color: var(--wc-blue); }
+.mylogs-wall-calendar .wc-road-name.is-unlinked, .mylogs-wall-calendar .wc-road-name.is-events { border-left-color: var(--wc-ink-4); }
+.mylogs-wall-calendar button.wc-road-project { all: unset; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--wc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mylogs-wall-calendar span.wc-road-project { font-size: 12px; font-weight: 600; color: var(--wc-ink-2); }
+.mylogs-wall-calendar button.wc-road-project:hover { color: var(--interactive-accent); text-decoration: underline; }
+.mylogs-wall-calendar .wc-road-pmeta { font-size: 10.5px; color: var(--wc-ink-3); }
+.mylogs-wall-calendar .wc-road-cell { padding: 5px 6px; border-left: 1px solid var(--wc-rule); }
+.mylogs-wall-calendar .wc-road-cell.is-now { background: color-mix(in srgb, var(--wc-soon-bg) 70%, transparent); }
+.mylogs-wall-calendar .wc-road-cell.is-past { opacity: 0.7; }
+.mylogs-wall-calendar .wc-road-cell.is-drop, .mylogs-wall-calendar .wc-road-mh.is-drop { outline: 2px dashed var(--interactive-accent); outline-offset: -2px; }
+.mylogs-wall-calendar .wc-road-cell .ml-milestone-markers { margin: 0 0 2px; }
+.mylogs-wall-calendar .wc-road-cell .ml-milestone-marker { max-width: 100%; }
+.mylogs-wall-calendar button.wc-road-chip { all: unset; cursor: pointer; display: inline-block; margin: 1px 0; padding: 0 7px; font-size: 11px; line-height: 18px; border-radius: 9px; background: var(--background-modifier-hover); color: var(--wc-ink-2); }
+.mylogs-wall-calendar button.wc-road-chip::after { content: " ▸"; font-size: 9px; }
+.mylogs-wall-calendar button.wc-road-chip.is-open::after { content: " ▾"; }
+.mylogs-wall-calendar button.wc-road-chip.is-full { background: rgba(var(--color-green-rgb), 0.15); color: var(--color-green); }
+.mylogs-wall-calendar button.wc-road-chip:hover { color: var(--interactive-accent); }
+.mylogs-wall-calendar .wc-road-ms { margin-top: 3px; font-size: 10.5px; color: #7353a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mylogs-wall-calendar .wc-road-ms.is-none { color: var(--wc-ink-3); }
+.mylogs-wall-calendar .wc-road-items { margin: 0; }
+.mylogs-wall-calendar .wc-road-cell .wc-item { font-size: 12px; }
+.theme-dark .mylogs-wall-calendar .wc-road-ms { color: #c8a2ef; }
+/* 달 카드: 프로젝트별 묶음 */
+.mylogs-wall-calendar details.wc-pgroup { margin: 3px 0; padding: 1px 0 1px 7px; border-left: 3px solid var(--color-green); }
+.mylogs-wall-calendar details.wc-pgroup.is-work { border-left-color: var(--wc-blue); }
+.mylogs-wall-calendar details.wc-pgroup > summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; list-style: none; }
+.mylogs-wall-calendar details.wc-pgroup > summary::-webkit-details-marker { display: none; }
+.mylogs-wall-calendar details.wc-pgroup > summary::before { content: "▸"; font-size: 9px; color: var(--wc-ink-3); }
+.mylogs-wall-calendar details.wc-pgroup[open] > summary::before { content: "▾"; }
+.mylogs-wall-calendar .wc-pgroup-name { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--wc-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mylogs-wall-calendar .wc-pgroup-ms { flex-shrink: 0; font-size: 10.5px; color: #7353a6; }
+.mylogs-wall-calendar .wc-sub.is-unlinked { color: var(--wc-ink-3); }
+body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px repeat(var(--cols), minmax(160px, 1fr)); width: max(100%, calc(120px + var(--cols) * 160px)); }
+.mylogs-wall-calendar .wc-road-items .wc-item { grid-template-columns: 12px auto minmax(0, 1fr); column-gap: 5px; padding: 3px 2px; font-size: 12px; }
+.mylogs-wall-calendar .wc-road-items .wc-item.is-desk { grid-template-columns: 12px minmax(0, 1fr); }
+.mylogs-wall-calendar .wc-road-items .wc-d { display: inline-flex; gap: 3px; align-items: baseline; }
+.mylogs-wall-calendar .wc-road-items .wc-d b { font-size: 11px; }
+.mylogs-wall-calendar .wc-road-items .wc-d small { display: none; }
+.mylogs-wall-calendar .wc-road-items .wc-body { min-width: 0; overflow: hidden; }
+.mylogs-wall-calendar .wc-item.is-desk > .wc-t { display: block; }
+.mylogs-wall-calendar .wc-where { font-size: 11px; color: var(--wc-ink-3); }

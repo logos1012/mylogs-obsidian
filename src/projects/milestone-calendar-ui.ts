@@ -10,27 +10,46 @@ import { activeRoot, archiveRoot, type ProjectsHost } from "./actions.ts";
 import { hubLocation, parseProject } from "./model.ts";
 import { scopeLookup, type ScopeLookup } from "../side.ts";
 import { milestoneMarkers, markerState, type MilestoneMarker } from "./milestone-calendar.ts";
+import { buildPlanIndex, type HubInput, type PlanIndex } from "../plan/structure.ts";
+import { calendarTasks } from "./tasks.ts";
 
 /** `scopeOf`: project id / name → 개인 / 회사, for lines linked with `(project:: …)` (`../side.ts`). */
-export interface MilestoneCalendar { markers: MilestoneMarker[]; issues: { path: string; message: string }[]; scopeOf?: ScopeLookup; /** project id → title (hover help on linked lines) */ titleOf?: (id: string) => string | undefined }
+export interface MilestoneCalendar { markers: MilestoneMarker[]; issues: { path: string; message: string }[]; scopeOf?: ScopeLookup; /** project id → title (hover help on linked lines) */ titleOf?: (id: string) => string | undefined; /** 프로젝트 → 마일스톤 → 할 일 (`../plan/structure.ts`) */ plan?: PlanIndex }
 export function watchesMilestoneProjects(host: ProjectsHost, path: string): boolean {
 	return [activeRoot(host), archiveRoot(host)].some(root => path === root || path.startsWith(root + "/"));
 }
 export async function loadMilestoneCalendar(host: ProjectsHost): Promise<MilestoneCalendar> {
-	const projects = [], issues: MilestoneCalendar["issues"] = [];
+	const projects = [], issues: MilestoneCalendar["issues"] = [], hubs: HubInput[] = [];
+	const clean = (s: string) => s.replace(/^\/+|\/+$/g, "");
+	const desk = clean(host.settings.deskCalendarFolder), wall = clean(host.settings.wallCalendarFolder);
+	const states = new Map<string, string[]>();
 	for (const f of host.app.vault.getMarkdownFiles()) {
+		const d = f.path.startsWith(desk + "/") ? /\/(\d{4}-\d{2})\.md$/.exec(f.path) : null;
+		const w = !d && f.path.startsWith(wall + "/") ? /\/(\d{4})\.md$/.exec(f.path) : null;
+		if (d || w) {
+			try {
+				for (const t of calendarTasks(await host.app.vault.cachedRead(f), f.path, d ? "desk" : "wall", (d || w)![1])) if (t.id && t.state !== "moved") states.set(t.id, [...(states.get(t.id) ?? []), t.state]);
+			} catch { /* a broken calendar file is reported by its own view */ }
+			continue;
+		}
 		const loc = hubLocation(f.path, activeRoot(host), archiveRoot(host));
 		if (!loc) continue;
 		try {
-			const raw = parseFrontmatterText(await host.app.vault.read(f)), p = parseProject(raw.data, raw.body, loc, f.path);
+			const text = await host.app.vault.read(f), raw = parseFrontmatterText(text), p = parseProject(raw.data, raw.body, loc, f.path);
 			if (!p) continue;
+			hubs.push({ id: p.id, title: p.title, name: p.name, path: p.path, scope: p.scope, status: p.status, archived: p.archived, text, source: p.milestoneSource, milestones: p.milestones ?? [] });
 			if (p.milestoneError) issues.push({ path: p.path, message: p.milestoneError });
 			for (const m of p.milestones ?? []) if (m.dueIssue) issues.push({ path: p.path, message: `${m.text}: ${m.dueIssue}` });
 			projects.push(p);
 		} catch { issues.push({ path: f.path, message: "프로젝트를 읽지 못했어요. 동기화·파일 상태를 확인해 주세요." }); }
 	}
 	const titles = new Map(projects.map((p) => [p.id, p.title] as [string, string]));
-	return { markers: milestoneMarkers(projects), issues, scopeOf: scopeLookup(projects), titleOf: (id) => titles.get(id) };
+	const plan = buildPlanIndex(hubs, (id) => {
+		const c = states.get(id);
+		if (!c?.length) return undefined;
+		return c.includes("done") ? "done" : c.every((x) => x === "cancelled") ? "cancelled" : "scheduled";
+	});
+	return { markers: milestoneMarkers(projects), issues, scopeOf: scopeLookup(projects), titleOf: (id) => titles.get(id), plan };
 }
 
 /** Color + diamond + label, separate from checkbox lists and their counters/drag handlers. */

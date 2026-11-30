@@ -22,6 +22,8 @@ import { tip } from "../ui/tip.ts";
 import { scheduleSource, scheduleTarget } from "../projects/schedule-dnd.ts";
 import { ItemView, Keymap, moment, normalizePath, Notice, Platform, setIcon, type TAbstractFile, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
+import { groupPlan, placeLine } from "../plan/structure.ts";
+import { addTaskFlow, linkFlow, progressChip } from "../plan/ui.ts";
 import { loadMilestoneCalendar, renderMilestoneMarkers, renderMilestoneIssues, watchesMilestoneProjects, type MilestoneCalendar } from "../projects/milestone-calendar-ui.ts";
 import { addDays, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE } from "../parser.ts";
 import {
@@ -153,6 +155,8 @@ export class DeskCalendarView extends ItemView {
 	private reloadTimer: number | null = null;
 	private loadSeq = 0;
 	private milestones: MilestoneCalendar = { markers: [], issues: [] };
+	/** 마일스톤 보드: each card's list and its items, in order (the phone wires taps and drags on them). */
+	private boardLists: { ul: HTMLElement; items: DeskItem[] }[] = [];
 	/** Per day: open tasks and events of each side before the 개인 / 회사 filter. */
 	private sideCounts = new Map<string, SideCounts>();
 	/** Scroll the current week into view on the next month-view render (open, 이번 달, month change). */
@@ -419,7 +423,7 @@ export class DeskCalendarView extends ItemView {
 				void this.reload();
 			},
 			duringItems: () => cur().during,
-			inboxItems: () => inboxShown(cur().during, this.plugin.settings.deskShowAssignedInbox).shown,
+			inboxLists: () => this.boardLists,
 			assignDuringToDay: (it, iso) => this.assignDuringToDay(it, iso),
 			assignEventToDay: (it, iso) => this.assignEventToDay(it, iso),
 			padTasks: (iso) => this.padTasks(iso),
@@ -563,9 +567,9 @@ export class DeskCalendarView extends ItemView {
 
 	private renderBands(root: HTMLElement, cur: MonthData, ctx: Ctx): void {
 		// 이달의 초점 band removed (2026-10-28): the month starts with the 인박스.
-		const during = root.createEl("section", { cls: "dc-band dc-during" });
+		const during = root.createEl("section", { cls: "dc-band dc-during dc-board" });
 		const head = during.createDiv({ cls: "dc-lbl dc-during-head" });
-		head.createSpan({ cls: "dc-during-title", text: "인박스" });
+		tip(head.createSpan({ cls: "dc-during-title", text: "이달의 마일스톤 · 인박스" }), "이달 마일스톤마다 아직 주에 넣지 않은 할 일이 붙어요. 카드의 「＋ 할 일」은 그 마일스톤의 할 일로 만들어 이달 인박스에 넣어요. 이번 주 할 일 칸으로 끌어 주에 배정해요.");
 		this.renderInboxAddButton(head, cur);
 		// 배정된 줄 (→ Wnn, → MM/DD) hide by default: their copies are in the week / on the day. Screen only.
 		const showAssigned = this.plugin.settings.deskShowAssignedInbox;
@@ -583,17 +587,83 @@ export class DeskCalendarView extends ItemView {
 				this.render();
 			});
 		}
-		const ul = during.createEl("ul");
-		if (!shown.length) ul.createEl("li", { cls: "dc-it dc-none", text: "없음" });
-		for (const it of shown) this.renderDuringItem(ul, it, ctx);
+		this.renderBoard(during, shown, ctx);
 		this.wallDropZone(during, null);
 		this.renderWallItems(during);
-		const markers = this.milestones.markers.filter(m => m.date.startsWith(this.month + "-"));
-		if (markers.length) {
-			const list = root.createEl("details", { cls: "dc-milestone-month" });
-			list.createEl("summary", { text: `◆ 이달의 마일스톤 ${markers.length}` });
-			renderMilestoneMarkers(list, markers, ctx.today, path => void this.plugin.openProjectAt(path), true);
+	}
+
+	/**
+	 * 이달의 마일스톤 보드 (2026-11-30): one card per 마일스톤 due this month (or holding 인박스 work),
+	 * with its 인박스 할 일 under it; a project's work with no 마일스톤 on a project card; the rest
+	 * (and 일정 · 메모) on 「연결 안 됨」, where 「잇기」 joins a project. Screen only: the file keeps
+	 * `## 이달 중` as it is, and the 마일스톤 link stays on the hub row (rule 「4」 A).
+	 */
+	private renderBoard(parent: HTMLElement, shown: DeskItem[], ctx: Ctx): void {
+		const plan = this.milestones.plan;
+		const mode = this.plugin.settings.sideMode;
+		const due = (plan?.projects ?? []).filter((p) => !p.archived && shows(p.scope, mode)).flatMap((p) => p.milestones.filter((m) => !m.metric && !!m.due && m.due.startsWith(this.month + "-")));
+		const tasks = shown.filter((it) => it.item.kind === "task");
+		const rest = shown.filter((it) => it.item.kind !== "task");
+		const g = groupPlan(tasks, (it) => it.line, plan, due);
+		const grid = parent.createDiv({ cls: "dc-board-grid" });
+		this.boardLists = [];
+		const open = (path: string) => void this.plugin.openProjectAt(path);
+		for (const pb of g.projects) {
+			const p = pb.project;
+			const card = grid.createDiv({ cls: `dc-mcard${p.scope === "회사" ? " is-work" : ""}` });
+			const head = card.createDiv({ cls: "dc-mcard-head" });
+			const pbtn = head.createEl("button", { cls: "dc-mcard-project", text: p.title, attr: { type: "button" } });
+			tip(pbtn, `${p.scope} 프로젝트 · 열기`);
+			pbtn.addEventListener("click", () => open(p.path));
+			if (pb.count) head.createSpan({ cls: "dc-mcard-count", text: `인박스 ${pb.count}` });
+			const achieved: string[] = [];
+			for (const b of pb.buckets) {
+				const m = b.milestone;
+				// A 마일스톤 already reached, with nothing left in the 인박스: one line at the end.
+				if (m?.done && !b.items.length) { achieved.push(m.title); continue; }
+				const sec = card.createDiv({ cls: `dc-ms${m ? (m.done ? " is-done" : m.due && m.due < ctx.today ? " is-overdue" : "") : " is-plain"}` });
+				const row = sec.createDiv({ cls: "dc-ms-row" });
+				const marker = m ? this.milestones.markers.find((x) => x.projectId === p.id && x.line === m.line) : undefined;
+				if (marker) renderMilestoneMarkers(row, [marker], ctx.today, open, true, this.plugin);
+				else row.createDiv({ cls: "dc-ms-title", text: m ? `◆ ${m.title}` : "마일스톤 없음" });
+				if (m) progressChip(row, m.progress);
+				if (!p.archived && !m?.done) {
+					const add = row.createEl("button", { cls: "dc-mcard-add", text: "＋", attr: { type: "button", "aria-label": "할 일 추가" } });
+					tip(add, m ? `「${m.title}」의 할 일로 만들어 이달 인박스에 넣어요` : `「${p.title}」의 할 일로 만들어 이달 인박스에 넣어요`);
+					add.addEventListener("click", async () => {
+						if (await addTaskFlow(this.plugin, p, m ?? null, this.month, todayIsoLocal(), `${+this.month.slice(5)}월 인박스`)) await this.reload();
+					});
+				}
+				if (!b.items.length) continue;
+				const ul = sec.createEl("ul");
+				for (const it of b.items) this.renderDuringItem(ul, it, ctx);
+				this.boardLists.push({ ul, items: b.items });
+			}
+			if (achieved.length) tip(card.createDiv({ cls: "dc-ms-achieved", text: `✓ 달성 ${achieved.length}` }), achieved.join("\n"));
 		}
+		if (g.unlinked.length || rest.length) {
+			const card = grid.createDiv({ cls: "dc-mcard is-unlinked" });
+			const head = card.createDiv({ cls: "dc-mcard-head" });
+			tip(head.createDiv({ cls: "dc-mcard-title", text: `연결 안 됨 · ${g.unlinked.length + rest.length}` }), "프로젝트에 이어지지 않은 할 일과 날짜 미정 일정 · 메모예요. 할 일을 누르고 「프로젝트에 잇기」로 마일스톤에 붙여요.");
+			const ul = card.createEl("ul");
+			for (const it of [...g.unlinked, ...rest]) this.renderDuringItem(ul, it, ctx);
+			this.boardLists.push({ ul, items: [...g.unlinked, ...rest] });
+		}
+		if (!grid.childElementCount) grid.createDiv({ cls: "dc-it dc-none", text: "이달 마일스톤도 인박스 할 일도 없어요." });
+		const metrics = this.milestones.markers.filter((x) => x.date.startsWith(this.month + "-") && !!plan?.projects.find((p) => p.id === x.projectId)?.milestones.find((m) => m.line === x.line)?.metric);
+		if (metrics.length) {
+			const box = parent.createDiv({ cls: "dc-board-metrics" });
+			box.createSpan({ cls: "dc-board-metrics-lbl", text: "이달의 성과 지표" });
+			renderMilestoneMarkers(box, metrics, ctx.today, open, true, this.plugin);
+		}
+	}
+
+	/** 「프로젝트에 잇기」 (an unlinked 할 일, with its paired copies). */
+	private async linkItem(it: DeskItem): Promise<void> {
+		const ctx = this.ctx!;
+		const all = [it, ...pairedCopies(it, ctx.months).filter((x) => !(x.file === it.file && x.index === it.index))];
+		const lines = all.map((x) => ({ path: this.monthPath(x.file), index: x.index, line: x.line }));
+		if (await linkFlow(this.plugin, this.milestones.plan, this.plugin.settings.sideMode, it.item.text, lines, ctx.today)) await this.reload();
 	}
 
 	private renderCalendar(root: HTMLElement, cur: MonthData, ctx: Ctx): void {
@@ -1289,10 +1359,15 @@ export class DeskCalendarView extends ItemView {
 		if (it.item.goal) menu.row("목표", it.item.goal, () => this.openGoal(it.item.goal));
 		for (const [k, v] of it.item.fields) {
 			if (!v || k === "goal" || k === "task") continue;
-			if (k === "project") menu.row("프로젝트", v, () => void this.plugin.openProjectAt(v));
+			if (k === "project") menu.row("프로젝트", this.milestones.titleOf?.(v) ?? v, () => void this.plugin.openProjectAt(v));
 			else menu.row(FIELD_LABEL[k] ?? k, k === "moved" ? `${v}번` : v);
 		}
+		const placed = placeLine(it.line, this.milestones.plan);
+		if (placed.milestone) menu.row("마일스톤", `◆ ${placed.milestone.title}${placed.milestone.due ? ` · ${placed.milestone.due}` : ""}`, () => void this.plugin.openProjectAt(placed.project!.path));
 		if (it.problems.length) menu.row("형식 확인", it.problems.join(" · "));
+		if (it.item.kind === "task" && it.item.status === "scheduled" && !placed.milestone) {
+			menu.addItem((i) => i.setTitle(placed.project ? "마일스톤에 잇기…" : "프로젝트에 잇기…").setIcon("link").setHint("이 할 일이 어느 마일스톤 · 프로젝트의 일인지 붙여요. 연결은 프로젝트 허브에 적혀요").onClick(() => void this.linkItem(it)));
+		}
 		if (kind === "day" && it.item.kind === "task" && (it.item.status === "scheduled" || it.item.status === "done")) {
 			menu.addItem((i) =>
 				i

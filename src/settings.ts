@@ -77,6 +77,8 @@ export interface MyLogsSettings {
 	wallShow: { milestone: boolean; event: boolean; task: boolean };
 	/** Wall Calendar: hide months already past (remembered). */
 	wallHidePast: boolean;
+	/** Wall Calendar 보기 (2026-11-30): 「로드맵」 (프로젝트 행 × 달 열) or 「달력」 (달 카드, 안은 프로젝트별 묶음). Remembered. */
+	wallLayout: "roadmap" | "months";
 	/** Wall Calendar: hide 완료 (done tasks, achieved milestones, done Desk tasks). Remembered. */
 	wallHideDone: boolean;
 	/** Daily Pad: show the 시간표 (hour grid, 2026-11-30). Remembered. */
@@ -153,6 +155,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	deskShowEvents: true,
 	wallShow: { milestone: true, event: true, task: true },
 	wallHidePast: false,
+	wallLayout: "roadmap",
 	wallHideDone: false,
 	lumiEngine: "claude",
 	lumiClaudePath: "",
@@ -175,6 +178,7 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 		sections: migrateSections({ ...DEFAULT_SETTINGS.sections, ...(s.sections ?? {}) }),
 		sideMode: asSideMode(s.sideMode),
 		wallShow: { ...DEFAULT_SETTINGS.wallShow, ...(s.wallShow ?? {}) },
+		wallLayout: s.wallLayout === "months" ? "months" : "roadmap",
 		studio: {
 			s3Bucket: s.studio?.s3Bucket ?? DEFAULT_SETTINGS.studio.s3Bucket,
 			s3Region: s.studio?.s3Region ?? DEFAULT_SETTINGS.studio.s3Region,
