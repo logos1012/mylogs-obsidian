@@ -79,6 +79,10 @@ export interface MyLogsSettings {
 	wallHidePast: boolean;
 	/** Wall Calendar: hide 완료 (done tasks, achieved milestones, done Desk tasks). Remembered. */
 	wallHideDone: boolean;
+	/** Desk month view: show past weeks of the current month unfolded (off = folded to one line, 2026-11-30). */
+	deskShowPastWeeks: boolean;
+	/** Desk Calendar: show 일정 (timed lines and #행사) — the 「일정」 toggle (screen only; remembered). */
+	deskShowEvents: boolean;
 	/** Desk month level (phone 흐름 · 달력): show every task, not only milestones · events · #마감 (remembered). */
 	deskShowTasks: boolean;
 	/** 루미 (desktop AI): which local agent runs — the user's own Claude Code or Codex login. */
@@ -142,6 +146,8 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	deskShowAssignedInbox: false,
 	projectScheduleHideDone: true,
 	deskShowTasks: false,
+	deskShowPastWeeks: false,
+	deskShowEvents: true,
 	wallShow: { milestone: true, event: true, task: true },
 	wallHidePast: false,
 	wallHideDone: false,

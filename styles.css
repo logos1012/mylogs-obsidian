@@ -13003,3 +13003,83 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 	font-size: 11.5px;
 	overflow-wrap: anywhere;
 }
+
+/* ───────── 0.53.0: Desk 이번 주 초점 — 지난 주 접기, 「일정」 토글 ───────── */
+.mylogs-desk-calendar .dc-week {
+	position: relative;
+}
+.mylogs-desk-calendar .dc-week-folded {
+	all: unset;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--dc-line);
+	color: var(--dc-muted, var(--text-muted));
+	font-size: 12px;
+	cursor: pointer;
+	background: color-mix(in srgb, var(--dc-paper, var(--background-primary)) 70%, var(--background-secondary));
+}
+.mylogs-desk-calendar .dc-week-folded:hover,
+.mylogs-desk-calendar .dc-week-folded:focus-visible {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+.mylogs-desk-calendar .dc-wf-ic {
+	display: inline-flex;
+	width: 14px;
+	height: 14px;
+}
+.mylogs-desk-calendar .dc-wf-ic svg {
+	width: 14px;
+	height: 14px;
+}
+.mylogs-desk-calendar .dc-wf-no {
+	font-weight: 600;
+	color: var(--dc-ink-2, var(--text-normal));
+}
+.mylogs-desk-calendar .dc-wf-stat {
+	font-size: 11px;
+	padding: 0 6px;
+	border-radius: 9px;
+	background: var(--background-modifier-border);
+}
+.mylogs-desk-calendar .dc-wf-stat.is-open {
+	color: var(--text-warning, #b7791f);
+	background: color-mix(in srgb, var(--text-warning, #b7791f) 14%, transparent);
+}
+.mylogs-desk-calendar .dc-wf-stat.is-done {
+	color: var(--text-success, #2f855a);
+	background: color-mix(in srgb, var(--text-success, #2f855a) 12%, transparent);
+}
+.mylogs-desk-calendar .dc-week-fold {
+	all: unset;
+	position: absolute;
+	top: 6px;
+	right: 6px;
+	z-index: 2;
+	display: inline-flex;
+	padding: 2px;
+	border-radius: 4px;
+	color: var(--text-faint);
+	cursor: pointer;
+	opacity: 0;
+}
+.mylogs-desk-calendar .dc-week:hover .dc-week-fold,
+.mylogs-desk-calendar .dc-week-fold:focus-visible {
+	opacity: 1;
+}
+.mylogs-desk-calendar .dc-week-fold:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+.mylogs-desk-calendar .dc-week-fold svg {
+	width: 14px;
+	height: 14px;
+}
+.mylogs-desk-calendar.dc-hide-events .dc-it.dc-k-event,
+.mylogs-desk-calendar.dc-hide-events .dc-m-flow-it.k-event {
+	display: none;
+}

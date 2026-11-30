@@ -154,6 +154,10 @@ export class DeskCalendarView extends ItemView {
 	private milestones: MilestoneCalendar = { markers: [], issues: [] };
 	/** Per day: open tasks and events of each side before the 개인 / 회사 filter. */
 	private sideCounts = new Map<string, SideCounts>();
+	/** Scroll the current week into view on the next month-view render (open, 이번 달, month change). */
+	private scrollToNow = true;
+	/** Past weeks (Mondays) unfolded by hand while 「지난 주」 is off (this session). */
+	private openPast = new Set<string>();
 
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
@@ -244,6 +248,7 @@ export class DeskCalendarView extends ItemView {
 	async goTo(month: string): Promise<void> {
 		if (month === this.month) return;
 		this.month = month;
+		this.scrollToNow = true;
 		await this.reload();
 		(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
 		this.app.workspace.requestSaveLayout();
@@ -295,6 +300,7 @@ export class DeskCalendarView extends ItemView {
 		if (Platform.isMobile) return renderDeskMobile(this.mobileHost());
 		const root = this.rootEl;
 		const scrollTop = this.contentEl.scrollTop;
+		root.toggleClass("dc-hide-events", !this.plugin.settings.deskShowEvents);
 		root.empty();
 		this.zones = [];
 		const months = [...this.months.values()];
@@ -346,6 +352,12 @@ export class DeskCalendarView extends ItemView {
 			}
 		}
 		this.contentEl.scrollTop = scrollTop;
+		if (this.scrollToNow) {
+			this.scrollToNow = false;
+			const now = root.querySelector<HTMLElement>(".dc-week.dc-now");
+			// The current week right under the sticky header; earlier weeks are one scroll up.
+			if (now) this.contentEl.scrollTop = Math.max(0, now.getBoundingClientRect().top - this.contentEl.getBoundingClientRect().top + this.contentEl.scrollTop - 64);
+		}
 	}
 
 	/** What the mobile layout (`./mobile.ts`) may use: the desktop cells, and the drop zones' calls. */
@@ -450,7 +462,11 @@ export class DeskCalendarView extends ItemView {
 			else if (leaving) this.render();
 		};
 		btn("◀", "이전 달", () => toMonth(shiftMonth(this.month, -1)));
-		const now = btn("이번 달", "이번 달", () => toMonth(ctx.today.slice(0, 7)));
+		const now = btn("이번 달", "이번 달 · 이번 주로", () => {
+			this.scrollToNow = true;
+			if (this.month === ctx.today.slice(0, 7) && !this.deskWeek) this.render();
+			else toMonth(ctx.today.slice(0, 7));
+		});
 		now.toggleClass("is-active", this.month === ctx.today.slice(0, 7) && !this.deskWeek);
 		btn("▶", "다음 달", () => toMonth(shiftMonth(this.month, 1)));
 		const hide = this.plugin.settings.deskHideClosed;
@@ -475,6 +491,32 @@ export class DeskCalendarView extends ItemView {
 			tb.createSpan({ cls: "dc-hide-label", text: "할 일" });
 			tb.toggleClass("is-active", show);
 			tip(tb, show ? "할 일까지 모두 보여요. 누르면 마일스톤 · 이벤트 · 시각 있는 일 · 마감만" : "마일스톤 · 이벤트 · 시각 있는 일 · 마감만 보여요. 누르면 할 일까지. 할 일은 주 보기에서 모두 볼 수 있어요");
+		}
+		// 「일정」: show / hide timed lines and #행사 (both views). Screen only.
+		const ev = this.plugin.settings.deskShowEvents;
+		const eb = btn("일정", "일정 보이기/숨기기", () => {
+			this.plugin.settings.deskShowEvents = !this.plugin.settings.deskShowEvents;
+			void this.plugin.saveSettings();
+			this.render();
+		}, "calendar-clock");
+		eb.addClass("dc-events-toggle");
+		eb.createSpan({ cls: "dc-hide-label", text: "일정" });
+		eb.toggleClass("is-active", ev);
+		eb.setAttr("aria-pressed", String(ev));
+		tip(eb, ev ? "일정(시각이 있는 줄 · #행사)도 보여요. 누르면 숨기고 할 일만 봐요." : "일정을 숨겼어요. 누르면 다시 보여요. 파일은 그대로예요.");
+		if (!Platform.isMobile && !this.deskWeek && this.month === ctx.today.slice(0, 7)) {
+			const past = this.plugin.settings.deskShowPastWeeks;
+			const pb = btn("지난 주", "지난 주 펼치기/접기", () => {
+				this.plugin.settings.deskShowPastWeeks = !this.plugin.settings.deskShowPastWeeks;
+				this.openPast.clear();
+				void this.plugin.saveSettings();
+				this.render();
+			}, "history");
+			pb.addClass("dc-past-toggle");
+			pb.createSpan({ cls: "dc-hide-label", text: "지난 주" });
+			pb.toggleClass("is-active", past);
+			pb.setAttr("aria-pressed", String(past));
+			tip(pb, past ? "지난 주도 모두 펼쳐 보여요. 누르면 한 줄로 접어요." : "지난 주는 한 줄로 접었어요. 누르면 모두 펼쳐요. 한 주만 볼 때는 그 줄을 눌러요.");
 		}
 		btn("", "마크다운 파일 열기", (e) => void this.openAt(this.month, 0, e), "file-text");
 		this.rootEl.toggleClass("dc-hide-closed", hide);
@@ -558,13 +600,66 @@ export class DeskCalendarView extends ItemView {
 		for (let i = 0; i < 7; i++) {
 			cols.createDiv({ cls: i === 5 ? "dc-c5" : i === 6 ? "dc-c6" : "", text: moment().isoWeekday(i + 1).format("dd") });
 		}
-		for (const monday of weekMondays(cur.year, cur.month)) {
+		const mondays = weekMondays(cur.year, cur.month);
+		// Only the month with today folds its past weeks (an older month is all past: shown whole).
+		const foldPast = !this.plugin.settings.deskShowPastWeeks && mondays.some((m) => m <= ctx.today && ctx.today <= addDays(m, 6));
+		for (const monday of mondays) {
 			const sunday = addDays(monday, 6);
+			const past = sunday < ctx.today;
+			if (foldPast && past && !this.openPast.has(monday)) {
+				this.renderFoldedWeek(cal, monday, ctx);
+				continue;
+			}
 			const row = cal.createEl("section", { cls: "dc-week" });
 			if (monday <= ctx.today && ctx.today <= sunday) row.addClass("dc-now");
+			if (foldPast && past) this.renderFoldButton(row, monday);
 			this.renderAllocCell(row, monday, cur, ctx);
 			for (let i = 0; i < 7; i++) this.renderDayCell(row, addDays(monday, i), cur, ctx);
 		}
+	}
+
+	/** A past week folded to one line: W47 · 11/16–11/22 · 남은 할 일 2 · 일정 3. A click unfolds it. */
+	private renderFoldedWeek(cal: HTMLElement, monday: string, ctx: Ctx): void {
+		const sunday = addDays(monday, 6);
+		let open = 0;
+		let done = 0;
+		let events = 0;
+		for (let i = 0; i < 7; i++) {
+			const iso = addDays(monday, i);
+			for (const it of ctx.months.find((m) => m.key === iso.slice(0, 7))?.days.get(iso) ?? []) {
+				if (it.item.kind === "event") events++;
+				else if (it.item.kind === "task" && it.item.status === "scheduled") open++;
+				else if (it.item.kind === "task" && it.item.status === "done") done++;
+			}
+		}
+		const unassigned = (allocWeek(ctx, monday)?.alloc ?? []).filter((x) => isOpenTask(x) && !x.assign.length).length;
+		const row = cal.createEl("button", { cls: "dc-week-folded", attr: { type: "button", "aria-expanded": "false" } });
+		setIcon(row.createSpan({ cls: "dc-wf-ic" }), "chevron-right");
+		row.createSpan({ cls: "dc-wf-no", text: `W${String(isoWeekNo(monday)).padStart(2, "0")}` });
+		row.createSpan({ cls: "dc-wf-range", text: `${+monday.slice(5, 7)}/${+monday.slice(8, 10)} – ${+sunday.slice(5, 7)}/${+sunday.slice(8, 10)}` });
+		const stat = (cls: string, text: string) => row.createSpan({ cls: `dc-wf-stat ${cls}`, text });
+		if (open) stat("is-open", `못 한 일 ${open}`);
+		if (unassigned) stat("is-open", `미배정 ${unassigned}`);
+		if (done) stat("is-done", `완료 ${done}`);
+		if (events) stat("", `일정 ${events}`);
+		if (!open && !done && !events && !unassigned) stat("", "기록 없음");
+		tip(row, "지난 주예요. 누르면 펼쳐서 보고, 남은 일을 이번 주로 끌어 올 수 있어요");
+		row.addEventListener("click", () => {
+			this.openPast.add(monday);
+			this.render();
+		});
+	}
+
+	/** On an unfolded past week (while 「지난 주」 is off): fold it back. */
+	private renderFoldButton(row: HTMLElement, monday: string): void {
+		const b = row.createEl("button", { cls: "dc-week-fold", attr: { type: "button", "aria-label": "이 주 접기" } });
+		setIcon(b, "chevron-up");
+		tip(b, "지난 주 접기");
+		b.addEventListener("click", (e) => {
+			e.stopPropagation();
+			this.openPast.delete(monday);
+			this.render();
+		});
 	}
 
 	private renderAllocCell(row: HTMLElement, monday: string, cur: MonthData, ctx: Ctx): void {
