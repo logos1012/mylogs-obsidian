@@ -158,6 +158,8 @@ export class DeskCalendarView extends ItemView {
 	private scrollToNow = true;
 	/** Past weeks (Mondays) unfolded by hand while 「지난 주」 is off (this session). */
 	private openPast = new Set<string>();
+	/** 이번 주 할 일: also list the lines already put on a day (this session; off = hidden, 2026-11-30). */
+	private showDatedAlloc = false;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
@@ -392,7 +394,7 @@ export class DeskCalendarView extends ItemView {
 			padsOf: (iso) => (this.plugin.settings.deskShowTasks ? (this.pads.get(iso) ?? []) : []),
 			renderAllocCell: (row, monday) => this.renderAllocCell(row, monday, cur(), ctx()),
 			dayItems: (iso) => ctx().months.find((m) => m.key === iso.slice(0, 7))?.days.get(iso) ?? [],
-			allocItems: (monday) => allocWeek(ctx(), monday)?.alloc ?? [],
+			allocItems: (monday) => this.visibleAlloc(allocWeek(ctx(), monday)?.alloc ?? []),
 			weekSlots: () => weekMondays(cur().year, cur().month).map((monday) => ({ monday, no: isoWeekNo(monday), fileKey: allocFileOf(monday), hasAlloc: !!allocWeek(ctx(), monday) })),
 			daySlots: () => weekMondays(cur().year, cur().month).flatMap((monday) => Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((iso) => ({ iso, exists: dayExists(ctx(), iso) }))),
 			isOpenTask,
@@ -618,6 +620,11 @@ export class DeskCalendarView extends ItemView {
 		}
 	}
 
+	/** 이번 주 할 일 lines to list: without the ones already on a day (unless 「날짜 배정한 일」 is shown). */
+	private visibleAlloc(alloc: DeskItem[]): DeskItem[] {
+		return this.showDatedAlloc ? alloc : alloc.filter((x) => !x.assign.length);
+	}
+
 	/** A past week folded to one line: W47 · 11/16–11/22 · 남은 할 일 2 · 일정 3. A click unfolds it. */
 	private renderFoldedWeek(cal: HTMLElement, monday: string, ctx: Ctx): void {
 		const sunday = addDays(monday, 6);
@@ -723,8 +730,24 @@ export class DeskCalendarView extends ItemView {
 		this.renderWeekAddButton(label, monday, cur);
 		// Month level: the week's tasks are in 주 보기.
 		if (this.levelFilter) return;
+		// A line put on a day shows in that day's cell: here it would be a second copy (2026-11-30).
+		const shown = this.visibleAlloc(alloc);
+		const dated = alloc.length - shown.length;
+		if (dated || this.showDatedAlloc) {
+			const tb = cell.createEl("button", { cls: `dc-alloc-dated${this.showDatedAlloc ? " is-active" : ""}`, attr: { type: "button", "aria-pressed": String(this.showDatedAlloc) } });
+			tb.setText(this.showDatedAlloc ? "날짜 배정한 일 숨기기" : `날짜 배정 ${dated} 숨김`);
+			tip(tb, this.showDatedAlloc ? "날짜 칸에 이미 있는 일을 여기서 숨겨요" : `날짜에 배정한 ${dated}개는 그 날짜 칸에 있어요. 누르면 여기에도 보여요. 파일은 그대로예요.`);
+			for (const ev of ["mousedown", "pointerdown", "touchstart"] as const) tb.addEventListener(ev, (e) => e.stopPropagation());
+			tb.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				this.showDatedAlloc = !this.showDatedAlloc;
+				this.render();
+			});
+		}
+		if (!shown.length) return;
 		const ul = cell.createEl("ul", { cls: "dc-items" });
-		for (const it of alloc) this.renderAllocItem(ul, it, ctx);
+		for (const it of shown) this.renderAllocItem(ul, it, ctx);
 	}
 
 	/**

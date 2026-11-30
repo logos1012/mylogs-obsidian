@@ -13367,3 +13367,18 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 	border-radius: 50%;
 	background: var(--ml-sun);
 }
+
+/* 0.53.0: 이번 주 할 일 — 날짜에 배정한 일은 숨김 (토글) */
+.mylogs-desk-calendar .dc-alloc-dated {
+	all: unset;
+	display: inline-block;
+	margin: 2px 0 4px;
+	font-size: 10.5px;
+	color: var(--text-faint);
+	cursor: pointer;
+	border-bottom: 1px dotted var(--text-faint);
+}
+.mylogs-desk-calendar .dc-alloc-dated:hover,
+.mylogs-desk-calendar .dc-alloc-dated.is-active {
+	color: var(--text-muted);
+}
