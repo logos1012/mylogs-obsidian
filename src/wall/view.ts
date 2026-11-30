@@ -1,4 +1,5 @@
 import { loadProjectBacklog, type BacklogGroup } from "../projects/backlog.ts";
+import { HIDDEN_TAGS } from "../ui/tags.ts";
 import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
 import { hoverCard } from "../ui/hovercard.ts";
 import { itemHover } from "../ui/item-hover.ts";
@@ -693,7 +694,13 @@ export class WallCalendarView extends ItemView {
 		// are in the item popover (click).
 		if (it.problems.length) tip(body.createSpan({ cls: "wc-qmark", text: "형식 확인" }), it.problems.join(" · "));
 		const chips = body.createSpan({ cls: "wc-chips" });
+		// #회사 is the blue bar (is-work); #마감 a red badge (`../ui/tags.ts`).
 		for (const t of it.tags) {
+			if (HIDDEN_TAGS.has(t)) continue;
+			if (t === "마감") {
+				chips.createSpan({ cls: "wc-chip mylogs-due", text: "마감" });
+				continue;
+			}
 			const c = chips.createSpan({ cls: "wc-chip is-tag", text: `#${t}` });
 			c.style.setProperty("--h", String(tagHue(t)));
 		}

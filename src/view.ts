@@ -1,4 +1,5 @@
 import { toggleLinkedProjectTask } from "./projects/task-actions.ts";
+import { HIDDEN_TAGS } from "./ui/tags.ts";
 import { splitTitle } from "./title.ts";
 import { PAD_DRAG_MIME, type PadDrag } from "./daypad/drag.ts";
 import { DayTimeline, type TimelineEntry, timelineToggle } from "./daypad/timeline-view.ts";
@@ -208,7 +209,10 @@ function renderItem(li: HTMLElement, sl: SourceLine, it: ParsedItem, opts: ItemR
 	// detail popover (click the item).
 	const meta: HTMLElement[] = [];
 	const metaEl = createSpan({ cls: "ml-meta" });
-	for (const tag of it.tags) meta.push(metaEl.createSpan({ cls: "ml-tag", text: `#${tag}` }));
+	for (const tag of it.tags) {
+		if (HIDDEN_TAGS.has(tag)) continue; // #회사: the 회사 칸 / blue bar says it
+		meta.push(metaEl.createSpan({ cls: tag === "마감" ? "ml-tag mylogs-due" : "ml-tag", text: tag === "마감" ? "마감" : `#${tag}` }));
+	}
 	const flywheel = kind === "task" && isFlywheelLine(sl.line);
 	if (it.test && opts.showTest) meta.push(tip(metaEl.createSpan({ cls: "ml-test", text: "test" }), "#test 테스트 데이터"));
 	if (meta.length) body.appendChild(metaEl);

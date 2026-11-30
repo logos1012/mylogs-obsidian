@@ -13382,3 +13382,39 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 .mylogs-desk-calendar .dc-alloc-dated.is-active {
 	color: var(--text-muted);
 }
+
+/* 0.53.1: 지난 주 「접기」는 주 머리에 항상 보이게, #마감 배지, Daily Pad 할 일은 같은 목록 */
+.mylogs-desk-calendar .dc-wk-head .dc-week-fold {
+	all: unset;
+	position: static;
+	opacity: 1;
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 1px 6px;
+	border-radius: 9px;
+	font-size: 10.5px;
+	color: var(--text-muted);
+	background: var(--background-modifier-border);
+	cursor: pointer;
+}
+.mylogs-desk-calendar .dc-wk-head .dc-week-fold:hover {
+	color: var(--text-normal);
+	background: var(--background-modifier-hover);
+}
+.mylogs-desk-calendar .dc-week-fold-ic,
+.mylogs-desk-calendar .dc-week-fold-ic svg {
+	display: inline-flex;
+	width: 12px;
+	height: 12px;
+}
+.mylogs-due {
+	color: var(--text-error) !important;
+	background: color-mix(in srgb, var(--text-error) 10%, transparent) !important;
+	border: none !important;
+	border-radius: 4px;
+	padding: 0 4px;
+	font-size: 10px !important;
+	font-weight: 600;
+}

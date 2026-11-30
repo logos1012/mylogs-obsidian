@@ -48,17 +48,18 @@ export function monthLevel(it: DeskItem, showTasks: boolean): boolean {
 export function appendPadTasks(cell: HTMLElement, tasks: PadTask[], toggle: (t: PadTask) => void): void {
 	if (!tasks.length) return;
 	cell.removeClass("dc-blank");
-	const sec = cell.createDiv({ cls: "dc-wk-pad" });
-	tip(sec.createDiv({ cls: "dc-wk-pad-label", text: "Daily Pad" }), "그날 Daily Pad 「개인 할 일」 · 「회사 할 일」에 적은 일");
-	const ul = sec.createEl("ul", { cls: "dc-items" });
+	// The day's own list: Daily Pad 할 일 follow the Desk lines without a separate box (2026-11-30).
+	const ul = cell.querySelector<HTMLElement>(":scope > ul.dc-items") ?? cell.createEl("ul", { cls: "dc-items" });
 	for (const t of tasks) {
-		const li = ul.createEl("li", { cls: `dc-it dc-k-task dc-s-${t.done ? "done" : "scheduled"}${t.side === "회사" ? " is-work" : ""}` });
+		const li = ul.createEl("li", { cls: `dc-it dc-k-task dc-s-${t.done ? "done" : "scheduled"} is-pad${t.side === "회사" ? " is-work" : ""}` });
 		const sym = li.createSpan({ cls: "dc-sym is-clickable", attr: { role: "checkbox", "aria-checked": String(t.done), tabindex: "0" } });
 		// 제목만 한 줄; the whole line on hover (`제목 — 세부`, 2026-11-30).
 		const parts = splitTitle(t.text);
-		li.createSpan({ cls: "dc-body" }).createSpan({ cls: "dc-txt", text: parts.title });
+		const body = li.createSpan({ cls: "dc-body" });
+		body.createSpan({ cls: "dc-txt", text: parts.title });
+		if (/(^|\s)#마감(?=\s|$)/.test(t.line)) body.createSpan({ cls: "dc-meta" }).createSpan({ cls: "dc-tag mylogs-due", text: "마감" });
 		if (parts.detail) li.addClass("has-detail");
-		hoverCard(li, () => ({ title: parts.title, detail: parts.detail, rows: [["자리", `Daily Pad ${t.side === "회사" ? "회사" : "개인"} 할 일`]] }));
+		hoverCard(li, () => ({ title: parts.title, detail: parts.detail, rows: [["자리", `Daily Pad ${t.side === "회사" ? "회사" : "개인"} 할 일 (Desk 칸에는 없고 Daily Pad에 있어요)`]] }));
 		sym.addEventListener("click", (e) => {
 			e.stopPropagation();
 			li.addClass("is-pending");

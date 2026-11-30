@@ -1,4 +1,5 @@
 import { changeProjectTask, loadProjectTasks, toggleLinkedProjectTask } from "../projects/task-actions.ts";
+import { renderTagChips } from "../ui/tags.ts";
 import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
 import { hoverCard } from "../ui/hovercard.ts";
 import { itemHover } from "../ui/item-hover.ts";
@@ -614,8 +615,8 @@ export class DeskCalendarView extends ItemView {
 			}
 			const row = cal.createEl("section", { cls: "dc-week" });
 			if (monday <= ctx.today && ctx.today <= sunday) row.addClass("dc-now");
-			if (foldPast && past) this.renderFoldButton(row, monday);
 			this.renderAllocCell(row, monday, cur, ctx);
+			if (foldPast && past) this.renderFoldButton(row, monday);
 			for (let i = 0; i < 7; i++) this.renderDayCell(row, addDays(monday, i), cur, ctx);
 		}
 	}
@@ -659,9 +660,12 @@ export class DeskCalendarView extends ItemView {
 
 	/** On an unfolded past week (while 「지난 주」 is off): fold it back. */
 	private renderFoldButton(row: HTMLElement, monday: string): void {
-		const b = row.createEl("button", { cls: "dc-week-fold", attr: { type: "button", "aria-label": "이 주 접기" } });
-		setIcon(b, "chevron-up");
-		tip(b, "지난 주 접기");
+		// In the week's head (W47 · 11/16 – 11/22), always visible: an unfolded past week folds back here.
+		const head = row.querySelector<HTMLElement>(".dc-wk-head") ?? row;
+		const b = head.createEl("button", { cls: "dc-week-fold", attr: { type: "button", "aria-label": "이 주 접기" } });
+		setIcon(b.createSpan({ cls: "dc-week-fold-ic" }), "chevron-up");
+		b.createSpan({ text: "접기" });
+		tip(b, "지난 주를 다시 한 줄로 접어요");
 		b.addEventListener("click", (e) => {
 			e.stopPropagation();
 			this.openPast.delete(monday);
@@ -844,7 +848,7 @@ export class DeskCalendarView extends ItemView {
 	}
 
 	private finishMeta(body: HTMLElement, meta: HTMLElement, it: DeskItem, warn: string | null): void {
-		for (const t of it.item.tags) meta.createSpan({ cls: "dc-tag", text: `#${t}` });
+		renderTagChips(meta, it.item.tags, "dc-tag");
 		if (it.item.test && this.plugin.settings.showTestMarkers) this.testDot(meta);
 		if (warn) tip(meta.createSpan({ cls: "dc-warnmark", text: "?" }), warn);
 		if (meta.childElementCount) body.appendChild(meta);
