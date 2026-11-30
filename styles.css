@@ -13253,7 +13253,7 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 	position: absolute;
 	left: 0;
 	right: 0;
-	height: 44px;
+	height: var(--ml-tl-hour, 60px);
 	border-top: 1px solid var(--ml-line);
 }
 .mylogs-daily-pad .ml-tl-hour::after {
@@ -13261,7 +13261,7 @@ body.is-mobile .mylogs-desk-calendar .dc-dt-x {
 	position: absolute;
 	left: 0;
 	right: 0;
-	top: 22px;
+	top: calc(var(--ml-tl-hour, 60px) / 2);
 	border-top: 1px dotted var(--ml-line);
 }
 .mylogs-daily-pad .ml-tl-hl {
@@ -13509,3 +13509,19 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 .mylogs-wall-calendar .wc-road-items .wc-body { min-width: 0; overflow: hidden; }
 .mylogs-wall-calendar .wc-item.is-desk > .wc-t { display: block; }
 .mylogs-wall-calendar .wc-where { font-size: 11px; color: var(--wc-ink-3); }
+
+/* 0.54.0: 30분 이하 블록 — 시각과 제목을 한 줄에 (글자가 잘리지 않게) */
+.mylogs-daily-pad .ml-tl-block.is-short {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding-top: 0;
+	padding-bottom: 0;
+}
+.mylogs-daily-pad .ml-tl-block.is-short .ml-tl-bt {
+	flex: none;
+}
+.mylogs-daily-pad .ml-tl-block.is-short .ml-tl-bn {
+	flex: 1 1 auto;
+	min-width: 0;
+}

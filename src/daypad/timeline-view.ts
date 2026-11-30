@@ -34,7 +34,10 @@ export interface TimelineHost {
 	setTime(d: PadDrag, time: string): Promise<void>;
 }
 
-const HOUR_PX = 44;
+/** 30분 칸에도 시각·제목이 한 줄로 들어가도록 넓힌 1시간 높이 (2026-11-30: 44 → 60). */
+const HOUR_PX = 60;
+/** 이 길이 이하 블록은 시각과 제목을 한 줄에 놓는다. */
+const SHORT_MINUTES = 45;
 const FIRST_HOUR = 7;
 const LAST_HOUR = 24;
 
@@ -85,6 +88,7 @@ export class DayTimeline {
 		const scroll = el.createDiv({ cls: "ml-tl-scroll" });
 		const grid = scroll.createDiv({ cls: "ml-tl-grid" });
 		grid.style.height = `${hours * HOUR_PX}px`;
+		grid.style.setProperty("--ml-tl-hour", `${HOUR_PX}px`);
 		this.gridEl = grid;
 		for (let h = 0; h < hours; h++) {
 			const row = grid.createDiv({ cls: "ml-tl-hour" });
@@ -130,6 +134,7 @@ export class DayTimeline {
 		const b = lane.createDiv({ cls: `ml-tl-block is-${kind} s-${e.item.status}${e.work ? " is-work" : ""}${t.end === null ? " is-open-end" : ""}` });
 		b.style.top = `${this.y(t.start)}px`;
 		b.style.height = `${Math.max(18, (len / 60) * HOUR_PX - 2)}px`;
+		b.toggleClass("is-short", len <= SHORT_MINUTES);
 		b.style.left = `calc(${(c.col / c.cols) * 100}% + 1px)`;
 		b.style.width = `calc(${100 / c.cols}% - 3px)`;
 		const tm = b.createDiv({ cls: "ml-tl-bt" });
@@ -159,6 +164,7 @@ export class DayTimeline {
 			const move = (me: PointerEvent) => {
 				end = Math.max(t.start + SNAP, snapMinutes(this.minuteAt(me.clientY)));
 				b.style.height = `${Math.max(18, ((end - t.start) / 60) * HOUR_PX - 2)}px`;
+				b.toggleClass("is-short", end - t.start <= SHORT_MINUTES);
 				tm.setText(`${fmtMinutes(t.start)}–${fmtMinutes(end)}`);
 			};
 			const up = () => {
