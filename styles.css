@@ -13665,3 +13665,354 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 	color: #fff;
 	font-weight: 600;
 }
+
+/* ───────── 0.54.1: 마일스톤 타임라인 (OmniPlan 같은 보기) ───────── */
+.pf-ms-viewsw {
+	display: inline-flex;
+	gap: 2px;
+	padding: 2px;
+	margin: 2px 0 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: var(--background-secondary);
+}
+.pf-ms-viewsw button {
+	height: 24px;
+	padding: 0 12px;
+	border: none;
+	box-shadow: none;
+	border-radius: 999px;
+	background: transparent;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+.pf-ms-viewsw button.is-on {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: 600;
+}
+.pf-mstl {
+	--ms: var(--interactive-accent);
+	--metric: #0f9b8e;
+	--done: #2f9e66;
+	--late: #e5484d;
+	--soon: #f08c00;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	overflow: hidden;
+	margin: 4px 0 10px;
+	background: var(--background-primary);
+}
+.pf-mstl-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.pf-mstl-zoom {
+	display: inline-flex;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 7px;
+	background: var(--background-primary);
+}
+.pf-mstl-zoom button,
+.pf-mstl-btn {
+	height: 24px;
+	min-width: 28px;
+	padding: 0 9px;
+	border: none;
+	box-shadow: none;
+	border-radius: 5px;
+	background: transparent;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+.pf-mstl-btn {
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+.pf-mstl-zoom button.is-on {
+	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+	font-weight: 600;
+}
+.pf-mstl-legend {
+	margin-left: auto;
+	display: flex;
+	gap: 10px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.pf-mstl-key.is-ms { color: var(--ms); }
+.pf-mstl-key.is-metric { color: var(--metric); }
+.pf-mstl-wrap {
+	display: grid;
+	grid-template-columns: 210px minmax(0, 1fr);
+}
+.pf-mstl-labels {
+	border-right: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	z-index: 1;
+}
+.pf-mstl-axis-space {
+	height: 40px;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.pf-mstl-group,
+.pf-mstl-lane-group {
+	height: var(--group, 26px);
+	box-sizing: border-box;
+}
+.pf-mstl-group {
+	display: flex;
+	align-items: center;
+	padding: 0 10px;
+	font-size: 11.5px;
+	font-weight: 700;
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.pf-mstl-group.is-ms { color: var(--ms); }
+.pf-mstl-group.is-metric { color: var(--metric); }
+.pf-mstl-lane-group {
+	background: var(--background-secondary);
+	border-bottom: 1px solid var(--background-modifier-border);
+	opacity: 0.6;
+}
+.pf-mstl-label,
+.pf-mstl-lane {
+	height: var(--row, 34px);
+	box-sizing: border-box;
+	border-bottom: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+}
+.pf-mstl-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 10px;
+	font-size: 12.5px;
+	cursor: pointer;
+	min-width: 0;
+}
+.pf-mstl-label:hover { background: var(--background-modifier-hover); }
+.pf-mstl-label.is-empty { color: var(--text-faint); cursor: default; }
+.pf-mstl-label-t {
+	flex: 1;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pf-mstl-label.s-done .pf-mstl-label-t { color: var(--text-muted); text-decoration: line-through; }
+.pf-mstl-label-d {
+	flex: none;
+	font-size: 11px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.pf-mstl-label-d.s-overdue { color: var(--late); font-weight: 700; }
+.pf-mstl-label-d.s-soon { color: var(--soon); font-weight: 600; }
+.pf-mstl-label-d.s-done { color: var(--done); }
+.pf-mstl-scroll {
+	overflow-x: auto;
+	overflow-y: hidden;
+	position: relative;
+}
+.pf-mstl-canvas {
+	position: relative;
+	padding-top: 40px;
+	min-width: 100%;
+}
+.pf-mstl-axis {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: 40px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	font-variant-numeric: tabular-nums;
+}
+.pf-mstl-months,
+.pf-mstl-ticks {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 20px;
+}
+.pf-mstl-months { top: 0; }
+.pf-mstl-ticks { top: 20px; }
+.pf-mstl-month {
+	position: absolute;
+	top: 3px;
+	padding-left: 4px;
+	font-size: 11px;
+	font-weight: 700;
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+.pf-mstl-tick {
+	position: absolute;
+	top: 3px;
+	transform: translateX(-50%);
+	font-size: 10px;
+	color: var(--text-faint);
+}
+.pf-mstl-tick.is-monday { color: var(--text-muted); }
+.pf-mstl-grid {
+	position: absolute;
+	top: 40px;
+	bottom: 0;
+	left: 0;
+	right: 0;
+	pointer-events: none;
+}
+.pf-mstl-vline {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	border-left: 1px dashed var(--background-modifier-border);
+}
+.pf-mstl-vline.is-month { border-left: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border)); }
+.pf-mstl-lane { position: relative; }
+.pf-mstl-today,
+.pf-mstl-start {
+	position: absolute;
+	top: 20px;
+	bottom: 0;
+	width: 0;
+	pointer-events: none;
+	z-index: 3;
+}
+.pf-mstl-today { border-left: 2px solid var(--late); }
+.pf-mstl-today span {
+	position: absolute;
+	top: -1px;
+	left: 3px;
+	font-size: 10px;
+	font-weight: 700;
+	color: var(--late);
+}
+.pf-mstl-start {
+	border-left: 2px dashed color-mix(in srgb, var(--ms) 60%, transparent);
+	pointer-events: auto;
+}
+.pf-mstl-span {
+	position: absolute;
+	top: 50%;
+	height: 6px;
+	transform: translateY(-50%);
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--ms) 22%, transparent);
+}
+.pf-mstl-span.s-done { background: color-mix(in srgb, var(--done) 22%, transparent); }
+.pf-mstl-span.s-overdue { background: color-mix(in srgb, var(--late) 20%, transparent); }
+.pf-mstl-span.s-soon { background: color-mix(in srgb, var(--soon) 22%, transparent); }
+.pf-mstl-dot {
+	position: absolute;
+	top: 50%;
+	width: 9px;
+	height: 9px;
+	box-sizing: border-box;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+	border: 2px solid var(--ms);
+	background: var(--background-primary);
+	z-index: 2;
+}
+.pf-mstl-dot.s-done { background: var(--done); border-color: var(--done); }
+.pf-mstl-dot.is-late { border-color: var(--late); }
+.pf-mstl-dot.s-cancelled { opacity: 0.35; }
+.pf-mstl-mark {
+	position: absolute;
+	top: 50%;
+	transform: translate(-8px, -50%);
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	z-index: 4;
+	cursor: grab;
+	outline: none;
+}
+.pf-mstl-mark.is-dragging { cursor: grabbing; opacity: 0.85; }
+.pf-mstl-shape {
+	flex: none;
+	width: 15px;
+	height: 15px;
+	box-sizing: border-box;
+}
+.pf-mstl-mark.is-ms .pf-mstl-shape {
+	width: 13px;
+	height: 13px;
+	margin: 0 1px;
+	transform: rotate(45deg);
+	border-radius: 2px;
+	background: var(--ms);
+}
+.pf-mstl-mark.is-metric .pf-mstl-shape {
+	border-radius: 50%;
+	border: 3px solid var(--metric);
+	background: var(--background-primary);
+	box-shadow: inset 0 0 0 2px var(--background-primary), inset 0 0 0 6px var(--metric);
+}
+.pf-mstl-mark.is-ms.s-done .pf-mstl-shape { background: var(--done); }
+.pf-mstl-mark.is-ms.s-overdue .pf-mstl-shape { background: var(--late); }
+.pf-mstl-mark.is-ms.s-soon .pf-mstl-shape { background: var(--soon); }
+.pf-mstl-mark.is-metric.s-done .pf-mstl-shape { border-color: var(--done); box-shadow: inset 0 0 0 2px var(--background-primary), inset 0 0 0 6px var(--done); }
+.pf-mstl-mark.is-metric.s-overdue .pf-mstl-shape { border-color: var(--late); box-shadow: inset 0 0 0 2px var(--background-primary), inset 0 0 0 6px var(--late); }
+.pf-mstl-mark.is-metric.s-soon .pf-mstl-shape { border-color: var(--soon); box-shadow: inset 0 0 0 2px var(--background-primary), inset 0 0 0 6px var(--soon); }
+.pf-mstl-mark:focus-visible .pf-mstl-shape { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.pf-mstl-cap {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 5px;
+	max-width: 260px;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background: color-mix(in srgb, var(--background-primary) 88%, transparent);
+	font-size: 11.5px;
+	white-space: nowrap;
+	pointer-events: none;
+}
+.pf-mstl-cap-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.pf-mstl-cap-d { font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pf-mstl-mark.s-overdue .pf-mstl-cap-d { color: var(--late); font-weight: 700; }
+.pf-mstl-mark.s-done .pf-mstl-cap-t { color: var(--text-muted); text-decoration: line-through; }
+.pf-mstl.is-narrow .pf-mstl-cap-d { display: none; }
+.pf-mstl-ghost {
+	position: absolute;
+	top: 22px;
+	transform: translateX(-50%);
+	padding: 1px 6px;
+	border-radius: 4px;
+	background: var(--text-normal);
+	color: var(--background-primary);
+	font-size: 10.5px;
+	z-index: 5;
+	pointer-events: none;
+}
+.pf-mstl-note {
+	padding: 6px 10px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	border-top: 1px solid var(--background-modifier-border);
+}
+.is-mobile .pf-mstl-wrap { grid-template-columns: 130px minmax(0, 1fr); }
+.is-mobile .pf-mstl-legend { display: none; }
+/* the milestone section's big touch buttons don't apply inside the switch / timeline bar */
+.mylogs-projects .pf-milestones .pf-ms-viewsw { display: inline-flex; width: auto; align-self: flex-start; }
+.mylogs-projects .pf-milestones .pf-ms-viewsw button,
+.mylogs-projects .pf-milestones .pf-mstl-zoom button { min-height: 0; height: 24px; padding: 0 12px; }
+.mylogs-projects .pf-milestones .pf-mstl-btn { min-height: 0; height: 26px; padding: 0 9px; }
+.mylogs-projects .pf-mstl-today { top: 0; }
+.mylogs-projects .pf-mstl-today span { top: 3px; left: 4px; }
+.is-mobile .mylogs-projects .pf-milestones .pf-ms-viewsw button,
+.is-mobile .mylogs-projects .pf-milestones .pf-mstl-zoom button,
+.is-mobile .mylogs-projects .pf-milestones .pf-mstl-btn { height: 34px; }

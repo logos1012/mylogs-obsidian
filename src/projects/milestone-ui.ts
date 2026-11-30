@@ -7,6 +7,7 @@ import type { Project } from "./model.ts";
 import { formatMetricValue, metricMeasure, milestoneKind, milestoneSplit, milestoneSummary, type MilestoneChange, type Milestone } from "./milestones.ts";
 import { aimIds, calendarStateOf, linkedRows, milestoneTaskProgress, readyToConfirm, recommendLinks, reviewNotes, type LinkChange } from "./milestone-links.ts";
 import { hubTopRows, type HubTopRow, type ProjectTask } from "./tasks.ts";
+import { renderMilestoneTimeline, type TimelineState } from "./milestone-timeline.ts";
 
 /**
  * 마일스톤 ↔ 할 일 연결 (0.51.0). Given only where the project's 할 일 are loaded (the workspace);
@@ -42,6 +43,9 @@ export interface MilestoneUIState {
 	dismissed?: Set<string>;
 	/** A 마일스톤 that just got its first 묶음 (no id on screen yet): open its panel after the reload. */
 	expandNew?: number;
+	/** 목록 / 타임라인 (2026-11-30); unset = 타임라인 when any item has a 목표일. */
+	view?: "list" | "timeline";
+	timeline?: TimelineState;
 }
 
 /** Reordering by the ⋮⋮ handle; a type of its own, so it never reads as a drop on the calendar. */
@@ -104,7 +108,27 @@ export function renderMilestones(parent: HTMLElement, p: Project, state: Milesto
 		const clearDrop = () => body.querySelectorAll(".is-drop-before, .is-drop-after").forEach(el => el.removeClass("is-drop-before", "is-drop-after"));
 		const scroller = host.closest<HTMLElement>(".view-content") ?? host;
 
-		items.forEach((item, index) => {
+		// 목록 / 타임라인 (2026-11-30).
+		const asTimeline = (state.view ?? (items.some(i => i.due) ? "timeline" : "list")) === "timeline";
+		if (items.length) {
+			const sw = body.createDiv({ cls: "pf-ms-viewsw", attr: { role: "group", "aria-label": "보기" } });
+			for (const [v, label] of [["timeline", "타임라인"], ["list", "목록"]] as const) {
+				const b = sw.createEl("button", { text: label, cls: (v === "timeline") === asTimeline ? "is-on" : "", attr: { type: "button" } });
+				b.addEventListener("click", e => { e.stopPropagation(); state.view = v; paint(); });
+			}
+		}
+		if (asTimeline && items.length) {
+			renderMilestoneTimeline(body, {
+				items, today: todayIsoLocal(), started: p.started || undefined, hubText: links?.hubText, tasks: links?.tasks, state: (state.timeline ??= {}),
+				cb: {
+					readOnly: !!p.archived || locked,
+					setDue: (item, due) => void commit({ kind: "edit", line: item.line, text: item.text, due }, source),
+					toggleDone: item => void commit({ kind: "check", line: item.line, done: !item.done }, source),
+					edit: item => { state.editor = { line: item.line, text: item.text, source, due: item.due, dueIssue: item.dueIssue }; state.error = ""; paint(true); },
+				},
+			});
+		}
+		(asTimeline ? [] : items).forEach((item, index) => {
 			const metric = milestoneKind(item) === "metric";
 			const row = body.createDiv({ cls: `pf-ms-row${item.done ? " is-done" : ""}${metric ? " is-metric" : ""}`, attr: { "data-line": String(item.line) } });
 			if (!p.archived && !locked) draggable?.(row, item);
