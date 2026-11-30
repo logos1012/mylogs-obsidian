@@ -33,7 +33,7 @@ import { removeGoalsFromProjects } from "../projects/actions.ts";
 import { parseFrontmatterText, type Goal, ENDED_STATUSES } from "../pinboard/model.ts";
 import { loadWheel } from "../flywheel/actions.ts";
 import { type DeskItem, findPairAlloc, isoWeekNo, mondayOf, type MonthData, parseMonthFile, parseMonthKey, shiftMonth } from "../desk/model.ts";
-import { pairedCopies, planAssignWeek, planCancelEvent, planDelete, planDrawer, planEdit, planFuture, planLetGo, planMoveDay, planMoveWeek, planSetSide, planSplit, planToggle, type Plan } from "../desk/ops.ts";
+import { pairedCopies, planAssignDay, planRemoveDate, planAssignWeek, planCancelEvent, planDelete, planDrawer, planEdit, planFuture, planLetGo, planMoveDay, planMoveWeek, planSetSide, planSplit, planToggle, type Plan } from "../desk/ops.ts";
 import { deskMonthPath, runDeskPlan } from "../desk/actions.ts";
 import { toggleLinkedProjectTask } from "../projects/task-actions.ts";
 import { parseWallYear, type WallLine } from "../wall/parse.ts";
@@ -291,12 +291,13 @@ export const MORE_TOOLS: LumiTool[] = [
 	{
 		name: "desk_item",
 		description:
-			"Desk Calendar 줄 하나 다루기(Desk 화면의 메뉴와 같다). month(YYYY-MM, 비우면 이번 달), text(줄 내용 일부), date(그 날짜 칸의 줄만 — 같은 이름이 여러 칸에 있을 때). action: done | undone | day(date_to로 옮기기, 미룸 기록) | week(monday = 그 주 월요일: 인박스 → 주, 또는 다른 주로 옮기기 — 한 주에만) | letgo(why) | split(parts: 줄바꿈으로 나눈 작은 할 일) | drawer(when) | future(to_month: 먼 달 Wall로) | edit(new_text, time) | cancel_event | side(개인|회사) | delete(확인 카드).",
+			"Desk Calendar 줄 하나 다루기(Desk 화면의 메뉴와 같다). month(YYYY-MM, 비우면 이번 달), text(줄 내용 일부), date(그 날짜 칸의 줄만 — 같은 이름이 여러 칸에 있을 때). action: done | undone | day(date_to로 옮기기, 미룸 기록) | week(monday = 그 주 월요일: 인박스 → 주, 또는 다른 주로 옮기기 — 한 주에만) | assign_day(이번 주 할 일 → 그 주 date_to에 배정. 이미 다른 날에 있으면 옮긴다. add=true면 날짜를 더한다) | remove_date(이번 주 할 일에서 date_to 배정만 빼기, 그날 줄도 빠짐) | letgo(why) | split(parts: 줄바꿈으로 나눈 작은 할 일) | drawer(when) | future(to_month: 먼 달 Wall로) | edit(new_text, time) | cancel_event | side(개인|회사) | delete(확인 카드).",
 		shape: {
 			month: ym.optional(),
 			text: z.string(),
 			date: isoDate.optional(),
-			action: z.enum(["done", "undone", "day", "week", "letgo", "split", "drawer", "future", "edit", "cancel_event", "side", "delete"]),
+			action: z.enum(["done", "undone", "day", "week", "assign_day", "remove_date", "letgo", "split", "drawer", "future", "edit", "cancel_event", "side", "delete"]),
+			add: z.boolean().optional(),
 			date_to: isoDate.optional(),
 			monday: isoDate.optional(),
 			why: z.string().optional(),
@@ -310,7 +311,7 @@ export const MORE_TOOLS: LumiTool[] = [
 		big: (a) => a.action === "delete",
 		async preview(ctx, a) {
 			const { it } = await deskTarget(ctx, a);
-			return { title: `Desk 줄 지우기: ${it.item.text}`, lines: [it.section === "day" ? `${it.date} 칸` : it.section === "alloc" ? "이번 주 할 일" : "인박스", "짝으로 이어진 → 표시도 함께 정리해요."] };
+			return { title: `Desk 줄 지우기: ${it.item.text}`, lines: [it.section === "day" ? `${it.date} 칸` : it.section === "alloc" ? "이번 주 할 일" : "인박스", "짝으로 이어진 → 표시도 함께 정리하고, 아래 칸에 옮겨 적은 미완료 사본도 함께 지워요(완료한 사본은 기록으로 남김)."] };
 		},
 		async run(ctx, a) {
 			const { it, months } = await deskTarget(ctx, a);
@@ -329,6 +330,12 @@ export const MORE_TOOLS: LumiTool[] = [
 				if (!a.date_to) throw new Error("date_to를 주세요.");
 				if (it.section !== "day") throw new Error("날짜 칸의 줄만 다른 날로 옮겨요. 인박스·이번 주 줄은 week로 주에 놓아요.");
 				plan = planMoveDay(it, String(a.date_to), findPairAlloc(it, months), today);
+			} else if (action === "assign_day" || action === "remove_date") {
+				if (!a.date_to) throw new Error("date_to를 주세요.");
+				if (it.section !== "alloc") throw new Error("이번 주 할 일 줄만 날짜에 배정해요. 날짜 칸 줄은 day로 옮겨요.");
+				const to = String(a.date_to);
+				if (mondayOf(to) !== it.monday) throw new Error("그 주 안의 날짜만 배정해요.");
+				plan = action === "assign_day" ? planAssignDay(it, to, today, a.add ? undefined : pairedCopies(it, months)) : planRemoveDate(it, to, pairedCopies(it, months), today);
 			} else if (action === "week") {
 				if (!a.monday || mondayOf(String(a.monday)) !== String(a.monday)) throw new Error("monday에 그 주 월요일(YYYY-MM-DD)을 주세요.");
 				const monday = String(a.monday);

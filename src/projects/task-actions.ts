@@ -138,7 +138,7 @@ export async function changeProjectTask(host:ProjectsHost,displayed:Project,chan
      const allocOf=(d:typeof t.desk)=>all.find(x=>x.desk?.section==="alloc"&&x.desk.key===d!.key&&x.state!=="moved")?.desk??null;
      if(t.desk.section==="during"&&target.kind==="week"){const old=t.desk.item.assignWeek.length?allocOf(t.desk):null;plan=old?planMoveWeek(old,t.desk,target.monday,isoWeekNo(key),ym,today):planAssignWeek(t.desk,target.monday,isoWeekNo(key),ym,today);}
      if(t.desk.section==="alloc"&&target.kind==="week"&&t.desk.monday!==target.monday){if(t.desk.assign.length)throw Error("날짜에 배정한 일이에요. 날짜에서 먼저 이번 주 할 일로 되돌려 주세요.");const parent=all.find(x=>x.desk?.section==="during"&&x.desk.key===t.desk!.key)?.desk??null;plan=planMoveWeek(t.desk,parent,target.monday,isoWeekNo(key),ym,today);}
-     if(t.desk.section==="alloc"&&target.kind==="day"&&t.desk.monday===mondayOf(key))plan=planAssignDay(t.desk,key,today);
+     if(t.desk.section==="alloc"&&target.kind==="day"&&t.desk.monday===mondayOf(key))plan=planAssignDay(t.desk,key,today,all.flatMap(x=>x.desk&&x.desk.section==="day"&&x.desk.key===t.desk!.key&&x.desk.monday===t.desk!.monday?[x.desk]:[]));
      if(t.desk.section==="day"&&target.kind==="day") {
       const alloc=all.find(x=>x.desk?.section==="alloc"&&x.desk.key===t.desk?.key&&x.desk.assign.includes(t.date!))?.desk??null;
       plan=planMoveDay(t.desk,key,alloc,today);

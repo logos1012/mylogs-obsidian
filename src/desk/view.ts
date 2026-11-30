@@ -58,6 +58,8 @@ import {
 	planAssignWeek,
 	planCancelEvent,
 	planDelete,
+	planRemoveDate,
+	deleteCascade,
 	planDrawer,
 	planEdit,
 	planFuture,
@@ -88,7 +90,8 @@ type Drag = { kind: "during" | "alloc" | "day"; item: DeskItem };
 interface DropZone {
 	el: HTMLElement;
 	accepts: (d: Drag) => boolean;
-	drop: (d: Drag) => void;
+	/** `e` is the drop event (⌥ = 여러 날 배정); phone drops (`./mobile.ts`) have none. */
+	drop: (d: Drag, e?: DragEvent) => void;
 }
 
 interface Ctx {
@@ -384,7 +387,7 @@ export class DeskCalendarView extends ItemView {
 				runDeskTarget(t, it, {
 					assignWeek: (x, monday, no, fileKey) => this.exec(this.weekPlan(x, monday, no, fileKey)),
 					unassign: (x, monday, fileKey) => this.exec(planUnassign(x, findPairAlloc(x, ctx().months), monday, fileKey, ctx().today)),
-					assignDay: (x, iso) => this.exec(planAssignDay(x, iso, ctx().today)),
+					assignDay: (x, iso) => this.exec(planAssignDay(x, iso, ctx().today, pairedCopies(x, ctx().months))),
 					moveToDay: (x, iso) => this.moveToDay(x, iso),
 					assignEventDay: (x, iso) => this.assignEventToDay(x, iso),
 				}),
@@ -679,8 +682,9 @@ export class DeskCalendarView extends ItemView {
 				(d.kind === "during" && !!this.deskWeek && isOpenTask(d.item)) ||
 				// 인박스 일정 → this day directly (월 보기 and 주 보기; events have no 이번 주 할 일 step).
 				(d.kind === "during" && isOpenInboxEvent(d.item)),
-			drop: (d) => {
-				if (d.kind === "alloc") void this.exec(planAssignDay(d.item, iso, ctx.today));
+			drop: (d, e) => {
+				// 기본은 옮기기: the open copies on its other days go; ⌥ adds this day (2026-11-30).
+				if (d.kind === "alloc") void this.exec(planAssignDay(d.item, iso, ctx.today, e?.altKey ? undefined : pairedCopies(d.item, ctx.months)));
 				else if (d.kind === "during" && isOpenInboxEvent(d.item)) void this.assignEventToDay(d.item, iso);
 				else if (d.kind === "during") void this.assignDuringToDay(d.item, iso);
 				else void this.moveToDay(d.item, iso);
@@ -905,6 +909,8 @@ export class DeskCalendarView extends ItemView {
 				if (!x) chip.addClass("dc-miss");
 				else if (x.item.status === "done") chip.addClass("dc-ok");
 				else if (x.item.status === "moved" || x.item.status === "cancelled") chip.addClass("dc-off");
+				// 「×」: take this day off (the open copy goes too). Not for a closed day: that is the record.
+				if (isOpenTask(it) && (!x || x.item.status === "scheduled")) this.dateChipRemove(chip, it, d);
 			}
 		} else if (res.state === "unassigned") {
 			body.createSpan({ cls: "dc-to" }).createSpan({ cls: "dc-dt dc-un", text: "미배정" });
@@ -912,6 +918,20 @@ export class DeskCalendarView extends ItemView {
 		const warn = res.missing.length ? "배정한 날짜 칸에 같은 항목이 없어요" : it.problems.length ? it.problems.join(" · ") : null;
 		this.finishMeta(body, meta, it, warn);
 		this.decorate(li, it, "alloc", "날짜 칸으로 끌어 배정");
+	}
+
+	/** The 「×」 on an 이번 주 할 일 date chip (`planRemoveDate`). */
+	private dateChipRemove(chip: HTMLElement, it: DeskItem, iso: string): void {
+		chip.addClass("has-x");
+		const x = chip.createEl("button", { cls: "dc-dt-x", text: "×", attr: { type: "button", "aria-label": `${+iso.slice(5, 7)}/${+iso.slice(8, 10)} 배정 빼기` } });
+		tip(x, "이 날짜 배정만 빼요. 그날 칸의 줄도 함께 빠지고, 할 일은 이번 주 할 일에 남아요");
+		for (const ev of ["mousedown", "pointerdown", "touchstart"] as const) x.addEventListener(ev, (e) => e.stopPropagation());
+		x.addEventListener("click", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			const ctx = this.ctx!;
+			void this.exec(planRemoveDate(it, iso, pairedCopies(it, ctx.months), ctx.today));
+		});
 	}
 
 	private renderDayItem(ul: HTMLElement, it: DeskItem, ctx: Ctx): void {
@@ -1028,7 +1048,8 @@ export class DeskCalendarView extends ItemView {
 		el.addEventListener("dragover", (e) => {
 			if (!this.wallDrag) return;
 			e.preventDefault();
-			if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+			// ⌥ on an 이번 주 할 일 → day: add the day (여러 날), shown as a copy cursor.
+			if (e.dataTransfer) e.dataTransfer.dropEffect = e.altKey && this.drag?.kind === "alloc" ? "copy" : "move";
 			el.addClass("dc-drop-hover");
 		});
 		el.addEventListener("dragleave", (e) => {
@@ -1114,7 +1135,7 @@ export class DeskCalendarView extends ItemView {
 			e.preventDefault();
 			e.stopPropagation();
 			this.onDragEnd();
-			zone.drop(d);
+			zone.drop(d, e);
 		});
 	}
 
@@ -1262,12 +1283,13 @@ export class DeskCalendarView extends ItemView {
 		} else if (it.section === "alloc") {
 			const parents = copies.filter((x) => x.section === "during");
 			if (parents.length) notes.push(`인박스 「${parents[0].item.text}」의 → W${String(isoWeekNo(it.monday!)).padStart(2, "0")} 배정도 지워요.`);
-			const days = copies.filter((x) => x.section === "day");
-			if (days.length) notes.push(`날짜 칸에 옮겨 적은 줄 ${days.length}개(${days.map((x) => x.date).join(", ")})는 지우지 않고 남겨요.`);
-		} else {
-			const down = copies.filter((x) => x.section !== "during");
-			if (down.length) notes.push(`이번 주 할 일·날짜 칸에 옮겨 적은 줄 ${down.length}개는 지우지 않고 남겨요.`);
 		}
+		// 2026-11-30: the copies further down go too (open ones); closed ones stay as the record unless chosen.
+		const open = deleteCascade(it, ctx.months);
+		const closed = deleteCascade(it, ctx.months, true).filter((x) => !open.includes(x));
+		const where = (xs: DeskItem[]) => xs.map((x) => (x.section === "day" ? `${+x.date!.slice(5, 7)}/${+x.date!.slice(8, 10)}` : "이번 주 할 일")).join(", ");
+		if (open.length) notes.push(`옮겨 적은 사본 ${open.length}줄(${where(open)})도 함께 지워요.`);
+		if (closed.length) notes.push(`완료·옮김으로 끝난 사본 ${closed.length}줄(${where(closed)})은 기록으로 남겨요.`);
 		if (getField(it.line, "from") === "Wall Calendar") notes.push("Wall Calendar에서 온 줄이에요. Wall Calendar의 원래 줄(→ [[…]] 표시)은 기록으로 남아요.");
 		const task = isOpenTask(it) && it.section === "day";
 		const event = it.item.kind === "event" && it.item.status === "scheduled";
@@ -1280,9 +1302,12 @@ export class DeskCalendarView extends ItemView {
 				? { label: "놓아주기 (기록 남김)", desc: "하지 않기로 한 일이면 지우지 말고 이유와 함께 놓아주기로 남길 수 있어요." }
 				: event
 					? { label: "행사 취소 (취소선)", desc: "취소된 행사면 지우지 말고 취소 표시로 남길 수 있어요." }
-					: undefined,
+					: closed.length
+						? { label: `끝난 사본까지 모두 지우기 (${open.length + closed.length + 1}줄)`, desc: "중복이나 잘못 넣은 줄이면 완료한 사본도 함께 지워요." }
+						: undefined,
 		});
 		if (ans === "delete") await this.exec(planDelete(it, ctx.months, ctx.today));
+		else if (ans === "alt" && !task && !event && closed.length) await this.exec(planDelete(it, ctx.months, ctx.today, { withDone: true }));
 		else if (ans === "alt" && task) await this.chooseLetGo(it);
 		else if (ans === "alt" && event) await this.exec(planCancelEvent(it, ctx.today));
 	}
@@ -1408,7 +1433,7 @@ export class DeskCalendarView extends ItemView {
 		}
 		if (!(await this.exec(this.weekPlan(it, monday, isoWeekNo(monday), allocFileOf(monday))))) return;
 		await this.reload();
-		const a = allocWeek(this.ctx!, monday)?.alloc?.find((x) => isOpenTask(x) && !x.assign.length && x.item.text === it.item.text);
+		const a = allocWeek(this.ctx!, monday)?.alloc?.find((x) => isOpenTask(x) && !x.assign.length && x.key === it.key);
 		if (a) await this.exec(planAssignDay(a, iso, this.ctx!.today));
 		await this.reload();
 	}

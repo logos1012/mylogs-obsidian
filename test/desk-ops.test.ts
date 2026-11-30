@@ -426,14 +426,17 @@ test("delete: day line goes and its date leaves the allocation", () => {
 	assert.equal(out["2026-10"], UPD(exp));
 });
 
-test("delete: 이번 주 line goes and its week leaves the 이달 중 line; day copies stay", () => {
+test("delete: 이번 주 line goes and its week leaves the 이달 중 line; cascade: false keeps day copies", () => {
 	const { oct, months } = load();
 	const out = run(planDelete(allocItem(oct, "2026-10-26", "연말정산 서류 미리 모으기"), months, TODAY), { "2026-10": OCT, "2026-11": NOV });
 	let exp = rep(OCT, "- [ ] 연말정산 서류 미리 모으기 → W44 #test", "- [ ] 연말정산 서류 미리 모으기 #test");
 	exp = rep(exp, "- [ ] 출장 짐 싸기 → 11/01 #test\n- [ ] 연말정산 서류 미리 모으기 #test\n", "- [ ] 출장 짐 싸기 → 11/01 #test\n");
 	assert.equal(out["2026-10"], UPD(exp));
-	const out2 = run(planDelete(allocItem(oct, "2026-10-26", "강의 4강 촬영"), months, TODAY), { "2026-10": OCT });
+	const out2 = run(planDelete(allocItem(oct, "2026-10-26", "강의 4강 촬영"), months, TODAY, { cascade: false }), { "2026-10": OCT });
 	assert.ok(out2["2026-10"].includes("### 2026-10-28\n- [ ] 강의 4강 촬영 #test"));
+	// default: the open day copy goes with it
+	const out3 = run(planDelete(allocItem(oct, "2026-10-26", "강의 4강 촬영"), months, TODAY), { "2026-10": OCT });
+	assert.ok(!out3["2026-10"].includes("### 2026-10-28\n- [ ] 강의 4강 촬영 #test"));
 	assert.equal(removeWeekAssign("- [ ] a → W44, W45 #t", 44), "- [ ] a → W45 #t");
 });
 

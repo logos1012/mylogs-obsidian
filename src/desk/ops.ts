@@ -427,19 +427,57 @@ export function planMoveWeek(alloc: DeskItem, during: DeskItem | null, monday: s
 	return finish(`「${alloc.item.text}」 W${String(oldNo).padStart(2, "0")} → W${String(weekNo).padStart(2, "0")} 옮김`, edits);
 }
 
-/** DnD 2: 이번 주 할 일 item → a day of the same week. Adds the date and appends a copy to the day. */
-export function planAssignDay(src: DeskItem, date: string, today: string): Plan {
+/** An open (scheduled) task line. */
+function isOpenTaskItem(x: DeskItem): boolean {
+	return x.item.kind === "task" && x.item.status === "scheduled";
+}
+
+/**
+ * DnD 2: 이번 주 할 일 item → a day of the same week. Adds the date and appends a copy to the day.
+ *
+ * `moveFrom` (the item's paired copies, `pairedCopies`) makes it a move: the open day copies on
+ * other dates go away with their dates, so a task already on 11/25 dropped on 11/28 ends up only on
+ * 11/28 (2026-11-30, 기본은 옮기기). Done / moved copies stay as the record. Without `moveFrom` the
+ * date is added to the others (⌥ drag: 여러 날 배정).
+ */
+export function planAssignDay(src: DeskItem, date: string, today: string, moveFrom?: DeskItem[]): Plan {
 	const ref = refOf(src);
 	const copy = copyTask(src.line);
 	const dayFile = date.slice(0, 7);
-	return finish(`이번 주 할 일 「${src.item.text}」 → ${mmdd(date)} 배정`, [
-		monthEdit(src.file, today, (t, y, m) => editLine(t, y, m, ref, (l) => addDateAssign(l, date))),
+	const leaving = (moveFrom ?? []).filter((x) => x.section === "day" && !!x.date && x.date !== date && isOpenTaskItem(x) && src.assign.includes(x.date));
+	const gone = leaving.map((x) => x.date!);
+	const edits: FileEdit[] = [
+		monthEdit(src.file, today, (t, y, m) => editLine(t, y, m, ref, (l) => addDateAssign(gone.reduce((acc, d) => removeDateAssign(acc, d), l), date))),
+		...leaving.map((x) => {
+			const xref = refOf(x);
+			return monthEdit(x.file, today, (t, y, m) => removeLine(t, y, m, xref));
+		}),
 		monthEdit(dayFile, today, (t, y, m) => {
 			const items = sectionItems(t, y, m, { kind: "day", date });
 			if (items.some((x) => x.key === src.key && x.item.kind === "task" && x.item.status === "scheduled")) return { ok: true, text: t };
 			return appendLines(t, y, m, { kind: "day", date }, [copy]);
 		}),
-	]);
+	];
+	const what = gone.length
+		? `이번 주 할 일 「${src.item.text}」 ${gone.map(mmdd).join(", ")} → ${mmdd(date)} 옮김`
+		: `이번 주 할 일 「${src.item.text}」 → ${mmdd(date)} 배정`;
+	return finish(what, edits);
+}
+
+/**
+ * 이번 주 할 일의 날짜 칩 「×」: take one date off the line. The open copy on that day goes too; a
+ * done / moved copy stays as the record (and keeps the date, so the chip is not offered for it).
+ */
+export function planRemoveDate(src: DeskItem, date: string, copies: DeskItem[], today: string): Plan {
+	const ref = refOf(src);
+	const onDay = copies.filter((x) => x.section === "day" && x.date === date);
+	if (onDay.some((x) => !isOpenTaskItem(x))) return finish("", [{ file: src.file, month: true, apply: () => fail("day-closed") }]);
+	const edits: FileEdit[] = [monthEdit(src.file, today, (t, y, m) => editLine(t, y, m, ref, (l) => removeDateAssign(l, date)))];
+	for (const x of onDay) {
+		const xref = refOf(x);
+		edits.push(monthEdit(x.file, today, (t, y, m) => removeLine(t, y, m, xref)));
+	}
+	return finish(`이번 주 할 일 「${src.item.text}」 ${mmdd(date)} 배정 취소`, edits);
 }
 
 /**
@@ -814,15 +852,29 @@ function allocAfterMove(line: string, oldIso: string, newIso: string, alloc: Des
 	return alloc.monday === mondayOf(newIso) ? replaceDateAssign(line, oldIso, newIso) : removeDateAssign(line, oldIso);
 }
 
+/** The copies `planDelete` removes with an 이번 주 / 인박스 line: open ones, plus closed ones with `withDone`. */
+export function deleteCascade(src: DeskItem, months: Iterable<MonthData>, withDone = false): DeskItem[] {
+	if (src.section === "day") return [];
+	const down = pairedCopies(src, months).filter((x) => (src.section === "during" ? x.section !== "during" : x.section === "day"));
+	return down.filter((x) => withDone || isOpenTaskItem(x) || x.section === "alloc");
+}
+
 /**
  * 삭제: remove the line. The `→` that pointed at it goes too (a day line's date in its 이번 주 line;
- * an 이번 주 line's week in its 이달 중 line). Copies further down are left as they are: a day line
- * without an allocation is valid (「3-3」 3단계 2).
+ * an 이번 주 line's week in its 이달 중 line). The copies further down go with it (2026-11-30: 지운 일의
+ * 날짜 칸 사본이 남지 않게): open day copies always, done / moved ones only with `withDone` (they
+ * are the record). `cascade: false` keeps the old behaviour (copies left as they are).
  */
-export function planDelete(src: DeskItem, months: Iterable<MonthData>, today: string): Plan {
+export function planDelete(src: DeskItem, months: Iterable<MonthData>, today: string, opts: { cascade?: boolean; withDone?: boolean } = {}): Plan {
 	const ref = refOf(src);
 	const list = [...months];
 	const edits: FileEdit[] = [monthEdit(src.file, today, (t, y, m) => removeLine(t, y, m, ref))];
+	if (opts.cascade !== false) {
+		for (const x of deleteCascade(src, list, opts.withDone)) {
+			const xref = refOf(x);
+			edits.push(monthEdit(x.file, today, (t, y, m) => removeLine(t, y, m, xref)));
+		}
+	}
 	if (src.section === "day") {
 		const alloc = findPairAllocIn(src, list);
 		if (alloc) {
@@ -840,7 +892,8 @@ export function planDelete(src: DeskItem, months: Iterable<MonthData>, today: st
 		}
 	}
 	const at = src.section === "day" ? mmdd(src.date!) : src.section === "alloc" ? "이번 주 할 일" : "이달 중";
-	return finish(`「${src.item.text}」 삭제 (${at})`, edits);
+	const n = opts.cascade !== false ? deleteCascade(src, list, opts.withDone).length : 0;
+	return finish(`「${src.item.text}」 삭제 (${at}${n ? `, 사본 ${n}줄도` : ""})`, edits);
 }
 
 function findPairAllocIn(it: DeskItem, months: MonthData[]): DeskItem | null {
