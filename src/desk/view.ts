@@ -973,6 +973,12 @@ export class DeskCalendarView extends ItemView {
 		});
 	}
 
+	/** A line added on the other side than the current 개인/회사 mode is filtered out — say so (2026-11-30). */
+	private hiddenSideNote(side: Side): string {
+		const mode = this.plugin.settings.sideMode;
+		return shows(side, mode) ? "" : `\n${side} 일로 넣어서 지금 「${mode}」 모드에서는 안 보여요. 「${side}」이나 「전체」로 바꾸면 보여요.`;
+	}
+
 	/** 주 칸 「+ 추가」 — the checked write (`addToWeekChecked`), notices in the 인박스 tone. */
 	private async addToWeek(monthKey: string, monday: string, text: string, side: Side): Promise<boolean> {
 		if (this.busy) {
@@ -995,7 +1001,7 @@ export class DeskCalendarView extends ItemView {
 				todayIsoLocal(),
 			);
 			ok = r.ok;
-			if (r.ok) new Notice(`${wk} 이번 주 할 일에 넣었어요.`);
+			if (r.ok) new Notice(`${wk} 이번 주 할 일에 넣었어요.${this.hiddenSideNote(side)}`, this.hiddenSideNote(side) ? 8000 : undefined);
 			else if (r.reason === "conflict") new Notice(INBOX_CONFLICT_NOTICE);
 			else if (r.reason === "duplicate") new Notice(`인박스에 같은 할 일이 이미 있어요. 그 줄을 이 주로 끌어 놓아 주세요.${this.plugin.settings.deskShowAssignedInbox ? "" : "\n이미 배정된 줄이면 「배정된 일도 보기」로 보여요."}`);
 			else if (r.reason === "section-missing") new Notice(`인박스(## 이달 중)나 ${wk}의 「### 이번 주」가 없어요.`);
@@ -1040,7 +1046,7 @@ export class DeskCalendarView extends ItemView {
 				todayIsoLocal(),
 			);
 			ok = r.ok;
-			if (r.ok) new Notice(`인박스에 ${label}을(를) 넣었어요.`);
+			if (r.ok) new Notice(`인박스에 ${label}을(를) 넣었어요.${this.hiddenSideNote(side)}`, this.hiddenSideNote(side) ? 8000 : undefined);
 			else if (r.reason === "conflict") new Notice(INBOX_CONFLICT_NOTICE);
 			else if (r.reason === "duplicate") new Notice(`인박스에 같은 ${label}이 이미 있어요.${this.plugin.settings.deskShowAssignedInbox ? "" : "\n이미 배정된 줄이면 「배정된 일도 보기」로 보여요."}`);
 			else if (r.reason === "section-missing") new Notice("이 달 파일에 인박스(## 이달 중)가 없어요.");
