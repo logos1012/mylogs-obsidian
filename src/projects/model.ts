@@ -11,8 +11,23 @@
 import { bulletItems, daysBetween, findSectionText, isIsoDate, parseSections, valueToString } from "../pinboard/model.ts";
 import { readMilestones, type Milestone } from "./milestones.ts";
 
+/** Board columns (the kanban). 「중단」 is not a column: see `STOPPED`. */
 export const PROJECT_STATUSES = ["후보", "진행", "대기", "보류", "완료"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/**
+ * The second way to end a project (2026-11-30): decided not to do it. Like 완료 it is reached only
+ * through the archive flow (「중단하기」: hub `status: 중단`, `completed` = the end date, Archive Box,
+ * registry 「완료」 table with 한 줄 결과 `중단: 이유`). On the board it sits folded under 완료 and is
+ * never counted as a finished project (timeline, 완료 cards).
+ */
+export const STOPPED = "중단";
+/** How a project ends: 완료 (finished) or 중단 (decided not to do it). */
+export type ProjectEnd = "완료" | typeof STOPPED;
+/** What a project is now: a board status, or 중단. */
+export type ProjectState = ProjectStatus | typeof STOPPED;
+/** Status choices in menus: the columns, then 중단 (both 완료 and 중단 open their archive flows). */
+export const PROJECT_STATES: readonly ProjectState[] = [...PROJECT_STATUSES, STOPPED];
 
 export const SCOPES = ["개인", "회사"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -225,21 +240,42 @@ export function byCompleted(a: Project, b: Project): number {
 export interface KanbanColumn {
 	status: ProjectStatus;
 	cards: Project[];
-	/** Number of projects in this status (the 완료 column shows only the latest few). */
+	/** Number of projects in this status (the 완료 column shows only the latest few; 중단 not counted). */
 	total: number;
+	/** 완료 column only: 중단 projects, most recently ended first (shown folded). */
+	stopped?: Project[];
 }
 
-/** One column per status. Archived projects always go to 완료; unknown statuses to 후보. */
+/** An archived project whose hub says `status: 중단` (ended without finishing). */
+export function isStopped(p: Pick<Project, "status" | "archived">): boolean {
+	return p.archived && p.status.trim() === STOPPED;
+}
+
+/** Archived and not 중단: a project that was finished. */
+export function isCompleted(p: Pick<Project, "status" | "archived">): boolean {
+	return p.archived && !isStopped(p);
+}
+
+/** One column per status. Archived projects always go to 완료 (중단 too, folded); unknown statuses to 후보. */
 export function columnOf(p: Pick<Project, "status" | "archived">): ProjectStatus {
 	if (p.archived) return "완료";
 	return (PROJECT_STATUSES as readonly string[]).includes(p.status) ? (p.status as ProjectStatus) : "후보";
+}
+
+/** The state to show: 중단 for an archived `status: 중단` hub, else its column. */
+export function stateOf(p: Pick<Project, "status" | "archived">): ProjectState {
+	return isStopped(p) ? STOPPED : columnOf(p);
 }
 
 export function buildKanban(projects: Project[], filter: ScopeFilter = "전체", doneLimit = DONE_COLUMN_LIMIT): KanbanColumn[] {
 	const shown = projects.filter((p) => matchesScope(p, filter));
 	return PROJECT_STATUSES.map((status) => {
 		const all = shown.filter((p) => columnOf(p) === status);
-		if (status === "완료") return { status, cards: [...all].sort(byCompleted).slice(0, doneLimit), total: all.length };
+		if (status === "완료") {
+			// 완료 only; 중단 is a folded line at the bottom of the column.
+			const done = all.filter((p) => !isStopped(p));
+			return { status, cards: [...done].sort(byCompleted).slice(0, doneLimit), total: done.length, stopped: all.filter(isStopped).sort(byCompleted) };
+		}
 		return { status, cards: [...all].sort(byRecent), total: all.length };
 	});
 }
@@ -251,10 +287,13 @@ export interface AreaGroup {
 
 export const NO_AREA = "기타";
 
-/** List view: grouped by `area` (like Pinboard). Areas follow `order` first, then by name; 기타 last. */
+/**
+ * List view: grouped by `area` (like Pinboard). Areas follow `order` first, then by name; 기타 last.
+ * 중단 projects are left out (the list shows them folded at the end: `stoppedProjects`).
+ */
 export function groupByArea(projects: Project[], filter: ScopeFilter = "전체", order: string[] = []): AreaGroup[] {
 	const map = new Map<string, Project[]>();
-	for (const p of projects.filter((x) => matchesScope(x, filter))) {
+	for (const p of projects.filter((x) => matchesScope(x, filter) && !isStopped(x))) {
 		const a = p.area || NO_AREA;
 		const list = map.get(a) ?? [];
 		list.push(p);
@@ -265,6 +304,11 @@ export function groupByArea(projects: Project[], filter: ScopeFilter = "전체",
 	return [...map.keys()]
 		.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, "ko"))
 		.map((area) => ({ area, projects: map.get(area)!.sort((x, y) => statusRank(x) - statusRank(y) || byRecent(x, y)) }));
+}
+
+/** 중단 projects on the shown side, most recently ended first. */
+export function stoppedProjects(projects: Project[], filter: ScopeFilter = "전체"): Project[] {
+	return projects.filter((p) => isStopped(p) && matchesScope(p, filter)).sort(byCompleted);
 }
 
 // ───────────────────────── 완료 타임라인 ─────────────────────────
@@ -288,11 +332,11 @@ export function monthPos(iso: string, year: number): number {
 	return m - 1 + (d - 1) / dim;
 }
 
-/** Years that have at least one completed project bar (started..completed overlaps the year). */
+/** Years that have at least one completed (not 중단) project bar (started..completed overlaps the year). */
 export function timelineYears(projects: Project[]): number[] {
 	const ys = new Set<number>();
 	for (const p of projects) {
-		if (columnOf(p) !== "완료" || !p.completed) continue;
+		if (!isCompleted(p) || !p.completed) continue;
 		const a = Number((p.started || p.completed).slice(0, 4));
 		const b = Number(p.completed.slice(0, 4));
 		for (let y = Math.min(a, b); y <= Math.max(a, b); y++) ys.add(y);
@@ -300,13 +344,13 @@ export function timelineYears(projects: Project[]): number[] {
 	return [...ys].sort((a, b) => a - b);
 }
 
-/** Completed projects as `started`~`completed` bars on `year`'s month axis, earliest first. */
+/** Completed (not 중단) projects as `started`~`completed` bars on `year`'s month axis, earliest first. */
 export function timelineBars(projects: Project[], year: number, filter: ScopeFilter = "전체"): TimelineBar[] {
 	const out: TimelineBar[] = [];
 	const y0 = `${year}-01-01`;
 	const y1 = `${year}-12-31`;
 	for (const p of projects) {
-		if (columnOf(p) !== "완료" || !p.completed || !matchesScope(p, filter)) continue;
+		if (!isCompleted(p) || !p.completed || !matchesScope(p, filter)) continue;
 		let start = p.started || p.completed;
 		let end = p.completed;
 		if (start > end) [start, end] = [end, start];

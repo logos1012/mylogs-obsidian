@@ -24,7 +24,7 @@ import { enableTouchMenus, pickTarget, type PickItem } from "../ui/mobile.ts";
 import { toIsoDate } from "../parser.ts";
 import { cleanFolder } from "../settings.ts";
 import { askForm, confirmDelete } from "../ui/modals.ts";
-import { hubLocation, parseProject } from "../projects/model.ts";
+import { hubLocation, parseProject, stateOf } from "../projects/model.ts";
 import { activeRoot, archiveRoot, removeGoalsFromProjects, takenIdsAndNames, completeProject, deleteProject } from "../projects/actions.ts";
 import { askNewProject } from "../projects/modals.ts";
 import { flywheelPath } from "../flywheel/model.ts";
@@ -59,6 +59,9 @@ import {
 import {
 	type Board,
 	buildBoard,
+	endedGoalCount,
+	hiddenEndedSubs,
+	visibleSubs,
 	bulletItems,
 	chartSeries,
 	dday,
@@ -136,6 +139,8 @@ interface Loaded {
 	/** 진척 기록 by goal path, in file order. */
 	logs: Map<string, LogItem[]>;
 	missing: MissingField[];
+	/** Ended Sub Goals not shown under their (not ended) Main, by Main id (`hiddenEndedSubs`). */
+	hiddenSubs: Map<string, Goal[]>;
 }
 
 export class PinboardView extends ItemView {
@@ -304,7 +309,7 @@ export class PinboardView extends ItemView {
 			const loc = hubLocation(f.path, act, arc);
 			if (!loc) continue;
 			const p = parseProject(this.app.metadataCache.getFileCache(f)?.frontmatter, "", loc, f.path);
-			if (p) out.push({ id: p.id, title: p.title, path: p.path, status: p.archived ? "완료" : p.status, goals: p.goals, archived: p.archived });
+			if (p) out.push({ id: p.id, title: p.title, path: p.path, status: stateOf(p), goals: p.goals, archived: p.archived });
 		}
 		return out;
 	}
@@ -355,23 +360,26 @@ export class PinboardView extends ItemView {
 		const endedOf = (g: Goal) => (g.type === "main-goal" ? isEnded(g.status) : !!mainEnded.get(g.parent));
 		const showEnded = this.plugin.settings.pinboardShowEnded;
 		const board = buildBoard(goals.filter((g) => shows(sideOf(g), mode) && (showEnded || !endedOf(g))));
+		// An ended Sub under a live Main is hidden too (2026-11-30), with its project chips.
+		const hiddenSubs = hiddenEndedSubs(board, showEnded);
 		const projects = this.loadProjects();
 		const habits = await this.loadHabits();
 		const related = new Map<string, RelatedItem[]>();
 		const secsOf = (p: string) => sections.get(p) ?? new Map<string, string>();
 		for (const s of board.subs) related.set(s.id, relatedOf(s, projects, habits, bulletItems(findSectionText(secsOf(s.path), "수단"))));
-		for (const { main, subs } of board.cards) {
+		for (const card of board.cards) {
+			const { main } = card;
 			const own = relatedOf(main, projects, habits, bulletItems(findSectionText(secsOf(main.path), "수단 (프로젝트·습관)", "수단")));
 			related.set(
 				main.id,
 				mergeRelated(
 					own,
-					subs.map((s) => related.get(s.id) ?? []),
+					visibleSubs(card, hiddenSubs).map((s) => related.get(s.id) ?? []),
 				),
 			);
 		}
 		const missing = missingFields(board, secsOf);
-		return { year, years, goals, files, sections, texts, board, projects, projectProgress, related, logs, missing };
+		return { year, years, goals, files, sections, texts, board, projects, projectProgress, related, logs, missing, hiddenSubs };
 	}
 
 	private beginEdit(): void {
@@ -448,8 +456,8 @@ export class PinboardView extends ItemView {
 		sw.addEventListener("click", () => {
 			if (this.canNavigate()) void this.plugin.setSideMode(other);
 		});
-		// 끝난 목표 (달성 · 부분 · 미달성 · 중단): hidden unless asked for.
-		const ended = d.goals.filter((g) => g.type === "main-goal" && isEnded(g.status)).length;
+		// 끝난 목표 (달성 · 부분 · 미달성 · 중단): hidden unless asked for. Ended Sub Goals count too.
+		const ended = endedGoalCount(d.goals);
 		if (ended) {
 			const on = this.plugin.settings.pinboardShowEnded;
 			const b = titleEl.createEl("button", { cls: `pb-ended-toggle${on ? " is-on" : ""}`, text: `끝난 목표 ${ended}`, attr: { type: "button", "aria-pressed": String(on) } });
@@ -503,7 +511,8 @@ export class PinboardView extends ItemView {
 		chip("is-off-track", HEALTH_ICON["off-track"], HEALTH_KO["off-track"], c["off-track"]);
 		chip("is-none", HEALTH_ICON[""], HEALTH_KO[""], c.none);
 		sum.createSpan({ cls: "pb-sum-sep" });
-		sum.createSpan({ cls: "pb-sum is-plain", text: `목표 ${d.board.mains.length} · 측정 기준 ${d.board.subs.length}` });
+		const hiddenSubs = [...d.hiddenSubs.values()].reduce((n, l) => n + l.length, 0);
+		sum.createSpan({ cls: "pb-sum is-plain", text: `목표 ${d.board.mains.length} · 측정 기준 ${d.board.subs.length - hiddenSubs}` });
 		const miss = sum.createEl("button", {
 			cls: `pb-sum pb-sum-missing${d.missing.length ? " is-warn" : ""}${this.showMissing ? " is-open" : ""}`,
 			attr: { type: "button", "aria-expanded": String(this.showMissing) },
@@ -532,11 +541,13 @@ export class PinboardView extends ItemView {
 			["pb-c-rel", "관련"],
 		]) head.createDiv({ cls: `pb-cell ${cls}`, text: label, attr: { role: "columnheader" } });
 
-		for (const { main, subs } of d.board.cards) {
+		for (const card of d.board.cards) {
+			const { main, subs } = card;
 			this.mainRow(list, main, subs, d);
 			if (this.collapsed.has(main.id)) continue;
-			subs.forEach((s) => this.subRow(list, s, d, today, true));
+			visibleSubs(card, d.hiddenSubs).forEach((s) => this.subRow(list, s, d, today, true));
 			if (!subs.length) list.createDiv({ cls: "pb-row is-sub is-placeholder" }).createDiv({ cls: "pb-cell pb-c-title pb-muted", text: "측정 기준(Sub Goal)이 아직 없어요" });
+			this.hiddenSubsRow(list, d.hiddenSubs.get(main.id) ?? []);
 		}
 		if (d.board.orphans.length) {
 			list.createDiv({ cls: "pb-row is-group" }).createDiv({ cls: "pb-cell pb-c-title", text: "상위 목표를 찾지 못한 Sub Goal — parent가 Main Goal id와 맞지 않아요" });
@@ -618,8 +629,23 @@ export class PinboardView extends ItemView {
 		this.relCell(row, d.related.get(m.id) ?? []);
 	}
 
+	/** 「종료된 하위 목표 n」 under a Main whose ended Subs are hidden: one tap shows 끝난 목표 (the header toggle). */
+	private hiddenSubsRow(list: HTMLElement, hidden: Goal[]): void {
+		if (!hidden.length) return;
+		const row = list.createDiv({ cls: "pb-row is-sub is-placeholder pb-ended-subs" });
+		const b = row.createDiv({ cls: "pb-cell pb-c-title" }).createEl("button", { cls: "pb-ended-subs-btn", text: `종료된 하위 목표 ${hidden.length}`, attr: { type: "button" } });
+		tip(b, `${hidden.map((g) => `${g.title} · ${STATUS_KO[g.status] ?? g.status}`).join("\n")}\n\n누르면 끝난 목표를 함께 보여요`);
+		b.addEventListener("click", (e) => {
+			e.stopPropagation();
+			if (!this.canNavigate()) return;
+			this.plugin.settings.pinboardShowEnded = true;
+			void this.plugin.saveSettingsQuiet();
+			void this.refresh();
+		});
+	}
+
 	private subRow(list: HTMLElement, s: Goal, d: Loaded, today: string, nested: boolean): void {
-		const row = this.rowShell(list, s, `is-sub${nested ? "" : " is-orphan"}`);
+		const row = this.rowShell(list, s, `is-sub${nested ? "" : " is-orphan"}${isEnded(s.status) ? " is-ended" : ""}`);
 		const t = row.createDiv({ cls: "pb-cell pb-c-title", attr: { role: "gridcell" } });
 		this.hdot(t, s);
 		t.createSpan({ cls: "pb-row-title", text: s.title });
@@ -678,14 +704,15 @@ export class PinboardView extends ItemView {
 		return {
 			year: d.year!,
 			title: this.plugin.settings.sideMode === "전체" ? "내 목표" : `${this.plugin.settings.sideMode} 목표`,
-			mains: d.board.cards.map(({ main, subs }) => ({
-				id: main.id,
-				title: main.title,
-				area: main.area,
-				status: main.status,
-				health: main.health,
-				progress: displayMainProgress(main, subs).progress,
-				subs: subs.map(toSub),
+			mains: d.board.cards.map((card) => ({
+				id: card.main.id,
+				title: card.main.title,
+				area: card.main.area,
+				status: card.main.status,
+				health: card.main.health,
+				progress: displayMainProgress(card.main, card.subs).progress,
+				// Ended Subs under a live Main are hidden like in the list (「끝난 목표」 shows them).
+				subs: visibleSubs(card, d.hiddenSubs).map(toSub),
 			})),
 			orphans: d.board.orphans.map(toSub),
 		};
@@ -1625,7 +1652,7 @@ export class PinboardView extends ItemView {
 				const currentGoals=await readGoals(this.plugin);
 				const sharedNow=[...new Set([...p.goals,...currentGoals.filter(x=>x.goal.projectIds.includes(p.id)).map(x=>x.goal.id)])];
 				if(sharedNow.some(id=>!ref.goals.includes(id))){failures.push(`${p.title}: 새 목표 연결이 생겨 유지`);continue;}
-				if(choice==="archive")await completeProject(this.plugin,p,{result:"종료: 목표 삭제에 따라 보관",started:p.started,completed:today},failures);
+				if(choice==="archive")await completeProject(this.plugin,p,{result:"목표 삭제에 따라 보관",started:p.started,completed:today,end:"중단"},failures);
 				else if(choice==="trash")await deleteProject(this.plugin,p,failures);
 			}catch(err){failures.push(`${ref.title}: ${String(err)}`);}
 		}

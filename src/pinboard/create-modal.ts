@@ -74,8 +74,8 @@ class DeleteModal extends Modal {
 		this.modalEl.addClass("mylogs-modal");this.setTitle("목표 삭제와 연결된 프로젝트 처리");const el=this.contentEl,ids=this.goals.map(g=>g.id),choices:Record<string,ProjectDisposition>={};
 		el.createEl("p",{text:"아래 목표 노트는 휴지통으로 보냅니다. Flywheel은 목표 연결만 끊고 요소·결과물·수행 기록은 유지합니다."});
 		const ul=el.createEl("ul");for(const g of this.goals)ul.createEl("li",{text:`${g.id} ${g.title}`});
-		for(const p of this.projects){choices[p.id]="keep";const shared=projectSharedWith(p.goals,ids);const s=new Setting(el).setName(p.title).setDesc(shared.length?`다른 목표와 공유: ${shared.join(", ")}. 유지가 기본입니다. 보관·삭제하면 다른 목표에도 영향을 줍니다.`:"목표 연결만 해제하고 프로젝트를 유지할 수 있어요.");s.addDropdown(d=>{d.addOption("keep","유지 — 목표 연결만 해제");if(!p.archived)d.addOption("archive","종료하고 Archive Box/Projects에 보관").addOption("trash","프로젝트도 휴지통으로");d.onChange(v=>choices[p.id]=v as ProjectDisposition);});}
-		let checked=false;new Setting(el).setName("목표와 선택한 프로젝트 처리를 확인했습니다").setDesc("보관은 프로젝트 종료이며 목표 달성을 뜻하지 않습니다. 휴지통은 폴더 안의 자료도 함께 보냅니다.").addToggle(t=>t.onChange(v=>checked=v));
+		for(const p of this.projects){choices[p.id]="keep";const shared=projectSharedWith(p.goals,ids);const s=new Setting(el).setName(p.title).setDesc(shared.length?`다른 목표와 공유: ${shared.join(", ")}. 유지가 기본입니다. 보관·삭제하면 다른 목표에도 영향을 줍니다.`:"목표 연결만 해제하고 프로젝트를 유지할 수 있어요.");s.addDropdown(d=>{d.addOption("keep","유지 — 목표 연결만 해제");if(!p.archived)d.addOption("archive","중단하고 Archive Box/Projects에 보관").addOption("trash","프로젝트도 휴지통으로");d.onChange(v=>choices[p.id]=v as ProjectDisposition);});}
+		let checked=false;new Setting(el).setName("목표와 선택한 프로젝트 처리를 확인했습니다").setDesc("보관은 프로젝트 중단(이유: 목표 삭제)이며 목표 달성을 뜻하지 않습니다. 휴지통은 폴더 안의 자료도 함께 보냅니다.").addToggle(t=>t.onChange(v=>checked=v));
 		const error=el.createDiv({attr:{role:"alert"}});
 		new Setting(el).addButton(b=>b.setButtonText("취소").onClick(()=>this.finish(null))).addButton(b=>b.setButtonText("선택대로 처리하고 목표 삭제").setWarning().onClick(()=>{if(!checked){error.setText("처리할 대상을 확인해 주세요.");return;}this.finish(choices);}));
 	}

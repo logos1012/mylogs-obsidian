@@ -11,12 +11,14 @@ import {
 	dday,
 	displayMainProgress,
 	displaySubProgress,
+	endedGoalCount,
 	findSectionText,
 	fmtGoalValue,
 	fmtNum,
 	type Goal,
 	goalIdsIn,
 	healthCounts,
+	hiddenEndedSubs,
 	isEnded,
 	mergeRelated,
 	metricProgress,
@@ -29,6 +31,7 @@ import {
 	parseSections,
 	relatedOf,
 	rollupMain,
+	visibleSubs,
 	yearInfo,
 } from "../src/pinboard/model.ts";
 import {
@@ -466,4 +469,44 @@ test("index: 변경 기록 prepends even without existing items, and handles CRL
 	assert.ok(r.text.includes("\r\n- 2026-10-25: y\r\n- 2026-10-24: G-2026-01.2"));
 	assert.ok(r.text.includes("| G-2026-02.2 | sub | 주 3회 달리기 | G-2026-02 | paused |"));
 	assert.ok(!/[^\r]\n/.test(r.text));
+});
+
+// ───────────────────────── 끝난 하위 목표 (2026-11-30) ─────────────────────────
+
+test("ended Sub Goals under a live Main are hidden by default and counted; rollups keep them", () => {
+	const { goals } = load();
+	const board = buildBoard(goals);
+	const card = board.cards.find((c) => c.main.id === "G-2026-02")!;
+	assert.equal(goals.find((g) => g.id === "G-2026-02.1")!.status, "achieved");
+	const hidden = hiddenEndedSubs(board, false);
+	assert.deepEqual([...hidden.keys()], ["G-2026-02"]);
+	assert.deepEqual(hidden.get("G-2026-02")!.map((g) => g.id), ["G-2026-02.1"]);
+	assert.deepEqual(visibleSubs(card, hidden).map((g) => g.id), ["G-2026-02.2"]);
+	// the board keeps every Sub: 「1/2 달성」 and progress don't change
+	assert.deepEqual(displayMainProgress(card.main, card.subs), { subTotal: 2, subAchieved: 1, progress: 84 });
+	// 「끝난 목표」 on: nothing hidden
+	assert.equal(hiddenEndedSubs(board, true).size, 0);
+	assert.deepEqual(visibleSubs(card, hiddenEndedSubs(board, true)).map((g) => g.id), ["G-2026-02.1", "G-2026-02.2"]);
+	// an ended Main takes its Subs along already (they are not counted twice)
+	const endedMain = goals.map((g) => (g.id === "G-2026-02" ? { ...g, status: "achieved" } : g));
+	assert.equal(hiddenEndedSubs(buildBoard(endedMain), false).size, 0);
+	assert.equal(endedGoalCount(goals), 1);
+	assert.equal(endedGoalCount(endedMain), 1);
+	assert.equal(endedGoalCount(goals.map((g) => (g.id === "G-2026-03.1" ? { ...g, status: "dropped" } : g))), 2);
+});
+
+test("hidden ended Sub Goals take their project chips with them (Main 관련 업무)", () => {
+	const { goals } = load();
+	const board = buildBoard(goals);
+	const card = board.cards.find((c) => c.main.id === "G-2026-02")!;
+	const [ended, live] = [card.subs.find((s) => s.id === "G-2026-02.1")!, card.subs.find((s) => s.id === "G-2026-02.2")!];
+	const projects = [
+		{ id: "P-ended", title: "끝난 쪽 프로젝트", path: "p/ended.md", status: "완료", goals: [ended.id] },
+		{ id: "P-live", title: "진행 쪽 프로젝트", path: "p/live.md", status: "진행", goals: [live.id] },
+	];
+	const rel = (s: Goal) => relatedOf(s, projects, [], []);
+	const merged = mergeRelated([], visibleSubs(card, hiddenEndedSubs(board, false)).map(rel));
+	assert.deepEqual(merged.filter((r) => r.kind === "project").map((r) => r.id), ["P-live"]);
+	const all = mergeRelated([], visibleSubs(card, hiddenEndedSubs(board, true)).map(rel));
+	assert.deepEqual(all.filter((r) => r.kind === "project").map((r) => r.id).sort(), ["P-ended", "P-live"]);
 });

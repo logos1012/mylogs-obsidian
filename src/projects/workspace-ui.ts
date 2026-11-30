@@ -1,6 +1,6 @@
 import { MarkdownRenderer, Menu, setIcon, type App, type Component } from "obsidian";
 import { tip } from "../ui/tip.ts";
-import type { Project } from "./model.ts";
+import { isStopped, type Project } from "./model.ts";
 import type { Goal } from "../pinboard/model.ts";
 import { type FlywheelElement } from "../flywheel/model.ts";
 import { type WorkspaceFolder, projectGoalLinks, sharedFlywheel, workspaceFiles, workspaceSections, workspaceTree } from "./workspace.ts";
@@ -9,6 +9,8 @@ import { getFmList } from "./ops.ts";
 export interface WorkspaceHost {
 	app: App; component: Component; goals: Goal[]; elements: FlywheelElement[]; paths: string[]; text: string;
 	back(): void; raw(): void; edit(): void; status(): void; remove(): void;
+	/** 「중단하기」 (the 중단 archive flow). */
+	stop?(): void;
 	goal(id: string): void; link(): void; unlink(g: Goal): void; repair(g: Goal): void;
 	file(path: string): void; wheel(e: FlywheelElement): void;
 	milestones(parent: HTMLElement): void;
@@ -52,7 +54,8 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 		if (logs[0]) m.addItem((i) => i.setTitle("최근 작업 로그").setIcon("history").onClick(() => h.file(logs[0])));
 		if (!p.archived) {
 			m.addSeparator();
-			m.addItem((i) => i.setTitle("삭제 또는 종료…").setIcon("trash-2").setWarning(true).onClick(h.remove));
+			if (h.stop) m.addItem((i) => i.setTitle("중단하기…").setIcon("circle-slash").onClick(h.stop!));
+			m.addItem((i) => i.setTitle("삭제 또는 중단…").setIcon("trash-2").setWarning(true).onClick(h.remove));
 		}
 		m.showAtMouseEvent(e);
 	});
@@ -61,7 +64,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	head.createDiv({ cls: "pf-workspace-meta", text: [p.scope, p.area, p.kind].filter(Boolean).join(" · ") });
 	const titleRow = head.createDiv({ cls: "pf-workspace-titlerow" });
 	titleRow.createEl("h1", { text: p.title, attr: { tabindex: "-1" } });
-	if (p.archived) titleRow.createSpan({ cls: "pf-status-pill is-archived", text: "보관됨" });
+	if (p.archived) titleRow.createSpan({ cls: `pf-status-pill is-archived${isStopped(p) ? " is-stopped" : ""}`, text: `${isStopped(p) ? "중단" : "완료"} · 보관됨` });
 	else {
 		const pill = titleRow.createEl("button", { cls: `pf-status-pill st-${p.status}`, text: `${p.status} ▾`, attr: { type: "button" } });
 		tip(pill, "누르면 상태를 바꿔요");

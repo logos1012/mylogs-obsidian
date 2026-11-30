@@ -518,20 +518,41 @@ export function withRo(word: string): string {
 	return `${word}${jong === 0 || jong === 8 ? "로" : "으로"}`;
 }
 
-/** What the log, hub, index and registry say about a status change made on the board. */
+/** 한 줄 결과 of a 중단 project: `중단: {이유}` (registry 「한 줄 결과」 and the hub 결과 line). */
+export function stoppedResult(reason: string): string {
+	const r = reason.replace(/\s*\r?\n\s*/g, " ").trim().replace(/^중단\s*[:：]\s*/, "");
+	return `중단: ${r}`;
+}
+
+/** The reason inside a `중단: {이유}` result (the text itself when it has no prefix). */
+export function stoppedReason(result: string): string {
+	return result.trim().replace(/^중단\s*[:：]\s*/, "");
+}
+
+/**
+ * What the log, hub, index and registry say about a status change made on the board. `완료` and
+ * `중단` are the two ends (Archive Box); for 중단 `opts.result` is the `중단: {이유}` line.
+ */
 export function statusChangeTexts(p: Project, to: string, today: string, opts: { result?: string; review?: boolean } = {}): StatusChangeTexts {
 	const from = p.status;
 	const same = from === to;
-	const title = same ? `리뷰: ${to} 유지` : `상태 변경: ${from} → ${to}`;
-	const next = to === "완료" ? "없음 (완료, Archive Box로 옮김)" : "미확인";
-	const decision = same ? `${to} 상태를 계속 유지한다. 사용자 확인 (${STALE_DAYS_LABEL} 리뷰)` : `상태를 ${from}에서 ${withRo(to)} 바꾼다. 사용자 결정`;
+	const ends = to === "완료" || to === "중단";
+	const reason = to === "중단" ? stoppedReason(opts.result ?? "") : "";
+	const title = same ? `리뷰: ${to} 유지` : to === "중단" && reason ? `상태 변경: ${from} → 중단 (${reason})` : `상태 변경: ${from} → ${to}`;
+	const next = ends ? `없음 (${to}, Archive Box로 옮김)` : "미확인";
+	const decision = same
+		? `${to} 상태를 계속 유지한다. 사용자 확인 (${STALE_DAYS_LABEL} 리뷰)`
+		: to === "중단"
+			? `프로젝트를 끝내지 않고 중단한다${reason ? `. 이유: ${reason}` : ""}. 사용자 결정`
+			: `상태를 ${from}에서 ${withRo(to)} 바꾼다. 사용자 결정`;
+	const result = to === "완료" && opts.result ? `완료. ${opts.result}` : to === "중단" ? (reason ? stoppedResult(reason) : "중단") : `status: ${to}`;
 	return {
 		entry: {
 			date: today,
 			title,
-			context: opts.review ? `${STALE_DAYS_LABEL} 넘게 갱신이 없어 "계속 / 보류 / 종료"를 물음` : "MyLogs Project Folders 화면에서 사용자가 상태를 바꿈",
-			done: same ? "허브 `updated` 갱신" : `허브 \`status\`를 ${withRo(to)} 변경${to === "완료" ? ", 폴더를 Archive Box로 옮김" : ""}`,
-			result: to === "완료" && opts.result ? `완료. ${opts.result}` : `status: ${to}`,
+			context: opts.review ? `${STALE_DAYS_LABEL} 넘게 갱신이 없어 "계속 / 보류 / 중단"을 물음` : "MyLogs Project Folders 화면에서 사용자가 상태를 바꿈",
+			done: same ? "허브 `updated` 갱신" : `허브 \`status\`를 ${withRo(to)} 변경${ends ? ", 폴더를 Archive Box로 옮김" : ""}`,
+			result,
 			decision: `${decision}`,
 			open: "없음",
 			next,
@@ -539,7 +560,7 @@ export function statusChangeTexts(p: Project, to: string, today: string, opts: {
 		},
 		recent: title,
 		decision,
-		change: `${p.id} ${same ? `${to} 유지 확인` : `상태 ${from} → ${to}`}${to === "완료" && !same ? ", 「완료」 표로 옮김" : ""} ${PLUGIN_MARK}`,
+		change: `${p.id} ${same ? `${to} 유지 확인` : `상태 ${from} → ${to}`}${ends && !same ? `${to === "중단" && reason ? ` (${reason})` : ""}, 「완료」 표로 옮김` : ""} ${PLUGIN_MARK}`,
 	};
 }
 

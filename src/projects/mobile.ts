@@ -27,6 +27,8 @@ export interface ProjectsMobileHost {
 	renderList(root: HTMLElement): void;
 	renderTimeline(root: HTMLElement): void;
 	renderCard(parent: HTMLElement, p: Project, showStatus: boolean): void;
+	/** The folded 「중단 n」 line (and its cards when opened). */
+	renderStopped(parent: HTMLElement, stopped: Project[]): void;
 	showTimeline(): void;
 	footText(): string;
 	move(t: ProjectTarget, p: Project): Promise<unknown>;
@@ -61,7 +63,7 @@ export function renderProjectsMobile(h: ProjectsMobileHost): void {
 	if (h.mode === "timeline") h.renderTimeline(root);
 	else if (h.mode === "list") {
 		h.renderList(root);
-		const cards = Array.from(root.querySelectorAll<HTMLElement>(".pf-grid > .pf-card"));
+		const cards = Array.from(root.querySelectorAll<HTMLElement>(".pf-area .pf-grid > .pf-card"));
 		const projects = h.groups().flatMap((g) => g.projects);
 		if (cards.length === projects.length) cards.forEach((c, i) => wireCard(h, c, projects[i]));
 	} else {
@@ -89,6 +91,7 @@ export function renderProjectsMobile(h: ProjectsMobileHost): void {
 			const more = list.createEl("button", { cls: "pf-more", text: col.total > col.cards.length ? `완료 전체 보기 (${col.total})` : "완료 전체 보기", attr: { type: "button" } });
 			more.addEventListener("click", () => h.showTimeline());
 		}
+		if (col.stopped?.length) h.renderStopped(list, col.stopped);
 	}
 	root.createDiv({ cls: "pf-foot", text: h.footText() });
 }

@@ -9,7 +9,7 @@ import { toIsoDate } from "../parser.ts";
 import { cleanFolder, type MyLogsSettings } from "../settings.ts";
 import { planNewProject, TEMPLATE_FILES, type TemplateKey, type Templates } from "./create.ts";
 import type { CompleteAnswer } from "./modals.ts";
-import { archiveFolder, hubLocation, hubPath, LOG_DIR, logIndexPath, monthlyLogPath, type NewProjectInput, parseProject, type Project, WORK_DIR } from "./model.ts";
+import { archiveFolder, hubLocation, hubPath, LOG_DIR, logIndexPath, monthlyLogPath, type NewProjectInput, parseProject, type Project, type ProjectEnd, STOPPED, WORK_DIR } from "./model.ts";
 import { goalLinkTexts, goalUnlinkTexts, hubGoalsLinked, hubWithoutGoals, planProjectEdit, type ProjectEdit, removeRegistryRow, renameInProjectText, applyHubEdit } from "./edit.ts";
 import { linkProject, unlinkProject } from "../pinboard/goal-edit.ts";
 import { INDEX_FILE as PINBOARD_INDEX, prependChangeLog } from "../pinboard/index-writer.ts";
@@ -30,6 +30,7 @@ import {
 	REGISTRY_FILE,
 	type RegistryResult,
 	statusChangeTexts,
+	stoppedResult,
 	TEMPLATE_DIR,
 	updateLogIndex,
 	updateProjectAgents,
@@ -154,7 +155,7 @@ async function writeProjectRecord(host: ProjectsHost, p: Project, to: string, to
 				today,
 				status: to,
 				decision: t.decision,
-				...(o.complete ? { completed: o.complete.completed, result: o.complete.result, started: p.started ? undefined : o.complete.started } : {}),
+				...(o.complete ? { completed: o.complete.completed, result: o.complete.result, started: p.started || !o.complete.started ? undefined : o.complete.started } : {}),
 			}),
 		);
 	});
@@ -177,10 +178,15 @@ function report(failed: string[], ok: string): void {
 	else new Notice(ok);
 }
 
-/** 「3-5」 상태 바꾸기 (not 완료) and the "계속" review answer: 「3-4」 1–4. */
+/** 「3-5」 상태 바꾸기 (not 완료 / 중단) and the "계속" review answer: 「3-4」 1–4. */
 export async function changeStatus(host: ProjectsHost, p: Project, to: string, o: { review?: boolean } = {}): Promise<void> {
 	if (p.archived) {
 		new Notice("완료되어 Archive Box에 보관된 프로젝트는 여기서 바꾸지 않아요.");
+		return;
+	}
+	// 완료 · 중단 move the folder to the Archive Box: only through completeProject (「완료하기」 / 「중단하기」).
+	if (to === "완료" || to === STOPPED) {
+		new Notice(`「${to}」는 ${to === STOPPED ? "「중단하기」" : "「완료하기」"}로만 바꿀 수 있어요.`);
 		return;
 	}
 	const today = toIsoDate(new Date());
@@ -202,10 +208,16 @@ export async function changeStatus(host: ProjectsHost, p: Project, to: string, o
 	report(failed, p.status === to ? `「${p.title}」 계속 진행으로 기록했어요.` : `「${p.title}」 ${p.status} → ${to}`);
 }
 
-/** 「3-5」 완료: record, move the folder to the Archive Box, move the registry row to 「완료」. */
+/**
+ * 「3-5」 완료: record, move the folder to the Archive Box, move the registry row to 「완료」.
+ * `ans.end === "중단"` is 「중단하기」 (2026-11-30): the same path with hub `status: 중단`, `completed`
+ * as the end date and the 한 줄 결과 `중단: {이유}` (`stoppedResult`).
+ */
 export async function completeProject(host: ProjectsHost, p: Project, ans: CompleteAnswer, failures?: string[]): Promise<void> {
 	const { app } = host;
 	if (p.archived) return;
+	const end: ProjectEnd = ans.end ?? "완료";
+	if (end === STOPPED) ans = { ...ans, result: stoppedResult(ans.result) };
 	const target = normalizePath(archiveFolder(archiveRoot(host), p.scope, p.name));
 	if (app.vault.getAbstractFileByPath(target)) {
 		failures?.push(`보관 위치 중복: ${target}`);
@@ -221,7 +233,7 @@ export async function completeProject(host: ProjectsHost, p: Project, ans: Compl
 	const today = toIsoDate(new Date());
 	const templates = await loadTemplates(host);
 	// Write before moving: archived originals are not edited (10 Archive Box/AGENTS.md 「5. 금지」).
-	const failed = await writeProjectRecord(host, p, "완료", today, { complete: ans }, templates);
+	const failed = await writeProjectRecord(host, p, end, today, { complete: ans }, templates);
 	if (failed.length) { failures?.push(...failed); report(failed, ""); return; }
 	try {
 		await ensureFolder(app, target.slice(0, target.lastIndexOf("/")));
@@ -229,10 +241,10 @@ export async function completeProject(host: ProjectsHost, p: Project, ans: Compl
 	} catch (err) {
 		console.error("[MyLogs] Project Folders: move to archive failed", err);
 		failures?.push(`보관 이동 실패: ${p.folder}`);
-		new Notice(`MyLogs: 폴더를 Archive Box로 옮기지 못했어요. 허브는 완료로 기록됐어요. 등록부는 바꾸지 않았어요.`);
+		new Notice(`MyLogs: 폴더를 Archive Box로 옮기지 못했어요. 허브는 ${end}로 기록됐어요. 등록부는 바꾸지 않았어요.`);
 		return;
 	}
-	const t = statusChangeTexts(p, "완료", today, { result: ans.result });
+	const t = statusChangeTexts(p, end, today, { result: ans.result });
 	const problem = await editRegistry(
 		host,
 		(text) =>
@@ -253,7 +265,7 @@ export async function completeProject(host: ProjectsHost, p: Project, ans: Compl
 	});
 	if (problem) failed.push(`등록부 (${problem})`);
 	failures?.push(...failed);
-	report(failed, `「${p.title}」 완료. ${target}로 옮겼어요.`);
+	report(failed, `「${p.title}」 ${end}. ${target}로 옮겼어요.`);
 }
 
 /** 「3-2」 새 프로젝트 만들기. Returns the hub path, or null when nothing was created. */

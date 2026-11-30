@@ -1,6 +1,6 @@
 import { type App, Modal, Setting } from "obsidian";
 import { toIsoDate } from "../parser.ts";
-import { KINDS, type NewProjectInput, type Scope, SCOPES, suggestId, validateInput } from "./model.ts";
+import { KINDS, type NewProjectInput, type ProjectEnd, type Scope, SCOPES, suggestId, validateInput } from "./model.ts";
 
 export interface NewProjectOptions {
 	areas: string[];
@@ -135,13 +135,15 @@ export interface CompleteAnswer {
 	result: string;
 	started: string;
 	completed: string;
+	/** How the project ends: 완료 (default) or 중단 (「중단하기」, `result` is the reason). */
+	end?: ProjectEnd;
 }
 
 /**
  * 「3-5」 완료: the 한 줄 결과 (required), plus `started` (when the hub has none) and `completed`.
- * `ending` = the "종료" choice for a stale project (same procedure, different wording).
+ * `stop` = 「중단하기」 (2026-11-30): only the reason (required); the end date is today.
  */
-export function askComplete(app: App, o: { title: string; started: string; ending?: boolean }): Promise<CompleteAnswer | null> {
+export function askComplete(app: App, o: { title: string; started: string; stop?: boolean }): Promise<CompleteAnswer | null> {
 	return new Promise((resolve) => new CompleteModal(app, o, resolve).open());
 }
 
@@ -150,7 +152,7 @@ class CompleteModal extends Modal {
 
 	constructor(
 		app: App,
-		private o: { title: string; started: string; ending?: boolean },
+		private o: { title: string; started: string; stop?: boolean },
 		private resolve: (v: CompleteAnswer | null) => void,
 	) {
 		super(app);
@@ -158,16 +160,19 @@ class CompleteModal extends Modal {
 
 	onOpen(): void {
 		const el = this.contentEl;
+		const stop = !!this.o.stop;
 		this.modalEl.addClass("mylogs-projects-modal");
-		this.setTitle(this.o.ending ? `「${this.o.title}」 종료하기` : `「${this.o.title}」 완료하기`);
+		this.setTitle(stop ? `「${this.o.title}」 중단하기` : `「${this.o.title}」 완료하기`);
 		el.createEl("p", {
 			cls: "mylogs-projects-modal-desc",
-			text: "허브에 완료일과 한 줄 결과를 적고, 폴더째 Archive Box로 옮기고, 등록부의 행을 「완료」 표로 옮겨요.",
+			text: stop
+				? "하지 않기로 한 프로젝트를 끝내요. 허브에 「중단」과 이유를 적고, 폴더째 Archive Box로 옮기고, 등록부의 행을 「완료」 표로 옮겨요(한 줄 결과: 중단: 이유). 완료한 프로젝트로 세지 않아요."
+				: "허브에 완료일과 한 줄 결과를 적고, 폴더째 Archive Box로 옮기고, 등록부의 행을 「완료」 표로 옮겨요.",
 		});
 		const today = toIsoDate(new Date());
-		const v: CompleteAnswer = { result: "", started: this.o.started || today, completed: today };
-		new Setting(el).setName(this.o.ending ? "끝내는 이유 / 결과 한 줄" : "한 줄 결과").addText((t) => {
-			t.setPlaceholder(this.o.ending ? "예: 우선순위가 바뀌어 여기서 마무리" : "예: 강의 첫 판매 12건").onChange((x) => (v.result = x));
+		const v: CompleteAnswer = { result: "", started: stop ? "" : this.o.started || today, completed: today, end: stop ? "중단" : "완료" };
+		new Setting(el).setName(stop ? "중단하는 이유 (한 줄)" : "한 줄 결과").addText((t) => {
+			t.setPlaceholder(stop ? "예: 우선순위가 바뀌어 하지 않기로 함" : "예: 강의 첫 판매 12건").onChange((x) => (v.result = x));
 			t.inputEl.addClass("mylogs-projects-modal-wide");
 			t.inputEl.addEventListener("keydown", (e) => {
 				if (e.key === "Enter" && !e.isComposing) {
@@ -185,24 +190,26 @@ class CompleteModal extends Modal {
 				input.addEventListener("change", () => (v[key] = input.value));
 			});
 		};
-		date("시작일", "started", this.o.started ? undefined : "허브에 시작일이 없어요. 타임라인 막대의 시작이에요.");
-		date("완료일", "completed");
+		if (!stop) {
+			date("시작일", "started", this.o.started ? undefined : "허브에 시작일이 없어요. 타임라인 막대의 시작이에요.");
+			date("완료일", "completed");
+		}
 		const err = el.createDiv({ cls: "mylogs-projects-modal-errors" });
 		const ok = (): void => {
 			const r = v.result.trim();
-			if (!r) return void err.setText("한 줄 결과를 적어 주세요.");
+			if (!r) return void err.setText(stop ? "중단하는 이유를 적어 주세요." : "한 줄 결과를 적어 주세요.");
+			if (stop) return this.finish({ ...v, result: r });
 			if (!/^\d{4}-\d{2}-\d{2}$/.test(v.completed) || !/^\d{4}-\d{2}-\d{2}$/.test(v.started)) return void err.setText("날짜를 골라 주세요.");
 			if (v.started > v.completed) return void err.setText("시작일이 완료일보다 늦어요.");
-			this.finish({ ...v, result: this.o.ending ? `종료: ${r}` : r });
+			this.finish({ ...v, result: r });
 		};
 		new Setting(el)
 			.addButton((b) => b.setButtonText("취소").onClick(() => this.finish(null)))
-			.addButton((b) =>
-				b
-					.setButtonText(this.o.ending ? "종료하고 보관" : "완료하고 보관")
-					.setCta()
-					.onClick(ok),
-			);
+			.addButton((b) => {
+				b.setButtonText(stop ? "중단하고 보관" : "완료하고 보관").onClick(ok);
+				if (stop) b.setWarning();
+				else b.setCta();
+			});
 	}
 
 	private finish(v: CompleteAnswer | null): void {

@@ -26,7 +26,7 @@ import { goalIdProblems, parseGoalIds } from "./edit.ts";
 import { askComplete, askNewProject } from "./modals.ts";
 import { withRo } from "./ops.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
-import { runProjectTarget } from "./mobile-targets.ts";
+import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
 import {
 	buildKanban,
 	columnOf,
@@ -34,16 +34,22 @@ import {
 	groupByArea,
 	hubLocation,
 	isStale,
+	isStopped,
 	KINDS,
 	nameProblem,
 	parseProject,
 	type Project,
+	PROJECT_STATES,
 	PROJECT_STATUSES,
+	type ProjectState,
 	type ProjectStatus,
 	type Scope,
 	SCOPES,
 	type ScopeFilter,
 	STALE_DAYS,
+	stateOf,
+	STOPPED,
+	stoppedProjects,
 	timelineBars,
 	timelineYears,
 } from "./model.ts";
@@ -101,6 +107,8 @@ export class ProjectFoldersView extends ItemView {
 	/** The 할 일 opened under a 마일스톤 row: one outline state each (`project id|ms`). */
 	private milestoneOutlines = new Map<string, OutlineState>();
 	private selectedId: string | null = null;
+	/** 「중단 n」 opened (완료 column / list end): 중단 projects are folded by default. */
+	private showStopped = false;
 	private workspaceComponent: Component | null = null;
 
 	private scheduleRefresh = debounce(() => void this.refresh(), 300, true);
@@ -268,17 +276,27 @@ export class ProjectFoldersView extends ItemView {
 		});
 	}
 
-	private async moveTo(p: Project, to: ProjectStatus, review = false): Promise<void> {
+	private async moveTo(p: Project, to: ProjectState, review = false): Promise<void> {
 		if (!this.canNavigate()) return;
 		if (p.archived || (columnOf(p) === to && !review)) return;
-		if (to === "완료") return this.complete(p, false);
+		if (to === "완료") return this.complete(p);
+		if (to === STOPPED) return this.stop(p);
 		await this.run(() => changeStatus(this.plugin, p, to, { review }));
 	}
 
-	private async complete(p: Project, ending: boolean): Promise<void> {
-		const ans = await askComplete(this.app, { title: p.title, started: p.started, ending });
+	private async complete(p: Project): Promise<void> {
+		if (!this.canNavigate() || p.archived) return;
+		const ans = await askComplete(this.app, { title: p.title, started: p.started });
 		if (!ans) return;
 		await this.run(() => completeProject(this.plugin, p, ans));
+	}
+
+	/** 「중단하기」: the 완료 path with `status: 중단` and a required reason. */
+	private async stop(p: Project): Promise<void> {
+		if (!this.canNavigate() || p.archived) return;
+		const ans = await askComplete(this.app, { title: p.title, started: p.started, stop: true });
+		if (!ans) return;
+		await this.run(() => completeProject(this.plugin, p, { ...ans, end: STOPPED }));
 	}
 
 	/** Sub Goal ids in Pinboard (for the goals field). */
@@ -346,9 +364,9 @@ export class ProjectFoldersView extends ItemView {
 			removes: [`${p.folder}/ (폴더째, 파일 ${count}개)`, `등록부 행: ${p.id} · ${p.title}`],
 			notes,
 			footer: "폴더는 휴지통으로 가서 되살릴 수 있어요. 잘못 만든 프로젝트, 중복, 테스트 데이터를 지울 때 써요.",
-			alt: { label: "종료하고 보관 (기록 남김)", desc: "그만두기로 한 프로젝트면 지우지 말고 종료해서 Archive Box에 보관할 수 있어요." },
+			alt: { label: "중단하고 보관 (기록 남김)", desc: "하지 않기로 한 프로젝트면 지우지 말고 이유를 적어 중단하고 Archive Box에 보관할 수 있어요." },
 		});
-		if (ans === "alt") return this.complete(p, true);
+		if (ans === "alt") return this.stop(p);
 		if (ans === "delete") await this.run(() => deleteProject(this.plugin, p));
 	}
 
@@ -418,7 +436,8 @@ export class ProjectFoldersView extends ItemView {
 			app: this.app, component: this.workspaceComponent, goals: d.goals, elements: d.elements, paths: this.app.vault.getFiles().map(f => f.path), text: d.texts.get(p.id) ?? "",
 			back: () => navigate(() => { this.selectedId = null; this.render(); this.app.workspace.requestSaveLayout(); }),
 			raw: () => this.openHub(p), edit: () => void this.editInfo(p), remove: () => void this.remove(p),
-			status: () => navigate(() => { void (async () => { const picked = await pickTarget(this.app, "프로젝트 상태", PROJECT_STATUSES.map(status => ({ label: status === "완료" ? "완료하고 보관…" : status, status }))); if (picked) await this.moveTo(p, picked.status); })(); }),
+			stop: () => void this.stop(p),
+			status: () => navigate(() => { void (async () => { const picked = await pickTarget(this.app, "프로젝트 상태", PROJECT_STATES.map((status) => ({ label: status === "완료" || status === STOPPED ? statusChoiceLabel(status) : status, status }))); if (picked) await this.moveTo(p, picked.status); })(); }),
 			goal: id => navigate(() => { void this.plugin.openPinboardGoal(id); }),
 			link: () => void this.connectGoal(p), unlink: g => void this.connectGoal(p, g, false), repair: g => void this.connectGoal(p, g),
 			file: path => navigate(() => { const f = this.app.vault.getAbstractFileByPath(path); if (f instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(f); else new Notice(`파일을 찾지 못했어요: ${path}`); }),
@@ -496,6 +515,7 @@ export class ProjectFoldersView extends ItemView {
 			renderList: (root) => this.renderList(root, d()),
 			renderTimeline: (root) => this.renderTimeline(root, d()),
 			renderCard: (parent, p, showStatus) => this.renderCard(parent, p, todayIso(), showStatus),
+			renderStopped: (parent, stopped) => this.renderStopped(parent, stopped, todayIso(), false),
 			showTimeline: () => this.setMode("timeline"),
 			footText: () => `원본: ${activeRoot(this.plugin)}/<개인|회사>/ · 완료: ${archiveRoot(this.plugin)}/ · 허브 ${d().projects.length}개`,
 			// The same call as the kanban column drop (dropZone).
@@ -552,7 +572,7 @@ export class ProjectFoldersView extends ItemView {
 			if (stale) {
 				const bar = root.createDiv({ cls: "pf-notice" });
 				setIcon(bar.createSpan({ cls: "pf-notice-icon" }), "hourglass");
-				bar.appendText(`진행 중인데 ${STALE_DAYS}일 넘게 갱신이 없는 프로젝트가 ${stale}개 있어요. 카드에서 계속 / 보류 / 종료를 골라 주세요.`);
+				bar.appendText(`진행 중인데 ${STALE_DAYS}일 넘게 갱신이 없는 프로젝트가 ${stale}개 있어요. 카드에서 계속 / 보류 / 중단을 골라 주세요.`);
 			}
 		}
 	}
@@ -585,7 +605,29 @@ export class ProjectFoldersView extends ItemView {
 				setIcon(more.createSpan({ cls: "pf-btn-icon" }), "arrow-right");
 				more.addEventListener("click", () => this.setMode("timeline"));
 			}
+			if (col.stopped?.length) this.renderStopped(c, col.stopped, today, false);
 		}
+	}
+
+	/**
+	 * 중단 projects: one folded line 「중단 n」 (2026-11-30); opened, their cards dimmed. Not mixed
+	 * into the 완료 cards and never counted as finished.
+	 */
+	private renderStopped(parent: HTMLElement, stopped: Project[], today: string, showStatus: boolean): void {
+		if (!stopped.length) return;
+		const box = parent.createDiv({ cls: `pf-stopped${this.showStopped ? " is-open" : ""}` });
+		const head = box.createEl("button", { cls: "pf-stopped-head", attr: { type: "button", "aria-expanded": String(this.showStopped) } });
+		setIcon(head.createSpan({ cls: "pf-btn-icon" }), this.showStopped ? "chevron-down" : "chevron-right");
+		head.appendText(`중단 ${stopped.length}`);
+		tip(head, this.showStopped ? "중단한 프로젝트를 접어요" : "하지 않기로 하고 보관한 프로젝트예요. 완료로 세지 않아요.");
+		head.addEventListener("click", () => {
+			if (!this.canNavigate()) return;
+			this.showStopped = !this.showStopped;
+			this.render();
+		});
+		if (!this.showStopped) return;
+		const list = box.createDiv({ cls: showStatus ? "pf-grid pf-stopped-cards" : "pf-stopped-cards" });
+		for (const p of stopped) this.renderCard(list, p, today, showStatus);
 	}
 
 	private dropZone(el: HTMLElement, status: ProjectStatus): void {
@@ -627,13 +669,14 @@ export class ProjectFoldersView extends ItemView {
 
 	private renderCard(parent: HTMLElement, p: Project, today: string, showStatus: boolean): void {
 		const stale = isStale(p, today);
-		const card = parent.createDiv({ cls: `pf-card${stale ? " is-stale" : ""}${p.archived ? " is-archived" : ""}` });
+		const stopped = isStopped(p);
+		const card = parent.createDiv({ cls: `pf-card${stale ? " is-stale" : ""}${p.archived ? " is-archived" : ""}${stopped ? " is-stopped" : ""}` });
 		const cover = this.coverUrl(p);
 		if (cover) card.createDiv({ cls: "pf-cover" }).createEl("img", { attr: { src: cover, alt: "", loading: "lazy" } });
 
 		const meta = card.createDiv({ cls: "pf-meta" });
 		meta.createSpan({ cls: `pf-scope is-${p.scope === "회사" ? "work" : "personal"}`, text: p.scope || "?" });
-		if (showStatus) meta.createSpan({ cls: `pf-status st-${columnOf(p)}`, text: columnOf(p) });
+		if (showStatus) meta.createSpan({ cls: `pf-status st-${stateOf(p)}`, text: stateOf(p) });
 		if (p.kind) meta.createSpan({ cls: "pf-kind", text: p.kind });
 
 		const name = card.createEl("h3", { cls: "pf-name" }).createEl("button", { text: p.title, attr: { type: "button", title: "프로젝트 관리" } });
@@ -651,7 +694,7 @@ export class ProjectFoldersView extends ItemView {
 		renderMilestones(card, p, ms, (change, expected) => saveMilestone(this.plugin, p, expected, change, todayIso()), () => this.refresh(), m => { void this.openProject(p.id).then(ok => { if(ok)this.scheduleStates.get(p.id)?.select?.({kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}); }); }, (el,m) => scheduleSource(el,this.plugin,{kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}));
 
 		const foot = card.createDiv({ cls: "pf-card-foot" });
-		if (p.archived && p.completed) foot.createSpan({ text: `완료 ${dotDate(p.completed)}` });
+		if (p.archived && p.completed) foot.createSpan({ text: `${stopped ? "중단" : "완료"} ${dotDate(p.completed)}` });
 		else {
 			const days = daysSinceUpdate(p, today);
 			foot.createSpan({ text: p.updated ? `갱신 ${dotDate(p.updated)}` : "갱신 기록 없음" });
@@ -664,7 +707,7 @@ export class ProjectFoldersView extends ItemView {
 			const btns = ask.createDiv({ cls: "pf-stale-btns" });
 			this.btn(btns, "계속", () => void this.moveTo(p, "진행", true), { label: "계속 진행 (갱신일 기록)" });
 			this.btn(btns, "보류", () => void this.moveTo(p, "보류", true));
-			this.btn(btns, "종료", () => void this.complete(p, true), { label: "종료하고 보관" });
+			this.btn(btns, "중단", () => void this.stop(p), { label: "중단하고 보관 (이유를 적어요)" });
 		}
 
 		card.addEventListener("contextmenu", (e) => {
@@ -716,6 +759,7 @@ export class ProjectFoldersView extends ItemView {
 						.onClick(() => void this.moveTo(p, st)),
 				);
 			}
+			menu.addItem((i) => i.setTitle("중단하기…").setIcon("circle-slash").onClick(() => void this.stop(p)));
 		}
 		menu.showAtMouseEvent(e);
 	}
@@ -726,7 +770,8 @@ export class ProjectFoldersView extends ItemView {
 		if (!d.projects.length) return this.renderEmpty(root);
 		const today = todayIso();
 		const groups = groupByArea(d.projects, this.filter, d.pinAreas);
-		if (!groups.length) root.createDiv({ cls: "pf-empty" }).createDiv({ cls: "pf-empty-title", text: `${this.filter} 프로젝트가 없어요` });
+		const stopped = stoppedProjects(d.projects, this.filter);
+		if (!groups.length && !stopped.length) root.createDiv({ cls: "pf-empty" }).createDiv({ cls: "pf-empty-title", text: `${this.filter} 프로젝트가 없어요` });
 		for (const g of groups) {
 			const sec = root.createDiv({ cls: "pf-area" });
 			const h = sec.createEl("h2", { cls: "pf-area-name" });
@@ -735,6 +780,8 @@ export class ProjectFoldersView extends ItemView {
 			const grid = sec.createDiv({ cls: "pf-grid" });
 			for (const p of g.projects) this.renderCard(grid, p, today, true);
 		}
+		// 중단: folded at the end, not inside the area groups.
+		this.renderStopped(root.createDiv({ cls: "pf-stopped-section" }), stopped, today, true);
 	}
 
 	// ── 완료 타임라인 ──

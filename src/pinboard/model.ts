@@ -421,6 +421,35 @@ export function buildBoard(goals: Goal[]): Board {
 	return { cards: ordered.map((m) => ({ main: m, subs: byParent.get(m.id) ?? [] })), orphans, areas, mains, subs };
 }
 
+/**
+ * Ended Sub Goals kept off the board (2026-11-30). With 「끝난 목표」 off, a Sub Goal that ended
+ * (achieved · partial · missed · dropped) under a Main that has not ended is not shown; its Main
+ * shows 「종료된 하위 목표 n」 instead. Main id → the hidden Subs (empty when `showEnded`).
+ * The board itself keeps every Sub: rollups (`x/y 달성`, progress) and writes still need them.
+ */
+export function hiddenEndedSubs(board: Pick<Board, "cards">, showEnded: boolean): Map<string, Goal[]> {
+	const out = new Map<string, Goal[]>();
+	if (showEnded) return out;
+	for (const { main, subs } of board.cards) {
+		if (isEnded(main.status)) continue;
+		const ended = subs.filter((s) => isEnded(s.status));
+		if (ended.length) out.set(main.id, ended);
+	}
+	return out;
+}
+
+/** The Subs of a card that are shown (all but `hiddenEndedSubs`). */
+export function visibleSubs(card: MainCard, hidden: Map<string, Goal[]>): Goal[] {
+	const h = hidden.get(card.main.id);
+	return h ? card.subs.filter((s) => !h.includes(s)) : card.subs;
+}
+
+/** 「끝난 목표 n」: ended Mains, plus ended Subs whose Main has not ended (hidden on their own). */
+export function endedGoalCount(goals: Pick<Goal, "id" | "type" | "status" | "parent">[]): number {
+	const mainEnded = new Map(goals.filter((g) => g.type === "main-goal").map((g) => [g.id, isEnded(g.status)]));
+	return goals.filter((g) => isEnded(g.status) && (g.type === "main-goal" || (g.type === "sub-goal" && !mainEnded.get(g.parent)))).length;
+}
+
 // ───────────────────────── 채워 넣을 칸 ─────────────────────────
 
 export interface MissingField {

@@ -153,13 +153,14 @@ test("project targets: every other column for a live card; none for an archived 
 	const t = projectStatusTargets({ status: "진행", archived: false });
 	assert.deepEqual(
 		t.map((x) => x.status),
-		["후보", "대기", "보류", "완료"],
+		["후보", "대기", "보류", "완료", "중단"],
 	);
 	assert.equal(t.find((x) => x.status === "완료")?.label, "완료하고 보관…");
+	assert.equal(t.find((x) => x.status === "중단")?.label, "중단하기…");
 	assert.deepEqual(projectStatusTargets({ status: "완료", archived: true }), []);
 	assert.deepEqual(
 		projectStatusTargets({ status: "이상한 값", archived: false }).map((x) => x.status),
-		["진행", "대기", "보류", "완료"],
+		["진행", "대기", "보류", "완료", "중단"],
 		"an unknown status sits in 후보 (columnOf)",
 	);
 	const calls: unknown[][] = [];
@@ -169,5 +170,6 @@ test("project targets: every other column for a live card; none for an archived 
 		["P", "대기"],
 		["P", "보류"],
 		["P", "완료"],
+		["P", "중단"],
 	]);
 });

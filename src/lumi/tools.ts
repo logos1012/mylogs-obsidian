@@ -471,7 +471,7 @@ export const LUMI_TOOLS: LumiTool[] = [
 	},
 	{
 		name: "project_status",
-		description: "프로젝트 상태 바꾸기: 후보 | 진행 | 대기 | 보류. 완료는 프로젝트 화면에서 회고와 함께 한다.",
+		description: "프로젝트 상태 바꾸기: 후보 | 진행 | 대기 | 보류. 완료는 project_complete, 하지 않기로 했으면 project_stop(중단)으로 한다.",
 		shape: { project: z.string().describe("프로젝트 id 또는 이름"), status: z.enum(["후보", "진행", "대기", "보류"]) },
 		async run(ctx, a) {
 			const { p } = await findProject(ctx, String(a.project));

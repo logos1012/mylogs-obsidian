@@ -4,7 +4,7 @@
  * stay as the screen leaves them, and 「되돌리기」 works (the recording host). Destroying or closing
  * things (delete, complete, discard) shows a card first.
  *
- *   Projects   project_edit · project_complete · project_delete · project_milestone
+ *   Projects   project_edit · project_complete · project_stop · project_delete · project_milestone
  *   Goals      goal_progress (current · status · health · 진척 기록) · goal_link · goal_delete
  *   Calendars  desk_item (done · day · week · letgo · split · drawer · future · edit · delete · event cancel · side)
  *              wall_item (done · letgo · cancel · month · edit · delete · side · to Desk)
@@ -167,8 +167,25 @@ export const MORE_TOOLS: LumiTool[] = [
 		},
 	},
 	{
+		name: "project_stop",
+		description: "프로젝트 중단하고 보관(확인 카드). 끝까지 하지 않기로 한 프로젝트 — 완료(project_complete)와 다르고 완료한 프로젝트로 세지 않는다. reason은 중단하는 이유 한 줄(필수, 사용자가 말한 것). 허브 status: 중단, 등록부 한 줄 결과는 「중단: 이유」.",
+		shape: { project: z.string(), reason: z.string().min(1) },
+		big: () => true,
+		async preview(ctx, a) {
+			const { p } = await projectBy(ctx, String(a.project));
+			if (p.archived) throw new Error("이미 보관된 프로젝트예요.");
+			return { title: `프로젝트 중단: ${p.title}`, lines: [`이유 · ${String(a.reason)}`, "10 Archive Box/Projects로 보관해요. 완료로 세지 않아요."] };
+		},
+		async run(ctx, a) {
+			const { p } = await projectBy(ctx, String(a.project));
+			if (p.archived) throw new Error("이미 보관된 프로젝트예요.");
+			await completeProject(ctx.host, p, { result: String(a.reason), started: p.started, completed: ctx.today, end: "중단" });
+			return `「${p.title}」을(를) 중단하고 보관했어요.`;
+		},
+	},
+	{
 		name: "project_delete",
-		description: "프로젝트 지우기(확인 카드). 폴더는 휴지통으로(복구 가능), 등록부 행과 목표 연결이 빠진다. 끝난 일이면 project_complete를 쓴다.",
+		description: "프로젝트 지우기(확인 카드). 폴더는 휴지통으로(복구 가능), 등록부 행과 목표 연결이 빠진다. 끝난 일이면 project_complete, 하지 않기로 한 일이면 project_stop을 쓴다.",
 		shape: { project: z.string() },
 		big: () => true,
 		async preview(ctx, a) {

@@ -13562,3 +13562,74 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 .mylogs-wall-calendar.is-inbox-drag .wc-month:not(.is-past) {
 	background: color-mix(in srgb, var(--interactive-accent) 5%, transparent);
 }
+
+/* ───────── Projects: 「중단」 (2026-11-30) — folded under 완료, cards dimmed ───────── */
+.mylogs-projects .pf-stopped {
+	margin-top: 8px;
+}
+.mylogs-projects .pf-stopped-section .pf-stopped {
+	margin-top: 18px;
+}
+.mylogs-projects .pf-stopped-head {
+	font: inherit;
+	font-size: 12px;
+	height: 28px;
+	padding: 0 6px;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.mylogs-projects .pf-stopped-head:hover {
+	color: var(--text-normal);
+}
+.mylogs-projects .pf-stopped-head svg {
+	width: 13px;
+	height: 13px;
+}
+.mylogs-projects .pf-stopped-cards {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 6px;
+}
+.mylogs-projects .pf-stopped-cards.pf-grid {
+	display: grid;
+}
+.mylogs-projects .pf-card.is-stopped {
+	opacity: 0.6;
+}
+.mylogs-projects .pf-card.is-stopped:hover {
+	opacity: 0.85;
+}
+.mylogs-projects .pf-status.st-중단 {
+	color: var(--text-muted);
+	text-decoration: line-through;
+}
+
+/* ───────── Pinboard: 끝난 하위 목표 (2026-11-30) — hidden by default, dimmed when shown ───────── */
+.mylogs-pinboard .pb-row.is-sub.is-ended {
+	opacity: 0.6;
+}
+.mylogs-pinboard .pb-row.pb-ended-subs {
+	min-height: 30px;
+}
+.mylogs-pinboard button.pb-ended-subs-btn {
+	font: inherit;
+	font-size: 12px;
+	height: 24px;
+	padding: 0 8px;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+.mylogs-pinboard button.pb-ended-subs-btn:hover {
+	color: var(--text-normal);
+	text-decoration: underline;
+}
