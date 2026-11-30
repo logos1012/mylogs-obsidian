@@ -10,6 +10,8 @@
  * Reached from a week card in `./mobile.ts`.
  */
 
+import { splitTitle } from "../title.ts";
+import { hoverCard } from "../ui/hovercard.ts";
 import { setIcon } from "obsidian";
 import type { Side } from "../side.ts";
 import { addDays } from "../parser.ts";
@@ -52,7 +54,11 @@ export function appendPadTasks(cell: HTMLElement, tasks: PadTask[], toggle: (t: 
 	for (const t of tasks) {
 		const li = ul.createEl("li", { cls: `dc-it dc-k-task dc-s-${t.done ? "done" : "scheduled"}${t.side === "회사" ? " is-work" : ""}` });
 		const sym = li.createSpan({ cls: "dc-sym is-clickable", attr: { role: "checkbox", "aria-checked": String(t.done), tabindex: "0" } });
-		li.createSpan({ cls: "dc-body", text: t.text });
+		// 제목만 한 줄; the whole line on hover (`제목 — 세부`, 2026-11-30).
+		const parts = splitTitle(t.text);
+		li.createSpan({ cls: "dc-body" }).createSpan({ cls: "dc-txt", text: parts.title });
+		if (parts.detail) li.addClass("has-detail");
+		hoverCard(li, () => ({ title: parts.title, detail: parts.detail, rows: [["자리", `Daily Pad ${t.side === "회사" ? "회사" : "개인"} 할 일`]] }));
 		sym.addEventListener("click", (e) => {
 			e.stopPropagation();
 			li.addClass("is-pending");
