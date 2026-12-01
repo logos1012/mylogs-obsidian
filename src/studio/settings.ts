@@ -11,6 +11,7 @@
 
 import { type App, Notice, requestUrl, Setting } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
+import type { MyLogsSettings } from "../settings.ts";
 import { resultBody, type SendKey } from "./model.ts";
 import { DEFAULT_S3_PREFIX, isS3Ready, listObjects, type S3Config, type Send } from "./s3.ts";
 
@@ -35,7 +36,7 @@ export function saveSecrets(app: App, s: StudioSecrets): void {
 	app.saveLocalStorage(KEY, s);
 }
 
-export function s3Config(plugin: MyLogsPlugin): S3Config {
+export function s3Config(plugin: { app: App; settings: MyLogsSettings }): S3Config {
 	const st = plugin.settings.studio;
 	const sec = loadSecrets(plugin.app);
 	return { bucket: st.s3Bucket.trim(), region: st.s3Region.trim(), prefix: st.s3Prefix.trim().replace(/^\/+|\/+$/g, ""), accessKeyId: sec.s3KeyId.trim(), secretAccessKey: sec.s3Secret.trim() };
@@ -94,4 +95,65 @@ export function renderStudioSettings(el: HTMLElement, plugin: MyLogsPlugin): voi
 	text("링크드인 키 (x-studio-key)", "값이 있으면 링크드인·스레드·인스타그램 예약·취소 POST에 헤더 x-studio-key 로 붙여요. 비우면 헤더를 안 보내요. 이 기기에만 저장", () => sec.studioKey, (v) => ((sec.studioKey = v), saveSec()), true);
 	text("스레드 접수 주소", "스레드 「예약 보내기」·「예약 취소」가 POST 할 곳. 비어 있으면 보내지 않아요. 링크드인과 같은 x-studio-key 를 붙여요.", () => sec.threadsIntake, (v) => ((sec.threadsIntake = v), saveSec()), true, "https://….execute-api.….amazonaws.com/…");
 	text("인스타그램 웹훅", "API Gateway → Lambda", () => sec.webhook.ig, (v) => ((sec.webhook.ig = v), saveSec()), true, "https://….execute-api.….amazonaws.com/…");
+}
+
+/** 「유튜브」 tab settings (vault paths, the 발행 요일 hint, plan lengths, Higgsfield CLI). */
+export function renderYoutubeSettings(el: HTMLElement, plugin: MyLogsPlugin): void {
+	const y = plugin.settings.youtube;
+	new Setting(el).setName("콘텐츠 스튜디오 · 유튜브").setHeading();
+	el.createEl("p", { cls: "setting-item-description", text: "유튜브 탭이 읽고 쓰는 노트 자리와 달력 계산. 스토리보드·썸네일 이미지는 볼트에 넣지 않고 위 S3 폴더 아래 youtube/에 올려요." });
+	const path = (name: string, desc: string, key: "expFolder" | "talkFolder" | "expTemplate" | "talkTemplate") =>
+		new Setting(el)
+			.setName(name)
+			.setDesc(desc)
+			.addText((t) =>
+				t.setValue(y[key]).onChange(async (v) => {
+					y[key] = v.trim().replace(/^\/+|\/+$/g, "");
+					await plugin.saveSettings();
+				}),
+			);
+	path("실험 노트 폴더", "type: experiment 노트", "expFolder");
+	path("하고 싶은 말 노트 폴더", "type: talk 노트", "talkFolder");
+	path("실험 노트 템플릿", "새 실험 노트를 만들 때 쓰는 틀 (.md)", "expTemplate");
+	path("하고 싶은 말 템플릿", "새 하고 싶은 말 노트의 틀 (.md)", "talkTemplate");
+	const num = (name: string, desc: string, key: "spanDays" | "planLeadDays" | "target") =>
+		new Setting(el)
+			.setName(name)
+			.setDesc(desc)
+			.addText((t) => {
+				t.inputEl.type = "number";
+				t.setValue(String(y[key])).onChange(async (v) => {
+					const n = Math.round(Number(v));
+					if (Number.isFinite(n) && n >= 0) {
+						y[key] = n;
+						await plugin.saveSettings();
+					}
+				});
+			});
+	num("실험 기간 (일)", "달력에 놓으면 시작일 = 발행일 − 이 날수 (한 달 + 편집). 기본 35", "spanDays");
+	num("기획 마감 (시작 며칠 전)", "기획 마감 = 시작일 − 이 날수. 기본 7", "planLeadDays");
+	num("동시 진행 실험 목표", "요약 줄의 n/목표. 기본 12", "target");
+	const DOW = ["일", "월", "화", "수", "목", "금", "토"];
+	const days = new Setting(el).setName("발행 요일 (힌트)").setDesc("달력에 「발행 요일」로 흐리게 보여 줄 뿐, 아무 날에나 놓을 수 있어요.");
+	DOW.forEach((label, i) =>
+		days.addToggle((t) => {
+			t.setTooltip(label)
+				.setValue(y.publishDays.includes(i))
+				.onChange(async (on) => {
+					y.publishDays = on ? [...new Set([...y.publishDays, i])].sort() : y.publishDays.filter((d) => d !== i);
+					await plugin.saveSettings();
+				});
+			t.toggleEl.setAttr("aria-label", label);
+			t.toggleEl.insertAdjacentText("beforebegin", label);
+		}),
+	);
+	new Setting(el)
+		.setName("Higgsfield CLI 경로")
+		.setDesc("스토리보드 그리기(데스크톱). nano_banana_flash, 약 1.5크레딧/장. 기본 /opt/homebrew/bin/higgsfield")
+		.addText((t) =>
+			t.setValue(y.higgsfieldPath).onChange(async (v) => {
+				y.higgsfieldPath = v.trim();
+				await plugin.saveSettings();
+			}),
+		);
 }

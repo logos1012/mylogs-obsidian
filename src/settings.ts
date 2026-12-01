@@ -2,7 +2,7 @@ import { App, PluginSettingTab, Setting } from "obsidian";
 import type MyLogsPlugin from "./main.ts";
 import { asSideMode, type SideMode } from "./side.ts";
 import { DEFAULT_S3_PREFIX, migrateS3Prefix } from "./studio/s3.ts";
-import { renderStudioSettings } from "./studio/settings.ts";
+import { renderStudioSettings, renderYoutubeSettings } from "./studio/settings.ts";
 
 export interface SectionNames {
 	pending: string;
@@ -115,7 +115,39 @@ export interface MyLogsSettings {
 	studioAiHash: Record<string, string>;
 	/** 콘텐츠 스튜디오 connections that are not secret (keys, webhook addresses, and x-studio-key stay in this device's local storage). */
 	studio: { s3Bucket: string; s3Region: string; s3Prefix: string };
+	/** 콘텐츠 스튜디오 「유튜브」 tab: note folders and templates (vault paths), 발행 요일 hint (0 = 일), plan lengths, Higgsfield CLI. */
+	youtube: YoutubeSettings;
 }
+
+export interface YoutubeSettings {
+	expFolder: string;
+	talkFolder: string;
+	expTemplate: string;
+	talkTemplate: string;
+	/** Weekdays shown as 「발행 요일」 on the calendar (a hint only), 0 = Sunday. */
+	publishDays: number[];
+	/** start = publish − spanDays (한 달 + 편집). */
+	spanDays: number;
+	/** plan_by = start − planLeadDays. */
+	planLeadDays: number;
+	/** 동시 진행 실험 target. */
+	target: number;
+	/** Higgsfield CLI (a node script). */
+	higgsfieldPath: string;
+}
+
+const YT_PROJECT = "05 Project Folders/개인/실험 영상 제작 체계 만들기";
+export const DEFAULT_YOUTUBE: YoutubeSettings = {
+	expFolder: `${YT_PROJECT}/01 초안/실험`,
+	talkFolder: `${YT_PROJECT}/01 초안/하고 싶은 말`,
+	expTemplate: `${YT_PROJECT}/99 작업실/15 템플릿/실험 노트.md`,
+	talkTemplate: `${YT_PROJECT}/99 작업실/15 템플릿/하고 싶은 말 노트.md`,
+	publishDays: [1, 3, 5],
+	spanDays: 35,
+	planLeadDays: 7,
+	target: 12,
+	higgsfieldPath: "/opt/homebrew/bin/higgsfield",
+};
 
 export const DEFAULT_SETTINGS: MyLogsSettings = {
 	dailyPadFolder: "04 Daily Pad",
@@ -180,6 +212,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	studioDays: 7,
 	studioAiHash: {},
 	studio: { s3Bucket: "", s3Region: "ap-northeast-2", s3Prefix: DEFAULT_S3_PREFIX },
+	youtube: { ...DEFAULT_YOUTUBE, publishDays: [...DEFAULT_YOUTUBE.publishDays] },
 };
 
 export function mergeSettings(saved: unknown): MyLogsSettings {
@@ -198,9 +231,17 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 			s3Prefix: migrateS3Prefix(s.studio && "s3Prefix" in s.studio ? s.studio.s3Prefix : undefined),
 		},
 		studioAiHash: { ...(s.studioAiHash ?? {}) },
+		youtube: mergeYoutube(s.youtube),
 		myLifeCollapsed: { ...(s.myLifeCollapsed ?? {}) },
 		projectFolderExpanded: { ...(s.projectFolderExpanded ?? {}) },
 	};
+}
+
+function mergeYoutube(y: Partial<YoutubeSettings> | undefined): YoutubeSettings {
+	const out = { ...DEFAULT_YOUTUBE, ...(y ?? {}) };
+	const days = Array.isArray(y?.publishDays) ? y!.publishDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : DEFAULT_YOUTUBE.publishDays;
+	const pos = (n: unknown, d: number) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : d);
+	return { ...out, publishDays: [...days], spanDays: pos(out.spanDays, 35), planLeadDays: pos(out.planLeadDays, 7), target: pos(out.target, 12) || 12 };
 }
 
 /** Saved settings from before 2026-10-28 still name the task section 「오늘 할 일」. */
@@ -416,6 +457,7 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		section("결정 대기", "pending", "이 섹션이 파일에 있을 때만 화면 맨 위에 보입니다.");
 
 		renderStudioSettings(containerEl, this.plugin);
+		renderYoutubeSettings(containerEl, this.plugin);
 
 		new Setting(containerEl).setName("편집").setHeading();
 		new Setting(containerEl)

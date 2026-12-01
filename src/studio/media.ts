@@ -12,7 +12,7 @@ import { isVideo } from "./model.ts";
 const ACCEPT = "image/*,video/*,.heic,.pdf";
 
 /** Upload local files; returns their addresses in order (failed ones are left out with a Notice). */
-export async function uploadFiles(plugin: MyLogsPlugin, files: File[], onStep?: (msg: string) => void, gate?: (f: File) => string | null): Promise<string[]> {
+export async function uploadFiles(plugin: MyLogsPlugin, files: File[], onStep?: (msg: string) => void, gate?: (f: File) => string | null, keyFor?: (f: File, prefix: string) => string): Promise<string[]> {
 	const c = s3Config(plugin);
 	if (!isS3Ready(c)) {
 		new Notice("설정 › 콘텐츠 스튜디오에서 S3 버킷과 키를 넣어 주세요.", 8000);
@@ -28,7 +28,7 @@ export async function uploadFiles(plugin: MyLogsPlugin, files: File[], onStep?: 
 		onStep?.(`${f.name} 올리는 중… (${i + 1}/${files.length})`);
 		try {
 			const buf = await f.arrayBuffer();
-			out.push(await putObject(c, obsidianSend, uploadKey(c, f.name), buf, f.type || mimeOf(f.name)));
+			out.push(await putObject(c, obsidianSend, keyFor ? keyFor(f, c.prefix) : uploadKey(c, f.name), buf, f.type || mimeOf(f.name)));
 		} catch (e) {
 			new Notice(`${f.name}: ${e instanceof Error ? e.message : String(e)}`, 10000);
 		}

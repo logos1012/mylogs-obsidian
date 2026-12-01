@@ -81,11 +81,13 @@ import {
 } from "./store.ts";
 import { s3Config } from "./settings.ts";
 import { publicPrefix } from "./s3.ts";
+import { YoutubeScreen } from "./youtube-view.ts";
+import { isYoutubePath } from "./youtube-store.ts";
 
 export const VIEW_TYPE_STUDIO = "mylogs-studio";
 
-type Tab = "home" | "board" | "sched";
-const TABS: [Tab, string][] = [["home", "원고"], ["board", "보드"], ["sched", "예약"]];
+type Tab = "home" | "board" | "sched" | "yt";
+const TABS: [Tab, string][] = [["home", "원고"], ["board", "보드"], ["sched", "예약"], ["yt", "유튜브"]];
 /** 옛 글감 출처 labels (old posts only). */
 const SRC_LABEL: Record<string, string> = { daily: "Daily Pad", fw: "Flywheel 기록", news: "AI 뉴스", wiki: "LLM Wiki", diary: "Diary", session: "AI 대화", hand: "직접", lumi: "✦ 루미" };
 const CH_MARK: Record<string, string> = { li: "in", th: "@", ig: "◎", yt: "▶", nl: "✉" };
@@ -120,10 +122,13 @@ export class StudioView extends ItemView {
 	private idsChecked = false;
 	private igSlide = 0;
 	private saveBody = debounce(() => void this.flushBody(), 700, true);
+	/** The 「유튜브」 tab (its notes live in the project folder, not under the element). */
+	private yt: YoutubeScreen;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
 		this.plugin = plugin;
+		this.yt = new YoutubeScreen({ plugin, hush: (ms) => this.hush(ms), rerender: () => this.render(), refresh: () => this.refresh() });
 	}
 
 	getViewType(): string {
@@ -137,6 +142,7 @@ export class StudioView extends ItemView {
 	}
 	lumiItem(): string | undefined {
 		if (this.ms?.d) return `원고 「${this.ms.d.title}」 (${this.ms.path})`;
+		if (this.tab === "yt" && !this.editing) return this.yt.lumiItem();
 		return this.draft ? `${this.draft.channel.name} 게시물 「${this.draft.title}」` : "퍼스널 브랜딩 콘텐츠 스튜디오";
 	}
 
@@ -153,7 +159,7 @@ export class StudioView extends ItemView {
 				later();
 				return;
 			}
-			if ([f.path, old ?? ""].some((p) => p.startsWith(`${root}/`) || p.startsWith(this.plugin.settings.flywheelPath + "/"))) later();
+			if ([f.path, old ?? ""].some((p) => p.startsWith(`${root}/`) || p.startsWith(this.plugin.settings.flywheelPath + "/") || (p && isYoutubePath(this.plugin, p)))) later();
 		};
 		this.registerEvent(this.app.vault.on("modify", (f) => watch(f)));
 		this.registerEvent(this.app.vault.on("create", (f) => watch(f)));
@@ -171,6 +177,7 @@ export class StudioView extends ItemView {
 		await this.ms?.flush();
 		this.ms?.stop();
 		this.nlBusy?.abort.abort();
+		this.yt.stop();
 		await this.flushBody();
 		this.contentEl.empty();
 	}
@@ -190,6 +197,12 @@ export class StudioView extends ItemView {
 				if (await ensureIds(this.plugin, d)) return void this.refresh();
 			}
 			this.d = d;
+			try {
+				await this.yt.load();
+			} catch (e) {
+				console.error("[MyLogs] youtube load failed", e);
+			}
+			if (seq !== this.seq) return;
 			if (this.editing) {
 				const p = d?.posts.find((x) => x.path === this.editing);
 				if (!p) this.editing = null;
@@ -322,6 +335,7 @@ export class StudioView extends ItemView {
 		this.renderHead(root, d);
 		if (this.tab === "home") this.renderHome(root, d);
 		else if (this.tab === "board") this.renderBoard(root, d);
+		else if (this.tab === "yt") this.yt.render(root);
 		else this.renderSched(root, d);
 		this.contentEl.scrollTop = scroll;
 	}
@@ -354,7 +368,7 @@ export class StudioView extends ItemView {
 		for (const [k, label] of TABS) {
 			const b = tabs.createEl("button", { cls: k === this.tab ? "is-on" : "", attr: { type: "button" } });
 			b.appendText(label);
-			const n = k === "board" ? d.posts.filter((p) => p.stage !== "발행").length : 0;
+			const n = k === "board" ? d.posts.filter((p) => p.stage !== "발행").length : k === "yt" ? this.yt.dueCount() : 0;
 			if (n) b.createSpan({ cls: "st-n", text: String(n) });
 			b.addEventListener("click", () => {
 				this.tab = k;
