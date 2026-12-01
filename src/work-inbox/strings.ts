@@ -5,14 +5,17 @@
 
 const ko = {
 	tab: "업무함",
-	eyebrow: "Projects · 회사 업무함",
-	title: "회사 업무함",
+	eyebrow: "Projects · 업무함",
+	/** 모드별 제목: 회사 → 회사 업무함, 개인 → 개인 업무함, 전체 → 업무함. */
+	titleFor: (sides: string[]) => (sides.length === 1 ? `${sides[0]} 업무함` : "업무함"),
+	kindFor: (side: string) => `${side} 업무 요청`,
 	active: "진행 중",
 	weekly: "매주",
 	ended: "끝남",
 	search: "제목 · 요청자 · series 검색",
 	allSeries: "모든 series",
 	empty: "아직 업무함에 건이 없어요.",
+	emptyFor: (sides: string[]) => (sides.length === 1 ? `아직 ${sides[0]} 업무함에 건이 없어요. 「이 업무 접수해 줘」로 넣거나 폴더에 노트를 만들어요.` : "아직 업무함에 건이 없어요."),
 	noMatch: "찾는 건이 없어요.",
 	noDue: "마감 없음",
 	received: "받은 파일",
@@ -66,7 +69,7 @@ const ko = {
 	conflict: "노트나 등록부가 그새 바뀌었어요. 덮어쓰지 않았어요. 다시 열어 확인해 주세요.",
 	readOnlyReceived: "받은 파일은 원본이라 화면에서 고치거나 지우지 않아요.",
 	desktopOnly: "데스크톱에서만 돼요.",
-	foot: (root: string, n: number) => `원본: ${root}/ · 건 ${n}개`,
+	foot: (roots: string[], n: number) => `원본: ${roots.map((r) => `${r}/`).join(" · ")} · 건 ${n}개`,
 	issues: "형식 확인",
 	weeklyNone: "기록 칸이 아직 없어요.",
 	calendar: "달력",

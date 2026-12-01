@@ -19,7 +19,7 @@ import { setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
 import { cleanFolder } from "../settings.ts";
 import { type CalRef, openRefs } from "./calendar.ts";
 import { isEnded, prependRegistryLog, ro, RECEIVED_DIR, registrySetStatus, statusesFor, SUBMITTED_DIR, setNoteStatus, type WorkRequest } from "./model.ts";
-import type { WorkHost, WorkInboxStore } from "./store.ts";
+import { registryOf, type WorkHost, type WorkInboxStore } from "./store.ts";
 
 export type CalendarChoice = "done" | "cancel" | "keep";
 
@@ -67,14 +67,15 @@ export async function changeRequestStatus(host: WorkHost, store: WorkInboxStore,
 			const now = await io.read(r.path);
 			if (now === null) throw new Error(`노트가 없어요: ${r.path}`);
 			if (before !== null && now !== before) throw new Error("conflict");
-			const reg = await io.read(snap.registryPath);
-			if (reg === null) throw new Error(`등록부가 없어요: ${snap.registryPath}`);
+			const registryPath = registryOf(snap.roots, r).registryPath;
+			const reg = await io.read(registryPath);
+			if (reg === null) throw new Error(`등록부가 없어요: ${registryPath}`);
 			const what = `${r.id} 「${r.title}」 상태 ${prev || "(없음)"} → ${status}${o.by && o.by !== "플러그인" ? ` (${o.by})` : ""}`;
 			const re = registrySetStatus(reg, r, status, today, what);
 			if (!re.ok) throw new Error(re.reason);
 			const writes: Write[] = [
 				{ path: r.path, before: now, after: setNoteStatus(now, status, today) },
-				{ path: snap.registryPath, before: reg, after: re.text },
+				{ path: registryPath, before: reg, after: re.text },
 			];
 			await commitBatch(io, writes);
 		});
@@ -258,7 +259,7 @@ export async function addRequestFiles(host: WorkHost, store: WorkInboxStore, r: 
 		added.push(name);
 	}
 	if (added.length) {
-		const reg = fileAt(host, `${store.root()}/회사 업무함 Index.md`);
+		const reg = fileAt(host, registryOf(store.roots(), r).registryPath);
 		const today = todayIsoLocal();
 		const what = `${r.id} ${kind === "received" ? "받은 파일" : "제출본"} 추가${date ? ` (${date})` : ""}: ${added.join(", ")}${by !== "플러그인" ? ` (${by})` : ""}`;
 		if (reg) await vault.process(reg, (d) => setFrontmatterScalar(prependRegistryLog(d, today, what), "updated", today));

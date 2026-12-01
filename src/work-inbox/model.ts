@@ -11,7 +11,12 @@ import { fromIsoDate, splitLinesKeepEol, stripEol } from "../parser.ts";
 import { setFrontmatterScalar } from "../writer.ts";
 
 export const REQUEST_TYPE = "work-request";
-export const REGISTRY_FILE = "회사 업무함 Index.md";
+/** 업무함은 둘 (2026-12-01): 회사 · 개인. 형식은 같고 등록부만 따로다. */
+export type InboxSide = "회사" | "개인";
+export const INBOX_SIDES: InboxSide[] = ["회사", "개인"];
+export const REGISTRY_FILES: Record<InboxSide, string> = { 회사: "회사 업무함 Index.md", 개인: "개인 업무함 Index.md" };
+/** 회사 업무함 등록부 (옛 이름). */
+export const REGISTRY_FILE = REGISTRY_FILES.회사;
 export const RECEIVED_DIR = "받은 파일";
 export const SUBMITTED_DIR = "제출본";
 export const WEEKLY_DIR = "매주";
@@ -38,6 +43,8 @@ export interface WeeklyRecord {
 }
 
 export interface WorkRequest {
+	/** 어느 업무함 (폴더로 정해진다). */
+	side: InboxSide;
 	path: string;
 	/** The 건 folder (the note's parent). */
 	folder: string;
@@ -131,7 +138,7 @@ export function weeklyRecords(section: string): WeeklyRecord[] {
 }
 
 /** A note → WorkRequest, or null when it isn't `type: work-request`. */
-export function parseRequestNote(path: string, text: string): WorkRequest | null {
+export function parseRequestNote(path: string, text: string, side: InboxSide = "회사"): WorkRequest | null {
 	const fm = parseFrontmatterText(text);
 	if (str(fm.data.type) !== REQUEST_TYPE) return null;
 	const d = fm.data;
@@ -140,6 +147,7 @@ export function parseRequestNote(path: string, text: string): WorkRequest | null
 	const sections = bodySections(fm.body);
 	const name = path.split("/").pop()!.replace(/\.md$/, "");
 	const r: WorkRequest = {
+		side,
 		path,
 		folder: parentOf(path),
 		id: str(d.id),

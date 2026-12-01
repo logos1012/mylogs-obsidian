@@ -18,6 +18,8 @@ test("노트: 단발 건 frontmatter와 섹션", () => {
 	assert.equal(r.series, "동아리 예산 조사");
 	assert.equal(r.project, "");
 	assert.equal(r.weekly, false);
+	assert.equal(r.side, "회사");
+	assert.equal(parseRequestNote("x.md", ONE_NOTE, "개인")!.side, "개인");
 	assert.deepEqual(r.issues, []);
 	assert.match(r.sections.get("작성할 것")!, /C열/);
 	assert.match(r.sections.get("원문")!, /박서연입니다/);

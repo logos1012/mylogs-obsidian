@@ -33,6 +33,8 @@ export interface MyLogsSettings {
 	projectArchiveFolder: string;
 	/** 회사 업무함: 건 `<folder>/<YYYY>/<접수일 제목>/`, 매주 `<folder>/매주/<이름>/`, 등록부 `<folder>/회사 업무함 Index.md`. */
 	workInboxFolder: string;
+	/** 개인 업무함: 회사 업무함과 같은 구조, 등록부 `<folder>/개인 업무함 Index.md`. */
+	personalInboxFolder: string;
 	/** The Drawer file (one file is the whole Drawer: `06 Drawer/AGENTS.md` 「3」). */
 	drawerPath: string;
 	/** My Life root: `<folder>/01 Daily/YYYY/YYYY-MM/`, `02 Weekly/GGGG/`, `03 Monthly/YYYY/`, `04 Yearly/`. */
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	projectFoldersFolder: "05 Project Folders",
 	projectArchiveFolder: "10 Archive Box/Projects",
 	workInboxFolder: "05 Project Folders/회사 업무함",
+	personalInboxFolder: "05 Project Folders/개인 업무함",
 	drawerPath: "06 Drawer/Drawer.md",
 	myLifePath: "08 My Life",
 	myLifeCollapsed: {},
@@ -271,7 +274,7 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		model("Codex 모델", "lumiCodexModel", "예: gpt-5.5");
 
 		new Setting(containerEl).setName("폴더").setHeading();
-		const folder = (name: string, desc: string, key: "dailyPadFolder" | "deskCalendarFolder" | "pinboardFolder" | "wallCalendarFolder" | "projectFoldersFolder" | "projectArchiveFolder" | "workInboxFolder") =>
+		const folder = (name: string, desc: string, key: "dailyPadFolder" | "deskCalendarFolder" | "pinboardFolder" | "wallCalendarFolder" | "projectFoldersFolder" | "projectArchiveFolder" | "workInboxFolder" | "personalInboxFolder") =>
 			new Setting(containerEl)
 				.setName(name)
 				.setDesc(desc)
@@ -291,6 +294,7 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		folder("Project Folders 폴더", "프로젝트 위치: <폴더>/<개인|회사>/<프로젝트명>/ · 등록부·템플릿: <폴더>/99 작업실/", "projectFoldersFolder");
 		folder("완료 프로젝트 보관 폴더", "완료된 프로젝트를 옮기는 곳: <폴더>/<개인|회사>/<프로젝트명>/", "projectArchiveFolder");
 		folder("회사 업무함 폴더", "건 위치: <폴더>/<YYYY>/<접수일 제목>/ · 매주: <폴더>/매주/<이름>/ · 등록부: <폴더>/회사 업무함 Index.md", "workInboxFolder");
+		folder("개인 업무함 폴더", "회사 업무함과 같은 구조 · 등록부: <폴더>/개인 업무함 Index.md", "personalInboxFolder");
 		new Setting(containerEl)
 			.setName("Drawer 파일")
 			.setDesc("보류 · 아이디어 · 프로젝트 후보와 변경 기록이 들어 있는 파일 하나")

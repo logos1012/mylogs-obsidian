@@ -1,5 +1,5 @@
 /**
- * 루미 도구 — 회사 업무함 (2026-12-01): 화면과 같은 코드(`../work-inbox/actions.ts`)를 부른다.
+ * 루미 도구 — 업무함 (회사 · 개인, 2026-12-01): 화면과 같은 코드(`../work-inbox/actions.ts`)를 부른다.
  *   work_request_list   조회 (진행 중 · 매주 · 끝남, 검색)
  *   work_request_status 상태 바꾸기 (노트 + 등록부, 달력 줄은 사용자가 고른 때만)
  *   work_request_open   건 화면 열기
@@ -34,19 +34,20 @@ async function find(ctx: ToolCtx, q: string): Promise<WorkRequest> {
 
 function line(r: WorkRequest, today: string, files?: number): string {
 	const due = effectiveDue(r);
-	return [r.id, r.title, r.requester, r.weekly ? `매주 · 최근 접수 ${effectiveReceived(r) || "-"}` : `접수 ${r.received || "-"}`, due ? `마감 ${due} (${dLabel(due, today)})` : "마감 없음", `상태 ${r.status}`, r.series ? `series ${r.series}` : "", files !== undefined ? `받은 파일 ${files}` : ""].filter(Boolean).join(" · ");
+	return [r.id, `${r.side}`, r.title, r.requester, r.weekly ? `매주 · 최근 접수 ${effectiveReceived(r) || "-"}` : `접수 ${r.received || "-"}`, due ? `마감 ${due} (${dLabel(due, today)})` : "마감 없음", `상태 ${r.status}`, r.series ? `series ${r.series}` : "", files !== undefined ? `받은 파일 ${files}` : ""].filter(Boolean).join(" · ");
 }
 
 export const WORK_TOOLS: LumiTool[] = [
 	{
 		name: "work_request_list",
-		description: "회사 업무함 조회(읽기만). which: active(진행 중, 마감 빠른 순) | weekly(매주) | ended(끝남) | all. query로 제목·요청자·series 검색. 업무함 = 양식·첨부가 오가는 회사 업무 요청(05 Project Folders/회사 업무함). 할 일 정본은 달력 줄 (request:: id).",
-		shape: { which: z.enum(["active", "weekly", "ended", "all"]).optional(), query: z.string().optional() },
+		description: "업무함 조회(읽기만). side: 회사 | 개인 | 전체(기본). which: active(진행 중, 마감 빠른 순) | weekly(매주) | ended(끝남) | all. query로 제목·요청자·series 검색. 업무함 = 양식·첨부가 오가는 업무 요청 — 회사 업무함(05 Project Folders/회사 업무함), 개인 업무함(05 Project Folders/개인 업무함: 학교·관공서·보험 등 개인 서류). 할 일 정본은 달력 줄 (request:: id).",
+		shape: { which: z.enum(["active", "weekly", "ended", "all"]).optional(), side: z.enum(["회사", "개인", "전체"]).optional(), query: z.string().optional() },
 		async run(ctx, a) {
 			const store = storeOf(ctx);
 			const snap = await store.load();
 			const which = String(a.which ?? "active");
-			let list = snap.requests.filter((r) => matchesQuery(r, String(a.query ?? "")));
+			const side = String(a.side ?? "전체");
+			let list = snap.requests.filter((r) => (side === "전체" || r.side === side) && matchesQuery(r, String(a.query ?? "")));
 			if (which === "active") list = sortActive(list.filter((r) => !r.weekly && !isEnded(r.status)));
 			else if (which === "weekly") list = list.filter((r) => r.weekly);
 			else if (which === "ended") list = list.filter((r) => !r.weekly && isEnded(r.status));
@@ -63,7 +64,7 @@ export const WORK_TOOLS: LumiTool[] = [
 	{
 		name: "work_request_status",
 		description:
-			"회사 업무함 건의 상태 바꾸기 — 화면의 상태 고르기와 같은 코드(노트 frontmatter status·updated와 등록부 행·「진행 중」↔「끝남」·변경 기록). 단발: 접수 | 작성 중 | 제출 | 끝 | 취소, 매주: 진행 | 끝. 상태와 달력 줄 체크는 자동으로 같이 바뀌지 않는다: calendar는 기본 keep. 제출·끝이면 사용자에게 「달력 할 일도 완료로 바꿀까요?」를 먼저 묻고 답이 예일 때만 done, 취소면 놓아줌으로 바꿀지 묻고 예일 때만 cancel + why(이유 한 줄). 사용자가 제출했다고 말한 것은 보고됨이다.",
+			"업무함(회사 · 개인) 건의 상태 바꾸기 — 화면의 상태 고르기와 같은 코드(노트 frontmatter status·updated와 등록부 행·「진행 중」↔「끝남」·변경 기록). 단발: 접수 | 작성 중 | 제출 | 끝 | 취소, 매주: 진행 | 끝. 상태와 달력 줄 체크는 자동으로 같이 바뀌지 않는다: calendar는 기본 keep. 제출·끝이면 사용자에게 「달력 할 일도 완료로 바꿀까요?」를 먼저 묻고 답이 예일 때만 done, 취소면 놓아줌으로 바꿀지 묻고 예일 때만 cancel + why(이유 한 줄). 사용자가 제출했다고 말한 것은 보고됨이다.",
 		shape: { request: z.string(), status: z.string(), calendar: z.enum(["keep", "done", "cancel"]).optional(), why: z.string().optional() },
 		big: (a) => ["끝", "취소"].includes(String(a.status)) || (a.calendar !== undefined && a.calendar !== "keep"),
 		async preview(ctx, a) {
@@ -84,7 +85,7 @@ export const WORK_TOOLS: LumiTool[] = [
 	},
 	{
 		name: "work_request_open",
-		description: "회사 업무함 건 화면을 연다(요약·마감·상태·받은 파일·제출본·달력 할 일). request는 id 또는 제목.",
+		description: "업무함(회사 · 개인) 건 화면을 연다(요약·마감·상태·받은 파일·제출본·달력 할 일). request는 id 또는 제목.",
 		shape: { request: z.string() },
 		async run(ctx, a) {
 			const r = await find(ctx, String(a.request));

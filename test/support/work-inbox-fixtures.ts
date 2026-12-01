@@ -123,3 +123,47 @@ export const DESK_LINE = "- [ ] 동아리 예산 조사 제출 — 총무팀 박
 export function deskDec(skeleton: string): string {
 	return skeleton.replace(/(### 2026-12-04\r?\n)/, `$1${DESK_LINE}\n- [ ] 14:00 독서 모임 준비\n`);
 }
+
+/** 개인 업무함 (같은 날 받은 건이라 순번을 이어 씀: R-20261201-2). */
+export const P_ROOT = "05 Project Folders/개인 업무함";
+export const P_DIR = `${P_ROOT}/2026/2026-12-01 방과후 수업 신청서`;
+export const P_PATH = `${P_DIR}/방과후 수업 신청서.md`;
+export const P_REG_PATH = `${P_ROOT}/개인 업무함 Index.md`;
+export const P_NOTE = ONE_NOTE.replace("R-20261201-1", "R-20261201-2")
+	.replace('title: "독서 동아리 예산 조사"', "title: 방과후 수업 신청서")
+	.replace("# 독서 동아리 예산 조사", "# 방과후 수업 신청서")
+	.replace("requester: 박서연 (총무팀)", "requester: 해오름초등학교")
+	.replace("source: 그룹웨어 메일", "source: 앱")
+	.replace("due: 2026-12-04", "due: 2026-12-05")
+	.replace("series: 동아리 예산 조사", "series:");
+export const P_LINE = "- [ ] 방과후 수업 신청서 제출 — 해오름초등학교, 한글 양식 (request:: R-20261201-2)";
+export const P_REGISTRY = `---
+type: index
+folder: ${P_ROOT}
+updated: 2026-12-01
+---
+
+# 개인 업무함 Index
+
+## 기본 정보
+- 이름: 김하루
+
+## 진행 중
+
+| id | 제목 | 요청자 | 접수 | 마감 | 상태 | series | 경로 |
+|---|---|---|---|---|---|---|---|
+| R-20261201-2 | 방과후 수업 신청서 | 해오름초등학교 | 2026-12-01 | 2026-12-05 | 접수 |  | ${P_DIR} |
+
+## 매주
+
+| id | 이름 | 요청자 | 최근 접수 | 최근 마감 | 상태 | 경로 |
+|---|---|---|---|---|---|---|
+
+## 끝남
+
+| id | 제목 | 요청자 | 접수 | 마감 | 상태 | series | 경로 |
+|---|---|---|---|---|---|---|---|
+
+## 변경 기록
+- 2026-12-01: 개인 업무함 시작 (Aside)
+`;

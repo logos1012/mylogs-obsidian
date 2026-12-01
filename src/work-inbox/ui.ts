@@ -14,6 +14,7 @@ import { addRequestFiles, calendarQuestion, changeRequestStatus, type CalendarCh
 import { type CalRef, openRefs } from "./calendar.ts";
 import { dLabel, daysLeft, effectiveDue, effectiveReceived, groupEndedByYear, isEnded, matchesQuery, sameSeries, sortActive, statusesFor, type WorkRequest } from "./model.ts";
 import type { FileEntry, InboxSnapshot, WorkHost, WorkInboxStore } from "./store.ts";
+import type { InboxSide } from "./model.ts";
 import { S } from "./strings.ts";
 
 export interface InboxUiHost extends WorkHost {
@@ -69,12 +70,15 @@ function statusPill(parent: HTMLElement, status: string): HTMLElement {
 
 // ───────────────────────── 목록 ─────────────────────────
 
-export function renderInboxList(root: HTMLElement, h: InboxUiHost, snap: InboxSnapshot, st: InboxListState): void {
+/** `sides`: 회사 모드 → ["회사"], 개인 → ["개인"], 전체 → both (cards then carry 회사 / 개인). */
+export function renderInboxList(root: HTMLElement, h: InboxUiHost, snap: InboxSnapshot, st: InboxListState, sides: InboxSide[] = ["회사", "개인"]): void {
+	const mine = snap.requests.filter((r) => sides.includes(r.side));
+	const both = sides.length > 1;
 	const wrap = root.createDiv({ cls: `wi-list${mobile() ? " is-phone" : ""}` });
 	const tools = wrap.createDiv({ cls: "wi-tools" });
 	const search = tools.createEl("input", { cls: "wi-search", attr: { type: "search", placeholder: S.search, "aria-label": S.search } });
 	search.value = st.query;
-	const series = [...new Set(snap.requests.map((r) => r.series).filter(Boolean))].sort();
+	const series = [...new Set(mine.map((r) => r.series).filter(Boolean))].sort();
 	const sel = tools.createEl("select", { cls: "dropdown wi-series", attr: { "aria-label": S.series } });
 	sel.createEl("option", { text: S.allSeries, attr: { value: "" } });
 	for (const s of series) sel.createEl("option", { text: s, attr: { value: s } });
@@ -82,9 +86,9 @@ export function renderInboxList(root: HTMLElement, h: InboxUiHost, snap: InboxSn
 	const body = wrap.createDiv({ cls: "wi-list-body" });
 	const draw = () => {
 		body.empty();
-		const shown = snap.requests.filter((r) => matchesQuery(r, st.query) && (!st.series || r.series === st.series));
-		if (!snap.requests.length) {
-			body.createDiv({ cls: "pf-empty wi-empty", text: S.empty });
+		const shown = mine.filter((r) => matchesQuery(r, st.query) && (!st.series || r.series === st.series));
+		if (!mine.length) {
+			body.createDiv({ cls: "pf-empty wi-empty", text: S.emptyFor(sides) });
 			return;
 		}
 		if (!shown.length) body.createDiv({ cls: "pf-empty wi-empty", text: S.noMatch });
@@ -95,13 +99,13 @@ export function renderInboxList(root: HTMLElement, h: InboxUiHost, snap: InboxSn
 			const sec = body.createDiv({ cls: "wi-section" });
 			sec.createEl("h2", { text: `${S.active} ${active.length}` });
 			const grid = sec.createDiv({ cls: "wi-cards" });
-			for (const r of active) card(grid, r, h, snap);
+			for (const r of active) card(grid, r, h, snap, both);
 		}
 		if (weekly.length) {
 			const sec = body.createDiv({ cls: "wi-section" });
 			sec.createEl("h2", { text: `${S.weekly} ${weekly.length}` });
 			const grid = sec.createDiv({ cls: "wi-cards" });
-			for (const r of weekly) card(grid, r, h, snap);
+			for (const r of weekly) card(grid, r, h, snap, both);
 		}
 		if (ended.length) {
 			const sec = body.createDiv({ cls: "wi-section is-ended" });
@@ -116,7 +120,7 @@ export function renderInboxList(root: HTMLElement, h: InboxUiHost, snap: InboxSn
 				});
 				if (!open) continue;
 				const grid = sec.createDiv({ cls: "wi-cards" });
-				for (const r of rs) card(grid, r, h, snap);
+				for (const r of rs) card(grid, r, h, snap, both);
 			}
 		}
 		if (snap.issues.length) {
@@ -134,14 +138,15 @@ export function renderInboxList(root: HTMLElement, h: InboxUiHost, snap: InboxSn
 		draw();
 	});
 	draw();
-	wrap.createDiv({ cls: "pf-foot", text: S.foot(snap.root, snap.requests.length) });
+	wrap.createDiv({ cls: "pf-foot", text: S.foot(snap.roots.filter((x) => sides.includes(x.side)).map((x) => x.root), mine.length) });
 }
 
-function card(parent: HTMLElement, r: WorkRequest, h: InboxUiHost, snap: InboxSnapshot): void {
+function card(parent: HTMLElement, r: WorkRequest, h: InboxUiHost, snap: InboxSnapshot, showSide: boolean): void {
 	const ended = r.weekly ? r.status === "끝" : isEnded(r.status);
 	const quiet = r.weekly || ended;
 	const c = parent.createDiv({ cls: `pf-card wi-card${ended ? " is-archived" : ""}`, attr: { role: "button", tabindex: "0" } });
 	const meta = c.createDiv({ cls: "pf-meta" });
+	if (showSide) meta.createSpan({ cls: `pf-scope is-${r.side === "회사" ? "work" : "personal"}`, text: r.side });
 	statusPill(meta, r.status);
 	if (r.weekly) meta.createSpan({ cls: "pf-kind", text: S.weekly });
 	if (r.series) meta.createSpan({ cls: "pf-kind wi-series-tag", text: r.series });
@@ -179,7 +184,7 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	// 매주 노트의 지난 마감은 「지남」이 아니다 (주마다 끝난다): 색은 단발 건에만.
 	const ended = r.weekly ? true : isEnded(r.status);
 	const head = page.createDiv({ cls: "pf-workspace-head wi-head" });
-	head.createDiv({ cls: "pf-workspace-meta", text: [r.weekly ? `회사 업무 요청 · ${r.repeat || S.weekly}` : "회사 업무 요청", r.source, r.id].filter(Boolean).join(" · ") });
+	head.createDiv({ cls: "pf-workspace-meta", text: [r.weekly ? `${S.kindFor(r.side)} · ${r.repeat || S.weekly}` : S.kindFor(r.side), r.source, r.id].filter(Boolean).join(" · ") });
 	const titleRow = head.createDiv({ cls: "pf-workspace-titlerow" });
 	titleRow.createEl("h1", { text: r.title, attr: { tabindex: "-1" } });
 	const pill = titleRow.createEl("button", { cls: `pf-status-pill wi-status st-${r.status.replace(/\s+/g, "")}`, text: `${r.status || "?"} ▾`, attr: { type: "button", "aria-label": S.status } });

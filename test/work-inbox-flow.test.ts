@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { newMonthSkeleton } from "../src/desk/model.ts";
 import { parseRegistry, parseRequestNote } from "../src/work-inbox/model.ts";
-import { ONE_NOTE, ONE_PATH, ONE_DIR, WEEK_NOTE, WEEK_PATH, WEEK_DIR, REGISTRY, REG_PATH, deskDec } from "./support/work-inbox-fixtures.ts";
+import { ONE_NOTE, ONE_PATH, ONE_DIR, WEEK_NOTE, WEEK_PATH, WEEK_DIR, REGISTRY, REG_PATH, deskDec, P_NOTE, P_PATH, P_DIR, P_REG_PATH, P_REGISTRY, P_LINE } from "./support/work-inbox-fixtures.ts";
 
 // Real actions and parsers; only the Obsidian storage adapter is simulated (as in plan-actions.test.ts).
 const temp = mkdtempSync(join(tmpdir(), "mylogs-wi-test-")); after(() => rmSync(temp, { recursive: true, force: true }));
@@ -43,7 +43,10 @@ function vault() {
 	putBin(`${WEEK_DIR}/받은 파일/2026-11-24/출석표 양식.xlsx`, 1000);
 	putBin(`${WEEK_DIR}/받은 파일/2026-11-17/출석표 양식.xlsx`, 1000);
 	put(REG_PATH, REGISTRY);
-	put(DESK, deskDec(newMonthSkeleton(2026, 12, "2026-12-01")));
+	put(DESK, deskDec(newMonthSkeleton(2026, 12, "2026-12-01")).replace(/(### 2026-12-05\r?\n)/, `$1${P_LINE}\n`));
+	put(P_PATH, P_NOTE);
+	putBin(`${P_DIR}/받은 파일/방과후 신청서.hwpx`, 3000);
+	put(P_REG_PATH, P_REGISTRY);
 	put(DESK_INDEX, "---\nupdated: 2026-12-01\n---\n\n## 변경 기록\n");
 	return { host, data, bins, put };
 }
@@ -52,7 +55,10 @@ test("읽기: 노트 2건, 받은 파일, 매주 날짜 폴더, 12월 Desk 줄",
 	const v = vault();
 	const store = new api.WorkInboxStore(v.host);
 	const snap = await store.load();
-	assert.deepEqual(snap.requests.map((r: any) => r.id).sort(), ["R-20261103-1", "R-20261201-1"]);
+	assert.deepEqual(snap.requests.map((r: any) => r.id).sort(), ["R-20261103-1", "R-20261201-1", "R-20261201-2"]);
+	assert.equal(snap.byId.get("R-20261201-1").side, "회사");
+	assert.equal(snap.byId.get("R-20261201-2").side, "개인");
+	assert.deepEqual(snap.roots.map((x: any) => x.registryPath), [REG_PATH, P_REG_PATH]);
 	assert.deepEqual(snap.files.get("R-20261201-1").received.map((f: any) => f.name), ["(양식) 동아리 예산 조사_(팀명).xlsx", "(참고) 3분기 취합본.xlsx"]);
 	assert.equal(snap.files.get("R-20261201-1").received[0].size, 2048);
 	assert.deepEqual(snap.files.get("R-20261103-1").received.map((f: any) => f.group), ["2026-11-24", "2026-11-17"]);
@@ -62,6 +68,7 @@ test("읽기: 노트 2건, 받은 파일, 매주 날짜 폴더, 12월 Desk 줄",
 	assert.equal(refs[0].status, "scheduled");
 	// The registry itself is not a 건.
 	assert.ok(!snap.requests.some((r: any) => r.path === REG_PATH));
+	assert.ok(!snap.requests.some((r: any) => r.path === P_REG_PATH));
 });
 
 test("상태: 작성 중 → 제출(달력 완료 거절) → 끝(등록부 섹션 이동), 다른 줄·본문 그대로", async () => {
@@ -167,7 +174,7 @@ test("루미 work_request_list · status 미리보기", async () => {
 	const ctx: any = { host: v.host, today: "2026-12-01" };
 	const list = api.WORK_TOOLS.find((t: any) => t.name === "work_request_list");
 	const out = await list.run(ctx, { which: "active" });
-	assert.match(out, /R-20261201-1 · 독서 동아리 예산 조사 · 박서연 \(총무팀\) · 접수 2026-12-01 · 마감 2026-12-04 \(D-3\) · 상태 접수 · series 동아리 예산 조사 · 받은 파일 2 · 남은 달력 할 일 1/);
+	assert.match(out, /R-20261201-1 · 회사 · 독서 동아리 예산 조사 · 박서연 \(총무팀\) · 접수 2026-12-01 · 마감 2026-12-04 \(D-3\) · 상태 접수 · series 동아리 예산 조사 · 받은 파일 2 · 남은 달력 할 일 1/);
 	const st = api.WORK_TOOLS.find((t: any) => t.name === "work_request_status");
 	assert.equal(st.big({ status: "끝" }), true);
 	assert.equal(st.big({ status: "작성 중" }), false);
@@ -178,3 +185,41 @@ test("루미 work_request_list · status 미리보기", async () => {
 function openCount(refs: any[]): number {
 	return refs.filter((r) => r.checkbox !== null && r.status === "scheduled").length;
 }
+
+test("개인 업무함: 상태 · 파일은 개인 등록부만 고치고, 달력 줄(#회사 없음)도 같은 길로", async () => {
+	const v = vault();
+	const store = new api.WorkInboxStore(v.host);
+	const companyReg = v.data.get(REG_PATH);
+	const refs = await store.refsOf("R-20261201-2");
+	assert.equal(refs.length, 1);
+	assert.equal(refs[0].where, "Desk 12/05");
+	const r = await api.changeRequestStatus(v.host, store, "R-20261201-2", "제출", { calendar: "done" });
+	assert.ok(r.ok, r.message);
+	assert.match(r.message, /「제출」로 바꿨어요/);
+	assert.match(v.data.get(P_PATH)!, /^status: 제출$/m);
+	assert.equal(parseRegistry(v.data.get(P_REG_PATH)!).rows.find((x) => x.cells[0] === "R-20261201-2")!.get("상태"), "제출");
+	assert.match(v.data.get(P_REG_PATH)!, /- \d{4}-\d{2}-\d{2}: R-20261201-2 「방과후 수업 신청서」 상태 접수 → 제출 \(플러그인\)/);
+	assert.equal(v.data.get(REG_PATH), companyReg, "회사 등록부는 그대로");
+	assert.match(v.data.get(DESK)!, /- \[x\] 방과후 수업 신청서 제출 — 해오름초등학교, 한글 양식 \(request:: R-20261201-2\)\n/);
+	const done = await api.changeRequestStatus(v.host, store, "R-20261201-2", "끝");
+	assert.ok(done.ok);
+	assert.equal(parseRegistry(v.data.get(P_REG_PATH)!).rows.find((x) => x.cells[0] === "R-20261201-2")!.table, "끝남");
+	const req = (await store.load()).byId.get("R-20261201-2");
+	const added = await api.addRequestFiles(v.host, store, req, "submitted", [{ name: "방과후 신청서_김하루.hwpx", data: new ArrayBuffer(5) }], async () => "skip");
+	assert.deepEqual(added, ["방과후 신청서_김하루.hwpx"]);
+	assert.ok(v.bins.has(`${P_DIR}/제출본/방과후 신청서_김하루.hwpx`));
+	assert.match(v.data.get(P_REG_PATH)!, /R-20261201-2 제출본 추가: 방과후 신청서_김하루\.hwpx/);
+	assert.equal(v.data.get(REG_PATH), companyReg);
+});
+
+test("루미 work_request_list: side로 회사 / 개인 나눠 보기", async () => {
+	const v = vault();
+	const ctx: any = { host: v.host, today: "2026-12-01" };
+	const list = api.WORK_TOOLS.find((t: any) => t.name === "work_request_list");
+	const personal = await list.run(ctx, { which: "active", side: "개인" });
+	assert.match(personal, /R-20261201-2 · 개인 · 방과후 수업 신청서 · 해오름초등학교/);
+	assert.doesNotMatch(personal, /R-20261201-1/);
+	const all = await list.run(ctx, { which: "active" });
+	assert.match(all, /R-20261201-1/);
+	assert.match(all, /R-20261201-2/);
+});
