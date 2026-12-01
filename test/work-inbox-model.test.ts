@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRequestNote, parseRegistry, registrySetStatus, setNoteStatus, sortActive, dLabel, isEnded, matchesQuery, sameSeries, groupEndedByYear, requestIdOf, stripRequestField, effectiveDue, prependRegistryLog } from "../src/work-inbox/model.ts";
+import { ro, parseRequestNote, parseRegistry, registrySetStatus, setNoteStatus, sortActive, dLabel, isEnded, matchesQuery, sameSeries, groupEndedByYear, requestIdOf, stripRequestField, effectiveDue, prependRegistryLog } from "../src/work-inbox/model.ts";
 import { scanDesk, scanPad, scanWall, openRefs } from "../src/work-inbox/calendar.ts";
 import { newMonthSkeleton } from "../src/desk/model.ts";
 import { parseItem } from "../src/parser.ts";
@@ -163,4 +163,15 @@ test("업무함 노트는 프로젝트 허브 경로가 아니다 (칸반·리�
 	assert.equal(hubLocation(ONE_PATH, "05 Project Folders", "10 Archive Box/Projects"), null);
 	assert.equal(hubLocation(WEEK_PATH, "05 Project Folders", "10 Archive Box/Projects"), null);
 	assert.equal(hubLocation(`${WI_ROOT}/회사 업무함 Index.md`, "05 Project Folders", "10 Archive Box/Projects"), null);
+});
+
+test("등록부 고치기는 파일 끝 줄바꿈을 지킨다, 조사 「로 / 으로」", () => {
+	const r = parseRequestNote(ONE_PATH, ONE_NOTE)!;
+	const w = registrySetStatus(REGISTRY, r, "작성 중", "2026-12-02", "x");
+	assert.ok(w.ok && w.text.endsWith("\n") && !w.text.endsWith("\n\n"));
+	const noNl = REGISTRY.replace(/\n$/, "");
+	const w2 = registrySetStatus(noNl, r, "끝", "2026-12-02", "x");
+	assert.ok(w2.ok && !w2.text.endsWith("\n"));
+	assert.ok(prependRegistryLog(REGISTRY, "2026-12-02", "y").endsWith("## 변경 기록\n- 2026-12-02: y (플러그인)\n- 2026-12-01: 업무함 시작 (Aside)\n"));
+	assert.deepEqual(["접수", "작성 중", "제출", "끝", "취소", "진행"].map(ro), ["로", "으로", "로", "으로", "로", "으로"]);
 });

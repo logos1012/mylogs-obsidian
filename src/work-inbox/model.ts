@@ -336,6 +336,14 @@ function rowLine(cells: string[]): string {
 	return `| ${cells.map((c) => c.replace(/\|/g, "／")).join(" | ")} |`;
 }
 
+/** 「로」 or 「으로」 after a Korean word (받침 → 으로, ㄹ 받침 → 로). */
+export function ro(word: string): string {
+	const c = word.trim().slice(-1).charCodeAt(0);
+	if (c < 0xac00 || c > 0xd7a3) return "(으)로";
+	const jong = (c - 0xac00) % 28;
+	return jong === 0 || jong === 8 ? "로" : "으로";
+}
+
 /** A registry row (by header names) made from the note — used when the row is missing. */
 export function rowFromNote(r: WorkRequest, headers: string[], vaultFolder: string): string[] {
 	const v: Record<string, string> = {
@@ -397,7 +405,7 @@ export function registrySetStatus(text: string, r: WorkRequest, status: string, 
 		lines.splice(at, 0, rowLine(cells));
 		added = true;
 	}
-	let out = lines.join(eol);
+	let out = lines.join(eol) + (/\r?\n$/.test(text) ? eol : "");
 	out = prependRegistryLog(out, today, what + (added ? " · 등록부에 없던 행을 노트로 만듦" : ""));
 	out = setFrontmatterScalar(out, "updated", today);
 	return { ok: true, text: out, moved, added };
@@ -418,7 +426,7 @@ export function prependRegistryLog(text: string, today: string, what: string): s
 	while (at < lines.length && !lines[at].trim()) at++;
 	if (at >= lines.length || /^##\s/.test(lines[at])) at = h + 1;
 	lines.splice(at, 0, entry);
-	return lines.join(eol);
+	return lines.join(eol) + (/\r?\n$/.test(text) ? eol : "");
 }
 
 // ───────────────────────── 달력 줄의 (request::) ─────────────────────────

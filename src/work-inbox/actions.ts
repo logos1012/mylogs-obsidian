@@ -18,7 +18,7 @@ import { splitLinesKeepEol, stripEol, TASK_LINE_RE } from "../parser.ts";
 import { setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
 import { cleanFolder } from "../settings.ts";
 import { type CalRef, openRefs } from "./calendar.ts";
-import { isEnded, prependRegistryLog, RECEIVED_DIR, registrySetStatus, statusesFor, SUBMITTED_DIR, setNoteStatus, type WorkRequest } from "./model.ts";
+import { isEnded, prependRegistryLog, ro, RECEIVED_DIR, registrySetStatus, statusesFor, SUBMITTED_DIR, setNoteStatus, type WorkRequest } from "./model.ts";
 import type { WorkHost, WorkInboxStore } from "./store.ts";
 
 export type CalendarChoice = "done" | "cancel" | "keep";
@@ -98,7 +98,7 @@ export async function changeRequestStatus(host: WorkHost, store: WorkInboxStore,
 		}
 		store.invalidateAll();
 	}
-	return { ok: true, message: `「${r.title}」 상태를 「${status}」로 바꿨어요.${calendar ? ` 달력 줄 ${calendar}개도 ${o.calendar === "done" ? "완료" : "놓아줌"}으로.` : ""}`, calendar, calendarFailed };
+	return { ok: true, message: `「${r.title}」 상태를 「${status}」${ro(status)} 바꿨어요.${calendar ? ` 달력 줄 ${calendar}개도 ${o.calendar === "done" ? "완료" : "놓아줌"}으로.` : ""}`, calendar, calendarFailed };
 }
 
 /** Does this choice need the 「달력도?」 question? (제출·끝 → 완료, 취소 → 놓아줌, only with open lines.) */
