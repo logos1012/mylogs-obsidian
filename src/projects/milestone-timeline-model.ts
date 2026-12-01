@@ -17,6 +17,17 @@ export function markState(m: Pick<Milestone, "done" | "due">, today: string, rea
 	return dayNum(m.due) - dayNum(today) <= 14 ? "soon" : "planned";
 }
 
+/**
+ * The chart's row order: by 목표일 (earliest on top), like a Gantt chart. Items on the same day keep
+ * the hub's order; items with no 목표일 go last, in the hub's order. The hub and the list keep theirs.
+ */
+export function byDue<T extends Pick<Milestone, "due">>(items: T[]): T[] {
+	return items
+		.map((it, i) => ({ it, i }))
+		.sort((a, b) => (a.it.due && b.it.due ? a.it.due.localeCompare(b.it.due) : a.it.due ? -1 : b.it.due ? 1 : 0) || a.i - b.i)
+		.map((x) => x.it);
+}
+
 /** `D-3`, `오늘`, `5일 지남`, `✓`. */
 export function dueLabel(m: Pick<Milestone, "done" | "due">, today: string, reached = false): string {
 	if (m.done || reached) return "✓";
