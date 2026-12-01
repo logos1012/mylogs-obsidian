@@ -19,6 +19,7 @@ import { registerQuickMemo } from "./memo.ts";
 import { addDays as addDaysIso } from "./parser.ts";
 import { WorkInboxStore } from "./work-inbox/store.ts";
 import { setWorkInboxService } from "./work-inbox/badge.ts";
+import { changeRequestStatus, type StatusOptions, type StatusResult } from "./work-inbox/actions.ts";
 import { todayIsoLocal } from "./desk/model.ts";
 import type { SideMode } from "./side.ts";
 import { syncSideSwitches } from "./ui/nav.ts";
@@ -186,6 +187,11 @@ export default class MyLogsPlugin extends Plugin {
 	async openWorkRequest(id: string): Promise<boolean> {
 		const view = await activateProjectFolders(this);
 		return (await view?.openRequest(id)) ?? false;
+	}
+
+	/** 회사 업무함 상태 바꾸기 — 건 화면의 상태 고르기와 같은 코드 (스크립트 · 점검용 진입점). */
+	async changeWorkRequestStatus(id: string, status: string, o: StatusOptions = {}): Promise<StatusResult> {
+		return changeRequestStatus(this, this.workInbox, id, status, o);
 	}
 
 	async openPinboardGoal(id: string): Promise<void> {
