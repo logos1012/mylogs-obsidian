@@ -14096,3 +14096,124 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 }
 .mylogs-wall-calendar .wc-road-ms-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mylogs-wall-calendar .wc-road-ms-due { flex: none; font-size: 0.92em; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+
+/* ───────── 0.55.0: 회사 업무함 (Project Folders 「업무함」 · 건 화면 · 달력 배지) ───────── */
+.mylogs-req-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin-left: 4px;
+	border-radius: 4px;
+	color: var(--color-blue, #2f6fdf);
+	background: rgba(var(--color-blue-rgb, 47, 111, 223), 0.12);
+	cursor: pointer;
+	vertical-align: -3px;
+}
+.mylogs-req-badge svg { width: 12px; height: 12px; }
+.mylogs-req-badge:hover,
+.mylogs-req-badge:focus-visible { background: rgba(var(--color-blue-rgb, 47, 111, 223), 0.24); outline: none; }
+.mylogs-req-badge.is-overdue { color: var(--color-red, #d33); background: rgba(var(--color-red-rgb, 221, 51, 51), 0.12); }
+.mylogs-req-badge.is-missing { color: var(--color-orange, #d97706); background: rgba(var(--color-orange-rgb, 217, 119, 6), 0.16); outline: 1px dashed var(--color-orange, #d97706); }
+.ml-tl-bn .mylogs-req-badge { width: 15px; height: 15px; margin-left: 3px; vertical-align: -2px; }
+.ml-tl-bn .mylogs-req-badge svg { width: 10px; height: 10px; }
+body.is-mobile .mylogs-req-badge { width: 24px; height: 24px; }
+body.is-mobile .mylogs-req-badge svg { width: 14px; height: 14px; }
+
+/* 목록 */
+.mylogs-projects .wi-tools { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 14px; }
+.mylogs-projects .wi-search { flex: 1 1 260px; min-width: 0; height: 32px; }
+.mylogs-projects .wi-series { height: 32px; }
+.mylogs-projects .wi-section { margin-bottom: 20px; }
+.mylogs-projects .wi-section > h2 { font-size: 13px; font-weight: 700; color: var(--pf-ink-2); margin: 0 0 8px; letter-spacing: 0.02em; }
+.mylogs-projects .wi-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.mylogs-projects .wi-card { cursor: pointer; }
+.mylogs-projects .wi-card:hover { border-color: var(--pf-line-strong); }
+.mylogs-projects .wi-card:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
+.mylogs-projects .wi-card .pf-name { margin: 0; font-size: 14px; line-height: 1.35; }
+.mylogs-projects .wi-card-line { font-size: 12px; color: var(--pf-muted); }
+.mylogs-projects .wi-card-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.mylogs-projects .wi-filecount { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--pf-muted); }
+.mylogs-projects .wi-fc-ic svg { width: 12px; height: 12px; }
+.mylogs-projects .wi-year { display: block; background: none; border: 0; box-shadow: none; padding: 4px 0; font-size: 12px; color: var(--pf-ink-2); cursor: pointer; height: auto; }
+.mylogs-projects .wi-section.is-ended .wi-card { opacity: 0.75; }
+.mylogs-projects .wi-warn { color: var(--color-orange, #d97706); font-weight: 700; padding: 0 4px; }
+.mylogs-projects .wi-empty { padding: 24px; text-align: center; color: var(--pf-muted); }
+
+/* 상태 · 마감 */
+.mylogs-projects .wi-status { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; line-height: 1.6; white-space: nowrap; color: var(--pf-ink-2); border: 1px solid var(--pf-line-strong); }
+.mylogs-projects .wi-status.st-접수 { color: var(--color-blue, #2f6fdf); border-color: currentColor; }
+.mylogs-projects .wi-status.st-작성중 { color: var(--pf-accent); border-color: currentColor; }
+.mylogs-projects .wi-status.st-제출 { color: var(--color-green, #16a34a); border-color: currentColor; }
+.mylogs-projects .wi-status.st-진행 { color: var(--pf-accent); border-color: currentColor; }
+.mylogs-projects .wi-status.st-끝,
+.mylogs-projects .wi-status.st-취소 { color: var(--pf-muted); }
+.mylogs-projects button.pf-status-pill.wi-status { font-size: 12px; padding: 0 12px; border: 0; }
+.mylogs-projects .wi-due { font-size: 11.5px; font-weight: 600; color: var(--pf-ink-2); white-space: nowrap; }
+.mylogs-projects .wi-due.is-none { color: var(--pf-muted); font-weight: 500; }
+.mylogs-projects .wi-due.is-soon { color: var(--color-orange, #d97706); }
+.mylogs-projects .wi-due.is-over { color: var(--color-red, #d33); }
+
+/* 건 화면 */
+.mylogs-projects .wi-page .pf-workspace-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mylogs-projects .wi-nav-acts { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.mylogs-projects .wi-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 8px 0 4px; }
+.mylogs-projects .wi-fact { display: flex; flex-direction: column; gap: 1px; }
+.mylogs-projects .wi-fact-k { font-size: 11px; color: var(--pf-muted); }
+.mylogs-projects .wi-fact-v { font-size: 13.5px; font-weight: 600; color: var(--pf-ink); }
+.mylogs-projects .wi-fact-v .wi-due { font-size: 13.5px; }
+.mylogs-projects .wi-chips { margin-top: 6px; }
+.mylogs-projects .wi-chip { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; border: 0; height: auto; }
+.mylogs-projects .wi-chip-ic svg { width: 12px; height: 12px; }
+.mylogs-projects .wi-block > h2 { display: flex; align-items: center; gap: 8px; }
+.mylogs-projects .wi-fold { background: none; border: 0; box-shadow: none; padding: 0; font-size: 14px; font-weight: 700; color: var(--pf-ink); cursor: pointer; height: auto; }
+.mylogs-projects .wi-files-head { display: flex; align-items: center; gap: 8px; }
+.mylogs-projects .wi-files-head h2 { margin: 0; }
+.mylogs-projects .wi-files-title { font-size: 12px; font-weight: 700; color: var(--pf-ink-2); }
+.mylogs-projects .wi-lock { font-size: 10.5px; color: var(--pf-muted); border: 1px solid var(--pf-line); border-radius: 999px; padding: 0 6px; }
+.mylogs-projects .wi-add { margin-left: auto; }
+.mylogs-projects .wi-file-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mylogs-projects .wi-file { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; width: 100%; height: auto; min-height: 30px; padding: 4px 6px; background: none; border: 0; box-shadow: none; text-align: left; cursor: pointer; border-radius: 6px; }
+.mylogs-projects .wi-file:hover { background: var(--background-modifier-hover); }
+.mylogs-projects .wi-file-ic svg { width: 15px; height: 15px; color: var(--pf-muted); }
+.mylogs-projects .wi-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--pf-ink); }
+.mylogs-projects .wi-file-meta { font-size: 11px; color: var(--pf-muted); white-space: nowrap; }
+.mylogs-projects .wi-files.is-drop { outline: 2px dashed var(--pf-accent); outline-offset: 2px; background: var(--pf-accent-soft); }
+.mylogs-projects .wi-nofile { font-size: 12px; }
+.mylogs-projects .wi-refs { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mylogs-projects .wi-ref { display: flex; align-items: center; gap: 6px; }
+.mylogs-projects .wi-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; min-height: 18px; padding: 0; border-radius: 4px; border: 1.5px solid var(--pf-line-strong); background: var(--pf-paper); box-shadow: none; font-size: 11px; color: var(--pf-muted); cursor: pointer; }
+.mylogs-projects .wi-check.is-done { background: var(--pf-accent); border-color: var(--pf-accent); color: #fff; }
+.mylogs-projects .wi-check.is-done svg { width: 12px; height: 12px; }
+.mylogs-projects .wi-check.is-readonly { cursor: default; border-style: dashed; }
+.mylogs-projects .wi-ref-go { display: flex; gap: 8px; align-items: baseline; flex: 1; min-width: 0; height: auto; padding: 3px 4px; background: none; border: 0; box-shadow: none; text-align: left; cursor: pointer; border-radius: 6px; }
+.mylogs-projects .wi-ref-go:hover { background: var(--background-modifier-hover); }
+.mylogs-projects .wi-ref-where { font-size: 11.5px; color: var(--pf-muted); white-space: nowrap; }
+.mylogs-projects .wi-ref-title { font-size: 13px; color: var(--pf-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mylogs-projects .wi-ref.s-done .wi-ref-title,
+.mylogs-projects .wi-ref.s-cancelled .wi-ref-title { text-decoration: line-through; color: var(--pf-muted); }
+.mylogs-projects .wi-past { list-style: none; margin: 4px 0 0; padding: 0; }
+.mylogs-projects .wi-past-row { display: flex; gap: 8px; align-items: center; width: 100%; height: auto; padding: 4px; background: none; border: 0; box-shadow: none; text-align: left; cursor: pointer; border-radius: 6px; }
+.mylogs-projects .wi-past-row:hover { background: var(--background-modifier-hover); }
+.mylogs-projects .wi-past-date { font-size: 11.5px; color: var(--pf-muted); white-space: nowrap; }
+.mylogs-projects .wi-past-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.mylogs-projects .wi-timeline { display: flex; flex-direction: column; gap: 10px; border-left: 2px solid var(--pf-line); margin-left: 6px; padding-left: 14px; }
+.mylogs-projects .wi-rec { position: relative; background: var(--pf-paper); border: 1px solid var(--pf-line); border-radius: 8px; padding: 10px 12px; }
+.mylogs-projects .wi-rec::before { content: ""; position: absolute; left: -21px; top: 14px; width: 10px; height: 10px; border-radius: 50%; background: var(--pf-accent); border: 2px solid var(--background-primary); }
+.mylogs-projects .wi-rec-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+.mylogs-projects .wi-rec-date { font-weight: 700; font-size: 13px; }
+.mylogs-projects .wi-files-compact { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--pf-line); }
+
+/* 휴대폰: 한 열, 44px 터치 */
+.mylogs-projects .wi-page.is-phone .pf-workspace-layout,
+.mylogs-projects .wi-list.is-phone .wi-cards { display: flex; flex-direction: column; }
+body.is-mobile .mylogs-projects .wi-file,
+body.is-mobile .mylogs-projects .wi-ref-go,
+body.is-mobile .mylogs-projects .wi-past-row,
+body.is-mobile .mylogs-projects .wi-year,
+body.is-mobile .mylogs-projects .wi-search,
+body.is-mobile .mylogs-projects .wi-series { min-height: 44px; }
+body.is-mobile .mylogs-projects .wi-check { width: 28px; height: 28px; min-height: 28px; }
+body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; min-height: 44px; }

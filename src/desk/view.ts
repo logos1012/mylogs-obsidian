@@ -1,3 +1,4 @@
+import { renderRequestBadge } from "../work-inbox/badge.ts";
 import { changeProjectTask, loadProjectTasks, toggleLinkedProjectTask } from "../projects/task-actions.ts";
 import { renderTagChips } from "../ui/tags.ts";
 import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
@@ -919,6 +920,7 @@ export class DeskCalendarView extends ItemView {
 	}
 
 	private finishMeta(body: HTMLElement, meta: HTMLElement, it: DeskItem, warn: string | null): void {
+		renderRequestBadge(meta, it.item.fields, "dc-req");
 		renderTagChips(meta, it.item.tags, "dc-tag");
 		if (it.item.test && this.plugin.settings.showTestMarkers) this.testDot(meta);
 		if (warn) tip(meta.createSpan({ cls: "dc-warnmark", text: "?" }), warn);

@@ -27,6 +27,8 @@ import { askComplete, askNewProject } from "./modals.ts";
 import { withRo } from "./ops.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
 import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
+import { type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
+import { S as WI } from "../work-inbox/strings.ts";
 import {
 	buildKanban,
 	columnOf,
@@ -56,7 +58,7 @@ import {
 
 export const VIEW_TYPE_PROJECT_FOLDERS = "mylogs-project-folders";
 
-export type ProjectsMode = "kanban" | "list" | "timeline";
+export type ProjectsMode = "kanban" | "list" | "timeline" | "inbox";
 const FILTERS: ScopeFilter[] = ["전체", "개인", "회사"];
 const STATUS_HINT: Record<ProjectStatus, string> = {
 	후보: "해 볼까 하는 것",
@@ -110,6 +112,11 @@ export class ProjectFoldersView extends ItemView {
 	/** 「중단 n」 opened (완료 column / list end): 중단 projects are folded by default. */
 	private showStopped = false;
 	private workspaceComponent: Component | null = null;
+	/** 회사 업무함 건 화면 (id), or null. */
+	private requestId: string | null = null;
+	private inboxState: InboxListState = { query: "", series: "", endedOpen: new Set() };
+	private requestStates = new Map<string, RequestState>();
+	private inboxComponent: Component | null = null;
 
 	private scheduleRefresh = debounce(() => void this.refresh(), 300, true);
 
@@ -123,7 +130,8 @@ export class ProjectFoldersView extends ItemView {
 	}
 
 	getDisplayText(): string {
-		return this.mode === "timeline" ? "Project Folders · 완료 타임라인" : "Project Folders";
+		if (this.requestId) return `Project Folders · ${WI.tab}`;
+		return this.mode === "timeline" ? "Project Folders · 완료 타임라인" : this.mode === "inbox" ? `Project Folders · ${WI.title}` : "Project Folders";
 	}
 
 	getIcon(): string {
@@ -131,16 +139,18 @@ export class ProjectFoldersView extends ItemView {
 	}
 
 	getState(): Record<string, unknown> {
-		return { ...super.getState(), mode: this.mode, year: this.year, projectId: this.selectedId };
+		return { ...super.getState(), mode: this.mode, year: this.year, projectId: this.selectedId, requestId: this.requestId };
 	}
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		if (!this.canNavigate()) return;
-		const s = (state ?? {}) as { mode?: unknown; filter?: unknown; year?: unknown; projectId?: unknown };
+		const s = (state ?? {}) as { mode?: unknown; filter?: unknown; year?: unknown; projectId?: unknown; requestId?: unknown };
+		if (typeof s.requestId === "string") this.requestId = s.requestId;
+		else if (s.requestId === null) this.requestId = null;
 		if (typeof s.projectId === "string") this.selectedId = s.projectId;
 		else if (s.projectId === null) this.selectedId = null;
-		if (s.mode === "kanban" || s.mode === "list" || s.mode === "timeline") this.mode = s.mode;
-		if (this.mode !== "timeline") this.boardMode = this.mode;
+		if (s.mode === "kanban" || s.mode === "list" || s.mode === "timeline" || s.mode === "inbox") this.mode = s.mode;
+		if (this.mode === "kanban" || this.mode === "list") this.boardMode = this.mode;
 		if (typeof s.year === "number") this.year = s.year;
 		await super.setState(state, result);
 		this.render();
@@ -154,8 +164,9 @@ export class ProjectFoldersView extends ItemView {
 	private setMode(mode: ProjectsMode): void {
 		if (!this.canNavigate()) return;
 		this.selectedId = null;
+		this.requestId = null;
 		this.mode = mode;
-		if (mode !== "timeline") this.boardMode = mode;
+		if (mode === "kanban" || mode === "list") this.boardMode = mode;
 		this.render();
 		(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
 		this.app.workspace.requestSaveLayout();
@@ -164,7 +175,9 @@ export class ProjectFoldersView extends ItemView {
 	// ── paths ──
 
 	private watched(path: string): boolean {
-		const roots = [activeRoot(this.plugin), archiveRoot(this.plugin), cleanFolder(this.plugin.settings.deskCalendarFolder), cleanFolder(this.plugin.settings.wallCalendarFolder), cleanFolder(this.plugin.settings.pinboardFolder), cleanFolder(this.plugin.settings.flywheelPath)];
+		const roots = [activeRoot(this.plugin), archiveRoot(this.plugin), cleanFolder(this.plugin.settings.deskCalendarFolder), cleanFolder(this.plugin.settings.wallCalendarFolder), cleanFolder(this.plugin.settings.pinboardFolder), cleanFolder(this.plugin.settings.flywheelPath), this.plugin.workInbox.root()];
+		// 건 화면의 할 일은 Daily Pad 줄도 보여 준다.
+		if (this.requestId) roots.push(cleanFolder(this.plugin.settings.dailyPadFolder));
 		return roots.some((r) => path === r || path.startsWith(`${r}/`));
 	}
 
@@ -479,6 +492,9 @@ export class ProjectFoldersView extends ItemView {
 		if (!this.rootEl) return;
 		if (this.scheduleLocked() || this.rootEl.querySelector(".pf-ms-editor, .pf-ms-remove") || [...this.milestoneStates.values()].some(s => s.busy)) return;
 		if (this.workspaceComponent) { this.removeChild(this.workspaceComponent); this.workspaceComponent = null; }
+		if (this.inboxComponent) { this.removeChild(this.inboxComponent); this.inboxComponent = null; }
+		if (this.requestId) return this.renderRequest();
+		if (this.mode === "inbox" && this.filter !== "개인" && this.data) return this.renderInbox();
 		if (this.selectedId && this.data) {
 			const matches = this.data.projects.filter(p => p.id === this.selectedId);
 			if (matches.length === 1) return this.renderProject(this.rootEl, matches[0], this.data);
@@ -492,7 +508,7 @@ export class ProjectFoldersView extends ItemView {
 		if (!d) return;
 		this.renderTop(root, d);
 		if (this.mode === "timeline") this.renderTimeline(root, d);
-		else if (this.mode === "list") this.renderList(root, d);
+		else if (this.mode === "list" || (this.mode === "inbox" && this.boardMode === "list")) this.renderList(root, d);
 		else this.renderKanban(root, d);
 		const foot = root.createDiv({ cls: "pf-foot" });
 		foot.appendText(`원본: ${activeRoot(this.plugin)}/<개인|회사>/ · 완료: ${archiveRoot(this.plugin)}/ · 허브 ${d.projects.length}개`);
@@ -505,7 +521,7 @@ export class ProjectFoldersView extends ItemView {
 			app: this.app,
 			contentEl: this.contentEl,
 			rootEl: this.rootEl,
-			mode: this.mode,
+			mode: this.mode === "inbox" ? this.boardMode : this.mode,
 			loaded: () => !!this.data,
 			projectCount: () => d().projects.length,
 			kanban: () => buildKanban(d().projects, this.filter),
@@ -535,11 +551,88 @@ export class ProjectFoldersView extends ItemView {
 		return b;
 	}
 
+	// ── 회사 업무함 ──
+
+	/** The 건 화면 (`../work-inbox/ui.ts`): from a calendar badge, the 업무함 list or 루미. */
+	async openRequest(id: string): Promise<boolean> {
+		if (!this.canNavigate()) return false;
+		this.plugin.workInbox.invalidateAll();
+		const snap = await this.plugin.workInbox.load();
+		if (!snap.byId.has(id)) { new Notice(WI.notFoundLong(id), 6000); return false; }
+		this.selectedId = null;
+		this.requestId = id;
+		this.render();
+		this.contentEl.scrollTop = 0;
+		(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+		this.app.workspace.requestSaveLayout();
+		return true;
+	}
+
+	private inboxHost(): InboxUiHost {
+		const component = new Component();
+		this.inboxComponent = this.addChild(component);
+		return {
+			app: this.app,
+			settings: this.plugin.settings,
+			component,
+			store: this.plugin.workInbox,
+			today: todayIso,
+			rerender: () => this.render(),
+			openRequest: (id) => void this.openRequest(id),
+			backToList: () => {
+				this.requestId = null;
+				if (this.filter !== "개인") this.mode = "inbox";
+				this.render();
+				(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+				this.app.workspace.requestSaveLayout();
+			},
+			openProject: (id) => void this.openProject(id),
+			canNavigate: () => this.canNavigate(),
+		};
+	}
+
+	/** Render after the inbox notes are read (the first time, a short 「불러오는 중」). */
+	private withSnapshot(draw: (snap: NonNullable<ReturnType<MyLogsPlugin["workInbox"]["peek"]>>) => void): void {
+		const snap = this.plugin.workInbox.peek();
+		if (snap) return draw(snap);
+		this.rootEl.empty();
+		this.rootEl.createDiv({ cls: "pf-empty", text: "업무함을 읽는 중…" });
+		void this.plugin.workInbox.load().then(() => this.render());
+	}
+
+	private renderInbox(): void {
+		this.withSnapshot((snap) => {
+			const root = this.rootEl;
+			root.empty();
+			if (this.data) this.renderTop(root, this.data);
+			renderInboxList(root, this.inboxHost(), snap, this.inboxState);
+		});
+	}
+
+	private renderRequest(): void {
+		this.withSnapshot((snap) => {
+			const id = this.requestId!;
+			const r = snap.byId.get(id);
+			if (!r) {
+				this.requestId = null;
+				new Notice(WI.notFoundLong(id), 6000);
+				this.render();
+				return;
+			}
+			const root = this.rootEl;
+			root.empty();
+			let st = this.requestStates.get(id);
+			if (!st) { st = { rawOpen: false }; this.requestStates.set(id, st); }
+			renderRequestScreen(root, this.inboxHost(), snap, r, st);
+		});
+	}
+
 	private renderTop(root: HTMLElement, d: Loaded): void {
 		const top = root.createDiv({ cls: "pf-top" });
 		const left = top.createDiv();
-		left.createDiv({ cls: "pf-eyebrow", text: this.mode === "timeline" ? "Projects · 완료 타임라인" : "Projects · 프로젝트 폴더" });
-		left.createEl("h1", { text: this.mode === "timeline" ? "완료한 프로젝트" : "Project Folders" });
+		const inbox = this.mode === "inbox" && this.filter !== "개인";
+		left.createDiv({ cls: "pf-eyebrow", text: this.mode === "timeline" ? "Projects · 완료 타임라인" : inbox ? WI.eyebrow : "Projects · 프로젝트 폴더" });
+		left.createEl("h1", { text: this.mode === "timeline" ? "완료한 프로젝트" : inbox ? WI.title : "Project Folders" });
 		const right = top.createDiv({ cls: "pf-right" });
 		const row = right.createDiv({ cls: "pf-controls" });
 
@@ -549,6 +642,8 @@ export class ProjectFoldersView extends ItemView {
 			const seg = row.createDiv({ cls: "pf-seg", attr: { role: "group", "aria-label": "보기" } });
 			this.btn(seg, "칸반", () => this.setMode("kanban"), { icon: "columns-3", active: this.mode === "kanban" });
 			this.btn(seg, "리스트", () => this.setMode("list"), { icon: "list", active: this.mode === "list" });
+			// 회사 업무함: 회사 · 전체 모드에서만 (개인 모드에서는 숨김).
+			if (this.filter !== "개인") this.btn(seg, WI.tab, () => this.setMode("inbox"), { icon: "inbox", active: this.mode === "inbox" });
 		}
 		const seg2 = row.createDiv({ cls: "pf-seg", attr: { role: "group", "aria-label": "개인 / 회사" } });
 		for (const f of FILTERS) {
@@ -566,7 +661,7 @@ export class ProjectFoldersView extends ItemView {
 		if (this.mode !== "timeline") this.btn(row2, "완료 타임라인", () => this.setMode("timeline"), { icon: "gantt-chart" });
 		this.btn(row2, "새 프로젝트", () => void this.newProject(), { icon: "plus", cls: "pf-btn-primary" });
 
-		if (this.mode !== "timeline") {
+		if (this.mode !== "timeline" && this.mode !== "inbox") {
 			const live = d.projects.filter((p) => !p.archived && (this.filter === "전체" || p.scope === this.filter));
 			const stale = live.filter((p) => isStale(p, todayIso())).length;
 			if (stale) {

@@ -13,6 +13,7 @@ import { moment, normalizePath, TFile } from "obsidian";
 import { z } from "zod";
 import type { RecordingHost } from "./recorder.ts";
 import { MORE_TOOLS } from "./tools-more.ts";
+import { WORK_TOOLS } from "./tools-work.ts";
 import { MAIN_SECTION_KEYS } from "../settings.ts";
 import { addDays, findDaySection, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE, toIsoDate } from "../parser.ts";
 import { appendToSection, dailyPadSkeleton, findSection, getSectionContent, sectionLineRange, setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
@@ -679,6 +680,7 @@ export const LUMI_TOOLS: LumiTool[] = [
 
 // Everything else the screens can do (`./tools-more.ts`).
 LUMI_TOOLS.push(...MORE_TOOLS);
+LUMI_TOOLS.push(...WORK_TOOLS);
 
 function projectInput(a: Record<string, unknown>): NewProjectInput {
 	const s = (k: string) => String(a[k] ?? "").trim();

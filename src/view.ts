@@ -1,3 +1,4 @@
+import { badgeRenderedLine, renderRequestBadge } from "./work-inbox/badge.ts";
 import { toggleLinkedProjectTask } from "./projects/task-actions.ts";
 import { HIDDEN_TAGS } from "./ui/tags.ts";
 import { splitTitle } from "./title.ts";
@@ -215,6 +216,8 @@ function renderItem(li: HTMLElement, sl: SourceLine, it: ParsedItem, opts: ItemR
 		if (HIDDEN_TAGS.has(tag)) continue; // #회사: the 회사 칸 / blue bar says it
 		meta.push(metaEl.createSpan({ cls: tag === "마감" ? "ml-tag mylogs-due" : "ml-tag", text: tag === "마감" ? "마감" : `#${tag}` }));
 	}
+	const reqBadge = renderRequestBadge(metaEl, it.fields, "ml-req");
+	if (reqBadge) meta.push(reqBadge);
 	const flywheel = kind === "task" && isFlywheelLine(sl.line);
 	if (it.test && opts.showTest) meta.push(tip(metaEl.createSpan({ cls: "ml-test", text: "test" }), "#test 테스트 데이터"));
 	if (meta.length) body.appendChild(metaEl);
@@ -398,6 +401,7 @@ class SectionPanel {
 			const tl = taskLines.length === boxes.length ? taskLines[n] : undefined;
 			const li = box.closest("li");
 			if (tl && li) decorateFlywheelLine(li, li, tl.line, this.view.flywheelWeek);
+			if (tl && li) badgeRenderedLine(li, tl.line, attachToRow);
 			if (tl && li && (this.key === "today" || this.key === "work") && canDefer(tl.line) && this.view.date >= todayIso()) {
 				this.addDeferButton(li, tl);
 				this.view.padDragSource(li, this.name, tl);
