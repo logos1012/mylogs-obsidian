@@ -2,7 +2,7 @@
 
 버전 번호는 `manifest.json`의 `version`과 같고, 같은 이름의 git 태그와 GitHub Release가 있다(앞에 v를 붙이지 않는다).
 
-## Unreleased
+## 0.58.0 — 2026-12-02
 
 콘텐츠 스튜디오 v5 — 「원고」 (`12 Flywheel/99 작업실/콘텐츠 원고 PRD.md`, `12 Flywheel/AGENTS.md` 「2-1」「3-5」). 재료를 훑어 고르던 방식(글감 소스 → 글감 → 게시물 → 글 증폭)을 멈추고, 던진 한 줄에서 아래에서 위로 만든다.
 
