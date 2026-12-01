@@ -11,7 +11,9 @@
  * It never writes the manuscript or the user's answers. Pure module.
  */
 
-import { splitFm, splitSections, type Section, joinSections } from "./model.ts";
+import { setSection, splitFm, splitSections, type Section } from "./model.ts";
+
+export { setSection };
 
 export const AMP_STEPS = ["왜", "질문", "답", "엮기", "검토", "보완", "완료"] as const;
 export type AmpStep = (typeof AMP_STEPS)[number];
@@ -66,19 +68,6 @@ const trimLines = (lines: string[]) => {
 	while (b > a && !lines[b - 1].trim()) b--;
 	return lines.slice(a, b);
 };
-
-/** Replace (or add, after the last section) one `## heading` section; `match` finds it by prefix. */
-export function setSection(text: string, heading: string, lines: string[] | null, match = heading): string {
-	const { fm, body } = splitFm(text);
-	const head = fm ? `---\n${fm.join("\n")}\n---\n` : "";
-	const secs = splitSections(body);
-	const i = secs.findIndex((s) => s.heading !== null && (s.heading === match || s.heading.startsWith(`${match} `)));
-	if (lines === null) {
-		if (i >= 0) secs.splice(i, 1);
-	} else if (i >= 0) secs[i] = { heading, lines };
-	else secs.push({ heading, lines } as Section);
-	return head + "\n" + joinSections(secs);
-}
 
 const sectionOf = (secs: Section[], name: string) => secs.find((s) => s.heading !== null && (s.heading === name || s.heading.startsWith(`${name} `)));
 

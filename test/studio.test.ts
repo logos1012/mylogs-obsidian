@@ -317,21 +317,20 @@ test("candidates: Flywheel 기록 dated by ### headings; AI 뉴스 by top-level 
 	assert.deepEqual(f.map((x) => [x.text, x.date, x.line]), [["노트 무덤", "2026-01-11", -1]]);
 });
 
-test("루미 search prompt: sessions and AI 뉴스 always, own words vs 자료 quoted differently", () => {
-	const off = DEFAULT_SOURCES.map((s) => ({ ...s, on: s.key !== "news" }));
-	const p = lumiSearchPrompt("동네 서점", off);
-	assert.match(p, /^\[콘텐츠 스튜디오 · 글감 찾기\] 동네 서점/);
-	const own = p.split("\n").find((l) => l.startsWith("- 내 글 소스:"))!;
-	const ref = p.split("\n").find((l) => l.startsWith("- 자료 소스:"))!;
-	assert.match(own, /AI 대화\(10 Archive Box\/Sessions\/\)/);
-	assert.match(own, /Daily Pad\(04 Daily Pad\/\)/);
+test("루미 search prompt (v5): only the targets the user names — nothing is always searched", () => {
+	const p = lumiSearchPrompt("지난주 Daily Pad 로그에서 아침 루틴");
+	assert.match(p, /^\[콘텐츠 스튜디오 · 찾기\] 지난주 Daily Pad 로그에서 아침 루틴/);
+	assert.match(p, /이름을 댄 대상.*에서만 찾아/);
+	assert.match(p, /말하지 않은 곳은 뒤지지 마/);
+	assert.match(p, /대상을 말하지 않았으면 찾지 말고/);
+	assert.doesNotMatch(p, /모두 봐|항상|always/);
+	assert.doesNotMatch(p, /- 내 글 소스:|- 자료 소스:/);
+	const own = p.split("\n").find((l) => l.includes("사용자의 기록"))!;
 	assert.match(own, /사용자\(나\)가 직접 한 말만/);
-	assert.equal(own.match(/10 Archive Box\/Sessions/g)!.length, 1);
-	assert.match(ref, /AI 뉴스\(07 Shelf\/LLM Wiki\/raw\/articles\/ai-news\/\)/);
-	assert.match(ref, /LLM Wiki\(07 Shelf\/LLM Wiki\/wiki\/concepts\/\)/);
+	const ref = p.split("\n").find((l) => l.startsWith("- 자료("))!;
 	assert.match(ref, /\[자료\]/);
-	assert.doesNotMatch(own, /ai-news|LLM Wiki/);
-	assert.match(lumiSearchPrompt("x", []), /AI 뉴스\(07 Shelf\/LLM Wiki\/raw\/articles\/ai-news\/\)/);
+	// the map only helps find a named target
+	assert.match(p, /위치 참고\(대상을 찾을 때만\)/);
 	assert.ok(isReferenceSource({ key: "wiki" }) && !isReferenceSource({ key: "daily" }));
 });
 

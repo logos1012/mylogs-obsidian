@@ -45,7 +45,7 @@ export interface ToolCtx {
 	host: RecordingHost;
 	today: string;
 	/** The plugin, for the few things that are view state, not files (the 개인 / 회사 mode). */
-	plugin?: { setSideMode(m: string): Promise<void> };
+	plugin?: { setSideMode(m: string): Promise<void>; saveSettings?(): Promise<void> };
 }
 
 export interface CardPreview {

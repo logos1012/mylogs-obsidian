@@ -103,10 +103,12 @@ export interface MyLogsSettings {
 	lumiTabs: { id: string; title: string; engine: "claude" | "codex"; model: string; path: string | null; engineSession: string | null }[];
 	lumiActiveTab: string;
 	autosaveDelayMs: number;
-	/** 콘텐츠 스튜디오: candidates hidden with 「안 씀」 (keys from `studio/model.ts`), newest last. */
+	/** 옛 콘텐츠 스튜디오 「글감」 후보 화면 (v5에서 뺌). Kept so saved settings load as they are. */
 	studioDismissed: string[];
-	/** 콘텐츠 스튜디오 「글감」: days of candidates shown (7 · 14 · 30). */
+	/** 옛 「글감」 후보 기간. Unused since v5 (no automatic scanning). */
 	studioDays: number;
+	/** 콘텐츠 스튜디오 「채널로」: post id → hash of the text the AI wrote, to warn before overwriting a post the user edited. Newest last, capped. */
+	studioAiHash: Record<string, string>;
 	/** 콘텐츠 스튜디오 connections that are not secret (keys, webhook addresses, and x-studio-key stay in this device's local storage). */
 	studio: { s3Bucket: string; s3Region: string; s3Prefix: string };
 }
@@ -170,6 +172,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	autosaveDelayMs: 800,
 	studioDismissed: [],
 	studioDays: 7,
+	studioAiHash: {},
 	studio: { s3Bucket: "", s3Region: "ap-northeast-2", s3Prefix: DEFAULT_S3_PREFIX },
 };
 
@@ -188,6 +191,7 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 			// Exact old default `studio` moves to `artifacts/studio`. Other saved prefixes stay. Airtable keys are dropped.
 			s3Prefix: migrateS3Prefix(s.studio && "s3Prefix" in s.studio ? s.studio.s3Prefix : undefined),
 		},
+		studioAiHash: { ...(s.studioAiHash ?? {}) },
 		myLifeCollapsed: { ...(s.myLifeCollapsed ?? {}) },
 		projectFolderExpanded: { ...(s.projectFolderExpanded ?? {}) },
 	};

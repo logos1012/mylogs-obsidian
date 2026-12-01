@@ -1,7 +1,8 @@
 /**
- * 글 증폭's AI calls: one question → one JSON answer, through 루미's engine (the user's own
- * Claude Code / Codex login). No MyLogs tools; reads only; web only for 「근거 찾아 줘」.
- * Desktop only — the engine module is loaded on first use, like 루미.
+ * The studio's AI calls (원고 질문·초안·채널로·뉴스레터 엮기, and the old 글 증폭): one question → one
+ * JSON answer, through 루미's engine (the user's own Claude Code / Codex login). No MyLogs tools;
+ * nothing is written by the AI; web only when asked. Desktop only — the engine module is loaded on
+ * first use, like 루미. Phones get 「데스크톱에서 이어서」.
  */
 
 import { FileSystemAdapter, Platform } from "obsidian";
@@ -10,7 +11,7 @@ import { AMP_SYSTEM, parseJsonReply } from "./amp.ts";
 
 export const ampAvailable = (plugin: MyLogsPlugin) => Platform.isDesktopApp && plugin.app.vault.adapter instanceof FileSystemAdapter;
 
-export async function ampAsk<T>(plugin: MyLogsPlugin, prompt: string, o: { web?: boolean; signal: AbortSignal }): Promise<T> {
+export async function ampAsk<T>(plugin: MyLogsPlugin, prompt: string, o: { web?: boolean; signal: AbortSignal; instructions?: string }): Promise<T> {
 	if (!ampAvailable(plugin)) throw new Error("AI는 데스크톱 앱에서만 쓸 수 있어요.");
 	const { runLumi } = await import("../lumi/engines.ts");
 	const s = plugin.settings;
@@ -22,7 +23,7 @@ export async function ampAsk<T>(plugin: MyLogsPlugin, prompt: string, o: { web?:
 		path: engine === "claude" ? s.lumiClaudePath : s.lumiCodexPath,
 		model: engine === "claude" ? s.lumiClaudeModel : s.lumiCodexModel,
 		vaultPath,
-		instructions: AMP_SYSTEM,
+		instructions: o.instructions ?? AMP_SYSTEM,
 		resume: null,
 		signal: o.signal,
 		tools: { tools: [], call: async () => ({ text: "", isError: true }) },

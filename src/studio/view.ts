@@ -1,11 +1,13 @@
 /**
- * 콘텐츠 스튜디오 (`mylogs-studio`, 「콘텐츠 스튜디오 설계 v3」) — 퍼스널 브랜딩 only, opened from
- * its Flywheel card. Tabs: 글감 · 보드 · 예약 · 소스; a post opens the channel editor in place.
+ * 콘텐츠 스튜디오 (`mylogs-studio`, v5 「콘텐츠 원고 PRD」) — the `workspace: studio` element only,
+ * opened from its Flywheel card. Tabs: 원고 · 보드 · 예약; a 원고 or a post opens in place.
  *
- *   글감   후보 (소스를 훑음, 파일 안 생김) · ✦ 루미에게 찾기 · 글감함
- *   보드   글감 → 초안 → 다듬기 → 미디어 → 예약 → 발행 (끌어서 `stage`)
+ *   원고   던지기 칸 · 이번 주 리듬(월~금) · 이번 주 뉴스레터 · ✦ 루미에게 찾기(말한 곳만) · 지난 원고
+ *   보드   초안 → 다듬기 → 미디어 → 예약 → 발행 (끌어서 `stage`)
  *   예약   주 × 채널 표 + 목록 (보냄 · 발행 · 실패)
- *   소스   글감 소스 등록부
+ *
+ * Nothing is scanned automatically any more (no 글감 후보 · 소스, 2026-12-01 사용자 결정). Old 글감
+ * lines and posts with 글 증폭 sections are read as they are and never rewritten.
  */
 
 import { debounce, ItemView, Menu, moment, Notice, setIcon, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
@@ -16,24 +18,29 @@ import { askForm, confirmDelete } from "../ui/modals.ts";
 import { coverSrc } from "../flywheel/actions.ts";
 import { openLumi } from "../lumi/register.ts";
 import { lumiBus } from "./bus.ts";
-import { AmpScreen } from "./amp-view.ts";
+import { ampAvailable } from "./amp-ai.ts";
+import { DraftScreen, renderFound } from "./draft-view.ts";
+import { aiNewsletter } from "./draft-ai.ts";
+import { draftsOfWeek, isoWeekKey, linkHits, mondayOfIso, addDaysIso, weekdaysOf, type StudioDraft } from "./draft.ts";
+import { createDraft, newsletterEdited, newsletterOf, saveNewsletter } from "./draft-store.ts";
 import { chooseFiles, dropZone, pickMedia, thumb, uploadFiles } from "./media.ts";
 import {
 	blocksNow,
+	canSend,
 	SEND_NOW_BUTTON_CLASS,
 	SEND_NOW_MENU_CLASS,
-	type Candidate,
 	captionOut,
-	type ChannelDef,
 	channelByKey,
 	CHANNELS,
 	charCount,
+	extraSections,
 	fastPollEvery,
 	formatPollSummary,
 	FORMATS,
-	type GlgamLine,
 	HASHTAG_MAX,
 	isStage,
+	lumiSearchPrompt,
+	NO_INTAKE_NOTE,
 	type Post,
 	postProblems,
 	isPartialNote,
@@ -44,10 +51,6 @@ import {
 	SCHEDULE_PRESETS,
 	schedulePresetAt,
 	scheduledInstant,
-	PRIVATE_HINT,
-	type Source,
-	type SourceUnit,
-	lumiSearchPrompt,
 	type Stage,
 	STAGES,
 	strategyPath,
@@ -59,40 +62,35 @@ import {
 	canMoveToNewPost,
 } from "./model.ts";
 import {
-	addManualGlgam,
 	cancelSchedule,
 	channelEndpoint,
-	createPost,
 	moveToNewPost,
 	deletePost,
-	dropGlgam,
 	ensureIds,
-	linkKeyOf,
 	loadStudio,
 	markPublished,
 	openPath,
 	patchPost,
-	pickCandidate,
-	pickedLinks,
 	pollResults,
+	patchSections,
 	quoteOf,
 	renamePost,
-	saveSources,
-	scanCandidates,
 	sendNow,
 	sendSchedule,
 	type StudioData,
 } from "./store.ts";
-import { loadSecrets, s3Config } from "./settings.ts";
+import { s3Config } from "./settings.ts";
 import { publicPrefix } from "./s3.ts";
 
 export const VIEW_TYPE_STUDIO = "mylogs-studio";
 
-type Tab = "glgam" | "board" | "sched" | "src";
-const TABS: [Tab, string][] = [["glgam", "글감"], ["board", "보드"], ["sched", "예약"], ["src", "소스"]];
+type Tab = "home" | "board" | "sched";
+const TABS: [Tab, string][] = [["home", "원고"], ["board", "보드"], ["sched", "예약"]];
+/** 옛 글감 출처 labels (old posts only). */
 const SRC_LABEL: Record<string, string> = { daily: "Daily Pad", fw: "Flywheel 기록", news: "AI 뉴스", wiki: "LLM Wiki", diary: "Diary", session: "AI 대화", hand: "직접", lumi: "✦ 루미" };
-const CH_MARK: Record<string, string> = { li: "in", th: "@", ig: "◎" };
-const ROUTE: Record<string, string> = { li: "API Gateway → Lambda", th: "API Gateway → Threads", ig: "API Gateway → Lambda" };
+const CH_MARK: Record<string, string> = { li: "in", th: "@", ig: "◎", yt: "▶", nl: "✉" };
+const ROUTE: Record<string, string> = { li: "API Gateway → Lambda", th: "API Gateway → Threads", ig: "API Gateway → Lambda", yt: "직접 올림", nl: "직접 보냄" };
+const DOW = ["월", "화", "수", "목", "금"];
 
 const err = (e: unknown) => new Notice(`MyLogs: ${e instanceof Error ? e.message : String(e)}`, 10000);
 const md = (iso: string) => (iso ? moment(iso, "YYYY-MM-DD").format("M/D") : "");
@@ -101,12 +99,18 @@ export class StudioView extends ItemView {
 	plugin: MyLogsPlugin;
 	private rootEl!: HTMLElement;
 	private d: StudioData | null = null;
-	private tab: Tab = "glgam";
+	private tab: Tab = "home";
 	private editing: string | null = null;
 	private draft: Post | null = null;
-	private cands: Candidate[] = [];
-	private srcFilter = "";
-	private q = "";
+	/** The 원고 screen, when one is open. */
+	private ms: DraftScreen | null = null;
+	/** 「하나 더」: show the 던지기 box although today already has a 원고. */
+	private more = false;
+	private throwText = "";
+	private throwTitle = "";
+	/** Any day of the week the 리듬 shows. */
+	private rhythmDay = moment().format("YYYY-MM-DD");
+	private nlBusy: { start: number; abort: AbortController } | null = null;
 	private boardCh = "";
 	private boardKind: "all" | PostStateKind = "all";
 	private week = moment().startOf("isoWeek").format("YYYY-MM-DD");
@@ -132,6 +136,7 @@ export class StudioView extends ItemView {
 		return "pen-tool";
 	}
 	lumiItem(): string | undefined {
+		if (this.ms?.d) return `원고 「${this.ms.d.title}」 (${this.ms.path})`;
 		return this.draft ? `${this.draft.channel.name} 게시물 「${this.draft.title}」` : "퍼스널 브랜딩 콘텐츠 스튜디오";
 	}
 
@@ -154,17 +159,18 @@ export class StudioView extends ItemView {
 		this.registerEvent(this.app.vault.on("create", (f) => watch(f)));
 		this.registerEvent(this.app.vault.on("delete", (f) => watch(f)));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => watch(f, old)));
-		this.register(lumiBus.on(() => this.tab === "glgam" && !this.editing && this.render()));
+		this.register(lumiBus.on(() => (this.ms || (this.tab === "home" && !this.editing)) && this.render()));
 		this.register(() => this.stopFastPoll());
 		this.registerInterval(window.setInterval(() => void this.poll(false), 10 * 60_000));
-		await this.refresh(true);
+		await this.refresh();
 		void this.poll(false);
 	}
 
 	async onClose(): Promise<void> {
 		this.stopFastPoll();
-		await this.amp?.flush();
-		this.amp?.stop();
+		await this.ms?.flush();
+		this.ms?.stop();
+		this.nlBusy?.abort.abort();
 		await this.flushBody();
 		this.contentEl.empty();
 	}
@@ -174,25 +180,24 @@ export class StudioView extends ItemView {
 		this.quiet = Date.now() + ms;
 	}
 
-	async refresh(rescan = false): Promise<void> {
+	async refresh(): Promise<void> {
 		const seq = ++this.seq;
 		try {
 			const d = await loadStudio(this.plugin);
 			if (seq !== this.seq) return;
 			if (d && !this.idsChecked) {
 				this.idsChecked = true;
-				if (await ensureIds(this.plugin, d)) return void this.refresh(rescan);
+				if (await ensureIds(this.plugin, d)) return void this.refresh();
 			}
 			this.d = d;
-			if (d && (rescan || !this.cands.length)) this.cands = await scanCandidates(this.plugin, d, this.plugin.settings.studioDays);
 			if (this.editing) {
 				const p = d?.posts.find((x) => x.path === this.editing);
 				if (!p) this.editing = null;
 				else this.draft = p;
 			}
-			if (this.amp) {
-				if (!d?.posts.some((x) => x.path === this.amp!.path)) this.amp = null;
-				else await this.amp.load();
+			if (this.ms) {
+				await this.ms.load();
+				if (!this.ms.d) this.ms = null;
 			}
 			this.render();
 			this.syncFastPoll();
@@ -210,14 +215,14 @@ export class StudioView extends ItemView {
 		this.fastPoll = null;
 	}
 
-	/** 90s while a sent post is past `scheduled` and still unpublished. Board, editor, and 글 증폭 share this view. */
+	/** 90s while a sent post is past `scheduled` and still unpublished. Board, editor, and 원고 share this view. */
 	private syncFastPoll(): void {
 		const every = this.d ? fastPollEvery(this.d.posts) : null;
 		if (every && this.fastPoll == null) this.fastPoll = window.setInterval(() => void this.poll(false, true), every);
 		else if (!every) this.stopFastPoll();
 	}
 
-	/** Editor header, 글 증폭 header, and the command palette. Same read as the timer. */
+	/** Editor header and the command palette. Same read as the timer. */
 	async readResults(): Promise<void> {
 		if (!this.d) await this.refresh();
 		await this.poll(true);
@@ -236,7 +241,7 @@ export class StudioView extends ItemView {
 		}
 	}
 
-	private async run(fn: () => Promise<unknown>, rescan = false): Promise<void> {
+	private async run(fn: () => Promise<unknown>): Promise<void> {
 		if (this.busy) return;
 		this.busy = true;
 		try {
@@ -246,34 +251,44 @@ export class StudioView extends ItemView {
 		} finally {
 			this.busy = false;
 		}
-		await this.refresh(rescan);
+		await this.refresh();
 	}
 
-	private amp: AmpScreen | null = null;
-
-	async openAmp(path: string): Promise<void> {
+	/** Open a 원고 (`02 산출물/원고/…`) in place. */
+	async openDraft(path: string): Promise<DraftScreen> {
 		await this.flushBody();
-		const a = new AmpScreen(
+		await this.ms?.flush();
+		this.editing = null;
+		this.draft = null;
+		const m = new DraftScreen(
 			{
 				plugin: this.plugin,
+				view: this,
 				hush: (ms) => this.hush(ms),
 				rerender: () => this.render(),
-				readResults: () => void this.readResults(),
+				refresh: () => this.refresh(),
 				exit: () => {
-					this.amp = null;
+					this.ms = null;
+					this.tab = "home";
 					void this.refresh();
 				},
+				openPost: (p) => this.openPost(p),
 			},
 			path,
 		);
-		await a.load();
-		this.amp = a;
+		await m.load();
+		this.ms = m;
 		this.render();
 		this.contentEl.scrollTop = 0;
+		return m;
 	}
 
 	openPost(path: string): void {
-		this.amp = null;
+		if (this.ms) {
+			void this.ms.flush();
+			this.ms.stop();
+		}
+		this.ms = null;
 		this.editing = path;
 		this.draft = this.d?.posts.find((p) => p.path === path) ?? null;
 		this.igSlide = 0;
@@ -294,8 +309,8 @@ export class StudioView extends ItemView {
 			e.createEl("p", { text: "요소 허브 frontmatter에 `workspace: studio`를 적으면 그 요소의 스튜디오가 열려요." });
 			return;
 		}
-		if (this.amp) {
-			this.amp.render(root, d);
+		if (this.ms) {
+			this.ms.render(root, d);
 			this.contentEl.scrollTop = scroll;
 			return;
 		}
@@ -305,10 +320,9 @@ export class StudioView extends ItemView {
 			return;
 		}
 		this.renderHead(root, d);
-		if (this.tab === "glgam") this.renderGlgam(root, d);
+		if (this.tab === "home") this.renderHome(root, d);
 		else if (this.tab === "board") this.renderBoard(root, d);
-		else if (this.tab === "sched") this.renderSched(root, d);
-		else this.renderSources(root, d);
+		else this.renderSched(root, d);
 		this.contentEl.scrollTop = scroll;
 	}
 
@@ -322,23 +336,25 @@ export class StudioView extends ItemView {
 		const sub = t.createDiv({ cls: "st-sub" });
 		const back = sub.createEl("button", { cls: "st-link", text: "← Flywheel", attr: { type: "button" } });
 		back.addEventListener("click", () => void this.leaf.setViewState({ type: "mylogs-flywheel", active: true }));
-		const open = d.glgam.filter((g) => g.mark === " ").length;
 		const wk = moment().startOf("isoWeek");
 		const thisWeek = d.posts.filter((p) => p.scheduled && moment(p.scheduled, "YYYY-MM-DD HH:mm").isSame(wk, "isoWeek")).length;
+		const weekDrafts = draftsOfWeek(d.drafts, d.today);
+		const days = new Set(weekDrafts.map((x) => x.date)).size;
+		const waiting = d.drafts.filter((x) => x.step === "완료" && !d.posts.some((p) => p.from.some((l) => linkHits(l, x.path)))).length;
 		const kpis = head.createDiv({ cls: "st-kpis" });
 		const kpi = (k: string, v: string) => {
 			const b = kpis.createDiv({ cls: "st-kpi" });
 			b.createDiv({ cls: "st-k", text: k });
 			b.createDiv({ cls: "st-v", text: v });
 		};
-		kpi(`새 후보 (${this.plugin.settings.studioDays}일)`, String(this.visibleCands(d).length));
-		kpi("글감", String(open));
+		kpi("이번 주 원고", `${days}/5`);
+		kpi("채널 기다리는 원고", String(waiting));
 		kpi("이번 주 예약", String(thisWeek));
 		const tabs = root.createDiv({ cls: "st-tabs" });
 		for (const [k, label] of TABS) {
 			const b = tabs.createEl("button", { cls: k === this.tab ? "is-on" : "", attr: { type: "button" } });
 			b.appendText(label);
-			const n = k === "glgam" ? open : k === "board" ? d.posts.filter((p) => p.stage !== "발행").length : k === "src" ? d.sources.length : 0;
+			const n = k === "board" ? d.posts.filter((p) => p.stage !== "발행").length : 0;
 			if (n) b.createSpan({ cls: "st-n", text: String(n) });
 			b.addEventListener("click", () => {
 				this.tab = k;
@@ -351,230 +367,248 @@ export class StudioView extends ItemView {
 		more.addEventListener("click", (ev) => {
 			const m = new Menu();
 			m.addItem((i) => i.setTitle("발행 결과 지금 읽기").setIcon("refresh-cw").onClick(() => void this.poll(true)));
-			m.addItem((i) => i.setTitle("후보 다시 훑기").setIcon("scan-search").onClick(() => void this.refresh(true)));
 			m.addItem((i) => i.setTitle("요소 허브 열기").setIcon("file-text").onClick(() => void openPath(this.plugin, d.e.hubPath)));
 			m.showAtMouseEvent(ev);
 		});
 	}
 
-	// ── 글감 ──
+	// ── 원고 (첫 화면) ──
 
-	private visibleCands(d: StudioData): Candidate[] {
-		const dismissed = new Set(this.plugin.settings.studioDismissed);
-		return this.cands.filter((c) => !dismissed.has(c.key) && d.sources.some((s) => s.key === c.source && s.on));
-	}
+	private renderHome(root: HTMLElement, d: StudioData): void {
+		const home = root.createDiv({ cls: "dr-home" });
+		this.renderThrow(home, d);
+		this.renderRhythm(home, d);
 
-	private renderGlgam(root: HTMLElement, d: StudioData): void {
-		const wrap = root.createDiv({ cls: "st-gl" });
-		const left = wrap.createDiv();
-		const right = wrap.createDiv();
-
-		const bar = left.createDiv({ cls: "st-row st-wrap st-toolbar" });
-		const seg = bar.createDiv({ cls: "st-seg" });
-		for (const n of [7, 14, 30]) {
-			const b = seg.createEl("button", { cls: n === this.plugin.settings.studioDays ? "is-on" : "", text: `${n}일`, attr: { type: "button" } });
-			b.addEventListener("click", async () => {
-				this.plugin.settings.studioDays = n;
-				await this.plugin.saveSettings();
-				await this.refresh(true);
-			});
-		}
-		const q = bar.createEl("input", { cls: "st-search", attr: { type: "search", placeholder: "찾기…" } });
-		q.value = this.q;
-		q.addEventListener("input", () => {
-			this.q = q.value;
-			this.renderCands(grid, d);
-		});
-		bar.createDiv({ cls: "st-grow" });
-		const hand = bar.createEl("button", { cls: "st-btn", text: "＋ 직접 적기", attr: { type: "button" } });
-		hand.addEventListener("click", () => void this.addHand(d));
-
-		this.renderLumi(left, d);
-
-		const all = this.visibleCands(d);
-		const chips = left.createDiv({ cls: "st-chips st-srcchips" });
-		const chip = (key: string, label: string, n: number) => {
-			const b = chips.createEl("button", { cls: key === this.srcFilter ? "is-on" : "", attr: { type: "button" } });
-			if (key) b.createSpan({ cls: `st-sb s-${key}`, text: label });
-			else b.appendText(label);
-			b.createSpan({ cls: "st-n", text: String(n) });
-			b.addEventListener("click", () => {
-				this.srcFilter = key;
-				this.render();
-			});
-		};
-		chip("", "전체", all.length);
-		for (const s of d.sources) if (s.on && s.unit !== "루미") chip(s.key, s.name, all.filter((c) => c.source === s.key).length);
-		const grid = left.createDiv({ cls: "st-cands" });
-		this.renderCands(grid, d);
-
-		this.renderGlgamBox(right, d);
-	}
-
-	private renderLumi(left: HTMLElement, d: StudioData): void {
-		const box = left.createDiv({ cls: "st-lumi" });
-		const ic = box.createSpan({ cls: "st-lm" });
-		setIcon(ic, "sparkles");
-		const input = box.createEl("input", { attr: { type: "text", placeholder: "루미에게: 예) 지난 2주 AI 대화에서 독서 모임 운영하면서 내가 깨달은 것" } });
+		const find = home.createDiv({ cls: "dr-find" });
+		const box = find.createDiv({ cls: "st-lumi" });
+		setIcon(box.createSpan({ cls: "st-lm" }), "sparkles");
+		const input = box.createEl("input", { attr: { type: "text", placeholder: "루미에게: 어디서 무엇을 찾을지 — 예) 지난주 AI 뉴스에서 에이전트 이야기 찾아줘" } });
 		input.value = lumiBus.query;
 		const go = box.createEl("button", { cls: "st-btn mod-cta", text: lumiBus.waiting ? "찾는 중…" : "루미에게 찾기", attr: { type: "button" } });
 		const ask = () => {
 			const v = input.value.trim();
-			if (!v) return;
-			void this.askLumi(v);
+			if (v) void this.askLumi(v);
 		};
 		go.addEventListener("click", ask);
 		input.addEventListener("keydown", (ev) => {
 			if (ev.key === "Enter" && !ev.isComposing) ask();
 		});
-		if (!lumiBus.results.length && !lumiBus.waiting) return;
-		const res = left.createDiv({ cls: "st-lumires" });
-		const hd = res.createDiv({ cls: "st-row" });
-		hd.createEl("b", { text: lumiBus.waiting ? "✦ 루미가 찾는 중…" : `✦ 루미가 찾은 후보 ${lumiBus.results.length}` });
-		hd.createSpan({ cls: "st-grow st-tiny st-faint", text: " 고르기 전엔 어디에도 저장되지 않아요" });
-		const x = hd.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "닫기" } });
-		setIcon(x, "x");
-		x.addEventListener("click", () => lumiBus.clear());
-		const g = res.createDiv({ cls: "st-cands" });
-		const picked = pickedLinks(d);
-		for (const c of lumiBus.results) this.candCard(g, d, c, picked, true);
+		find.createDiv({ cls: "st-tiny st-faint", text: "말한 곳만 찾아요. 자동으로 훑지 않고, 찾은 것은 파일에 쓰지 않아요." });
+		renderFound(find, this.plugin);
+
+		const week = new Set(weekdaysOf(this.rhythmDay));
+		const older = d.drafts.filter((x) => !week.has(x.date)).slice(0, 12);
+		if (older.length) {
+			const box2 = home.createDiv({ cls: "dr-older" });
+			box2.createEl("h2", { text: "지난 원고" });
+			for (const x of older) this.draftRow(box2, d, x);
+		}
+	}
+
+	private draftRow(parent: HTMLElement, d: StudioData, x: StudioDraft): void {
+		const r = parent.createDiv({ cls: "st-row dr-row" });
+		r.createSpan({ cls: "st-faint st-small dr-date", text: moment(x.date, "YYYY-MM-DD").format("M/D (dd)") });
+		const a = r.createEl("a", { cls: "st-grow st-ellipsis", text: x.title });
+		a.addEventListener("click", () => void this.openDraft(x.path));
+		const n = d.posts.filter((p) => p.from.some((l) => linkHits(l, x.path))).length;
+		if (n) r.createSpan({ cls: "st-tiny st-faint", text: `게시물 ${n}` });
+		r.createSpan({ cls: `st-pill dr-step s-${x.step}`, text: x.step });
+	}
+
+	private renderThrow(home: HTMLElement, d: StudioData): void {
+		const box = home.createDiv({ cls: "dr-throw" });
+		const today = d.drafts.filter((x) => x.date === d.today);
+		if (today.length && !this.more) {
+			const h = box.createDiv({ cls: "st-row" });
+			h.createEl("h2", { cls: "st-grow", text: "오늘의 원고" });
+			const more = h.createEl("button", { cls: "st-btn is-sm", text: "＋ 하나 더", attr: { type: "button" } });
+			more.addEventListener("click", () => {
+				this.more = true;
+				this.render();
+				(this.contentEl.querySelector(".dr-throw textarea") as HTMLTextAreaElement | null)?.focus();
+			});
+			for (const x of today) {
+				const c = box.createDiv({ cls: "dr-today" });
+				c.createDiv({ cls: "dr-today-t", text: x.title });
+				c.createDiv({ cls: "st-small st-muted st-ellipsis", text: x.thrown.split("\n")[0] });
+				const row = c.createDiv({ cls: "st-row" });
+				row.createSpan({ cls: `st-pill dr-step s-${x.step}`, text: x.step });
+				row.createDiv({ cls: "st-grow" });
+				const open = row.createEl("button", { cls: "st-btn mod-cta is-sm", text: "열기", attr: { type: "button" } });
+				open.addEventListener("click", () => void this.openDraft(x.path));
+				c.addEventListener("dblclick", () => void this.openDraft(x.path));
+			}
+			return;
+		}
+		const h = box.createDiv({ cls: "st-row" });
+		h.createEl("h2", { cls: "st-grow", text: "던지기" });
+		if (today.length) {
+			const x = h.createEl("button", { cls: "st-btn is-sm is-ghost", text: "닫기", attr: { type: "button" } });
+			x.addEventListener("click", () => {
+				this.more = false;
+				this.render();
+			});
+		}
+		box.createDiv({ cls: "st-small st-muted", text: "오늘 본 것, 해 본 것, 떠오른 생각을 한 줄(또는 몇 줄)로. 질문 세 개에 답하면 AI가 초안을 써요." });
+		const ta = box.createEl("textarea", { cls: "dr-throw-in", attr: { placeholder: "예) 출근 전에 30분 책 읽기를 한 달 해 봤는데 생각보다 달라진 게 있어", rows: "3", spellcheck: "false" } });
+		ta.value = this.throwText;
+		ta.addEventListener("input", () => (this.throwText = ta.value));
+		const row = box.createDiv({ cls: "st-row st-wrap" });
+		const title = row.createEl("input", { cls: "st-search st-grow", attr: { type: "text", placeholder: "제목 (비우면 AI가 짧게 제안)" } });
+		title.value = this.throwTitle;
+		title.addEventListener("input", () => (this.throwTitle = title.value));
+		const go = row.createEl("button", { cls: "st-btn mod-cta", text: "원고 만들기", attr: { type: "button" } });
+		const make = () => void this.throwLine(d);
+		go.addEventListener("click", make);
+		ta.addEventListener("keydown", (ev) => {
+			if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) {
+				ev.preventDefault();
+				make();
+			}
+		});
+		if (!ampAvailable(this.plugin)) box.createDiv({ cls: "st-tiny st-faint", text: "이 기기에서는 던지기·답·원고 고치기까지. 질문 받기·초안 쓰기는 데스크톱에서 이어서 해요." });
+	}
+
+	/** 「원고 만들기」: the file first (nothing is lost), then the AI's 질문 1·2 · 유형 · 제목. */
+	private async throwLine(d: StudioData): Promise<void> {
+		const thrown = this.throwText.trim();
+		if (!thrown) return void new Notice("던질 말을 적어 주세요.");
+		if (this.busy) return;
+		const titleWasEmpty = !this.throwTitle.trim();
+		this.busy = true;
+		let path = "";
+		try {
+			this.hush(2500);
+			path = (await createDraft(this.plugin, d.root, d.today, { thrown, title: this.throwTitle.trim() })).path;
+			this.throwText = "";
+			this.throwTitle = "";
+			this.more = false;
+		} catch (e) {
+			err(e);
+		} finally {
+			this.busy = false;
+		}
+		if (!path) return;
+		await this.refresh();
+		const m = await this.openDraft(path);
+		if (ampAvailable(this.plugin)) await m.askQuestions(true, titleWasEmpty);
+	}
+
+	private renderRhythm(home: HTMLElement, d: StudioData): void {
+		const box = home.createDiv({ cls: "dr-rhythm" });
+		const days = weekdaysOf(this.rhythmDay);
+		const weekKey = isoWeekKey(this.rhythmDay);
+		const h = box.createDiv({ cls: "st-row" });
+		const prev = h.createEl("button", { cls: "st-btn is-sm is-ghost", text: "‹", attr: { type: "button", "aria-label": "지난주" } });
+		h.createEl("h2", { text: mondayOfIso(this.rhythmDay) === mondayOfIso(d.today) ? "이번 주 리듬" : `${weekKey} 리듬` });
+		h.createSpan({ cls: "st-faint st-small", text: `${moment(days[0], "YYYY-MM-DD").format("M/D")} – ${moment(days[4], "YYYY-MM-DD").format("M/D")} · 월~금 하루 하나` });
+		const next = h.createEl("button", { cls: "st-btn is-sm is-ghost", text: "›", attr: { type: "button", "aria-label": "다음 주" } });
+		h.createDiv({ cls: "st-grow" });
+		const nav = (n: number) => {
+			this.rhythmDay = n ? addDaysIso(this.rhythmDay, n * 7) : d.today;
+			this.render();
+		};
+		prev.addEventListener("click", () => nav(-1));
+		next.addEventListener("click", () => nav(1));
+		if (mondayOfIso(this.rhythmDay) !== mondayOfIso(d.today)) {
+			const now = h.createEl("button", { cls: "st-btn is-sm is-ghost", text: "이번 주", attr: { type: "button" } });
+			now.addEventListener("click", () => nav(0));
+		}
+		const strip = box.createDiv({ cls: "dr-strip" });
+		const week = draftsOfWeek(d.drafts, this.rhythmDay);
+		days.forEach((iso, i) => {
+			const list = week.filter((x) => x.date === iso);
+			const cell = strip.createDiv({ cls: `dr-day${iso === d.today ? " is-today" : ""}${list.length ? " is-on" : iso < d.today ? " is-miss" : ""}` });
+			cell.createDiv({ cls: "dr-dh", text: `${DOW[i]} ${moment(iso, "YYYY-MM-DD").format("M/D")}` });
+			if (!list.length) cell.createDiv({ cls: "dr-dempty", text: iso === d.today ? "오늘 던질 한 줄" : "—" });
+			for (const x of list) {
+				const it = cell.createDiv({ cls: "dr-ditem" });
+				it.createDiv({ cls: "dr-dt", text: x.title });
+				it.createSpan({ cls: `st-pill dr-step s-${x.step}`, text: x.step });
+				it.addEventListener("click", () => void this.openDraft(x.path));
+			}
+			if (!list.length && iso === d.today) cell.addEventListener("click", () => (this.contentEl.querySelector(".dr-throw textarea") as HTMLTextAreaElement | null)?.focus());
+		});
+		const nl = strip.createDiv({ cls: "dr-day dr-nl" });
+		nl.createDiv({ cls: "dr-dh", text: "뉴스레터" });
+		const have = newsletterOf(d, weekKey);
+		for (const p of have) {
+			const it = nl.createDiv({ cls: "dr-ditem" });
+			it.createDiv({ cls: "dr-dt", text: p.title });
+			it.createSpan({ cls: "st-pill", text: p.stage });
+			it.addEventListener("click", () => this.openPost(p.path));
+		}
+		if (this.nlBusy) {
+			const b = nl.createDiv({ cls: "amp-busy" });
+			b.createSpan({ cls: "amp-dots" });
+			b.createSpan({ cls: "dr-nl-t", text: `엮는 중… ${Math.round((Date.now() - this.nlBusy.start) / 1000)}초` });
+			const stop = b.createEl("button", { cls: "st-btn is-sm is-ghost", text: "멈추기", attr: { type: "button" } });
+			stop.addEventListener("click", () => this.nlBusy?.abort.abort());
+		} else {
+			const b = nl.createEl("button", { cls: `st-btn is-sm${have.length ? " is-ghost" : " mod-cta"}`, attr: { type: "button" } });
+			setIcon(b.createSpan({ cls: "st-ic" }), "mail");
+			b.appendText(have.length ? " 다시 엮기" : " 이번 주 뉴스레터");
+			b.disabled = !week.some((x) => x.body.trim());
+			tip(b, b.disabled ? "이 주(월~금)에 원고가 생기면 엮을 수 있어요" : ampAvailable(this.plugin) ? "이 주 원고를 순서대로 엮은 뉴스레터 초안을 만들어요" : "데스크톱에서 이어서 해 주세요");
+			b.addEventListener("click", () => void this.composeNewsletter(d));
+		}
+	}
+
+	/** 「이번 주 뉴스레터」: the week's 원고 (월~금) → one AI draft → `02 산출물/뉴스레터/YYYY-Www 제목.md`. */
+	private async composeNewsletter(d: StudioData): Promise<void> {
+		if (!ampAvailable(this.plugin)) return void new Notice("뉴스레터 엮기는 데스크톱에서 이어서 해 주세요 (AI는 데스크톱 앱에서만 써요).");
+		if (this.nlBusy) return;
+		const weekKey = isoWeekKey(this.rhythmDay);
+		const drafts = draftsOfWeek(d.drafts, this.rhythmDay).filter((x) => x.body.trim());
+		if (!drafts.length) return void new Notice("이 주(월~금)에 원고가 없어요.");
+		const existing = newsletterOf(d, weekKey).sort((a, b) => b.path.localeCompare(a.path))[0];
+		const notDone = drafts.filter((x) => x.step !== "완료");
+		let mode: "new" | "overwrite" = "new";
+		const desc = [`${weekKey} 원고 ${drafts.length}개를 순서대로 엮어요. 원고 문장은 그대로 두고, 잇는 말과 맺음만 AI가 써요.`, notDone.length ? `아직 완료가 아닌 원고 ${notDone.length}개도 지금 글 그대로 들어가요: ${notDone.map((x) => `「${x.title}」`).join(", ")}` : ""];
+		if (existing) {
+			const edited = await newsletterEdited(this.plugin, existing);
+			const locked = existing.stage === "발행";
+			if (edited && !locked) desc.push(`⚠ 이번 주 뉴스레터 「${existing.title}」은 AI 초안 뒤에 고친 흔적이 있어요(단계 ${existing.stage}). 덮어쓰면 고친 내용이 사라져요.`);
+			if (locked) desc.push(`이번 주 뉴스레터 「${existing.title}」은 이미 발행해서 덮어쓸 수 없어요.`);
+			const v = await askForm(this.app, {
+				title: "이번 주 뉴스레터가 이미 있어요",
+				desc: desc.filter(Boolean).join("\n"),
+				fields: [{ key: "mode", label: "어떻게 할까요", type: "select", value: edited || locked ? "new" : "overwrite", options: [...(locked ? [] : [["overwrite", "덮어쓰기"] as [string, string]]), ["new", "새로 만들기"]] }],
+				cta: "엮기",
+			});
+			if (!v) return;
+			mode = v.mode === "overwrite" ? "overwrite" : "new";
+		} else {
+			const ok = await askForm(this.app, { title: "이번 주 뉴스레터", desc: desc.filter(Boolean).join("\n"), fields: [], cta: "엮기" });
+			if (!ok) return;
+		}
+		const abort = new AbortController();
+		this.nlBusy = { start: Date.now(), abort };
+		this.render();
+		const timer = window.setInterval(() => {
+			const el = this.contentEl.querySelector(".dr-nl-t");
+			if (el && this.nlBusy) el.setText(`엮는 중… ${Math.round((Date.now() - this.nlBusy.start) / 1000)}초`);
+		}, 1000);
+		let path = "";
+		try {
+			const c = await aiNewsletter(this.plugin, weekKey, drafts, abort.signal);
+			this.hush(2500);
+			path = await saveNewsletter(this.plugin, d, weekKey, drafts, c, mode, mode === "overwrite" ? existing : undefined, () => this.plugin.saveSettings());
+		} catch (e) {
+			if (!abort.signal.aborted) err(e);
+		} finally {
+			window.clearInterval(timer);
+			this.nlBusy = null;
+		}
+		await this.refresh();
+		if (path) this.openPost(path);
 	}
 
 	private async askLumi(query: string): Promise<void> {
 		if (!this.plugin.lumi?.available) return void new Notice("루미는 데스크톱 앱에서만 쓸 수 있어요.");
 		lumiBus.ask(query);
 		await openLumi(this.plugin, this);
-		await this.plugin.lumi.active.send(lumiSearchPrompt(query, this.d?.sources ?? []));
-	}
-
-	private renderCands(grid: HTMLElement, d: StudioData): void {
-		grid.empty();
-		const q = this.q.trim().toLowerCase();
-		const shown = this.visibleCands(d).filter((c) => (!this.srcFilter || c.source === this.srcFilter) && (!q || c.text.toLowerCase().includes(q)));
-		if (!shown.length) {
-			grid.createDiv({ cls: "st-faint st-pad", text: this.cands.length ? "맞는 후보가 없어요." : "이 기간에 새 후보가 없어요." });
-			return;
-		}
-		const picked = pickedLinks(d);
-		for (const c of shown.slice(0, 120)) this.candCard(grid, d, c, picked, false);
-		if (shown.length > 120) grid.createDiv({ cls: "st-faint st-small", text: `… ${shown.length - 120}개 더 (찾기로 좁혀 주세요)` });
-	}
-
-	private candCard(grid: HTMLElement, d: StudioData, c: Candidate, picked: Set<string>, fromLumi: boolean): void {
-		const lk = linkKeyOf(c);
-		const isPicked = !!lk && picked.has(lk);
-		const card = grid.createDiv({ cls: `st-cand${isPicked ? " is-picked" : ""}` });
-		const meta = card.createDiv({ cls: "st-meta" });
-		meta.createSpan({ cls: `st-sb s-${c.source}`, text: SRC_LABEL[c.source] ?? d.sources.find((s) => s.key === c.source)?.name ?? c.source });
-		meta.createSpan({ text: `${md(c.date)}${c.where ? ` · ${c.where}` : ""}` });
-		meta.createDiv({ cls: "st-grow" });
-		const o = meta.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "원문" } });
-		setIcon(o, "arrow-up-right");
-		o.addEventListener("click", () => void openPath(this.plugin, c.path));
-		card.createDiv({ cls: "st-txt", text: c.text });
-		if (c.why) card.createDiv({ cls: fromLumi ? "st-why" : "st-ctx", text: c.why });
-		if (PRIVATE_HINT.test(c.text)) card.createDiv({ cls: "st-flag", text: "채널 전략: 가족·사생활·회사 일은 소재로 쓰지 않음 — 확인" });
-		const acts = card.createDiv({ cls: "st-acts" });
-		if (isPicked) {
-			acts.createSpan({ cls: "st-pill is-ok", text: "✓ 글감" });
-			return;
-		}
-		const pick = acts.createEl("button", { cls: "st-btn mod-cta is-sm", text: "글감으로", attr: { type: "button" } });
-		pick.addEventListener("click", () =>
-			void this.run(async () => {
-				await pickCandidate(this.plugin, d, c);
-				if (fromLumi) lumiBus.drop(c.key);
-			}, true),
-		);
-		const no = acts.createEl("button", { cls: "st-btn is-ghost is-sm", text: "안 씀", attr: { type: "button" } });
-		no.addEventListener("click", async () => {
-			if (fromLumi) return lumiBus.drop(c.key);
-			const s = this.plugin.settings;
-			s.studioDismissed = [...s.studioDismissed.filter((k) => k !== c.key), c.key].slice(-3000);
-			await this.plugin.saveSettings();
-			this.render();
-		});
-	}
-
-	private renderGlgamBox(right: HTMLElement, d: StudioData): void {
-		const box = right.createDiv({ cls: "st-box" });
-		const h = box.createEl("h2");
-		h.appendText("글감함 ");
-		const open = d.glgam.filter((g) => g.mark === " ");
-		h.createSpan({ cls: "st-pill", text: String(open.length) });
-		box.createDiv({ cls: "st-tiny st-faint", text: `03 글감/글감 ${d.today.slice(0, 7)}.md` });
-		if (!open.length) box.createDiv({ cls: "st-faint st-small st-pad", text: "왼쪽 후보에서 「글감으로」를 누르면 여기에 모여요." });
-		for (const g of open) this.glgamItem(box, d, g);
-		const done = d.glgam.filter((g) => g.mark === ">").slice(0, 8);
-		if (done.length) {
-			const det = box.createEl("details", { cls: "st-done" });
-			det.createEl("summary", { text: `글로 쓴 글감 ${d.glgam.filter((g) => g.mark === ">").length}` });
-			for (const g of done) this.glgamItem(det, d, g);
-		}
-	}
-
-	private glgamItem(parent: HTMLElement, d: StudioData, g: GlgamLine): void {
-		const it = parent.createDiv({ cls: `st-gitem${g.mark === ">" ? " is-done" : ""}` });
-		it.createSpan({ cls: `st-cb${g.mark === ">" ? " is-moved" : ""}` });
-		const body = it.createDiv({ cls: "st-grow" });
-		body.createDiv({ cls: "st-t", text: g.text });
-		const mk = body.createDiv({ cls: "st-mk" });
-		mk.createSpan({ cls: `st-sb s-${g.src}`, text: SRC_LABEL[g.src] ?? g.src });
-		if (g.from.length > 1) mk.createSpan({ cls: "st-faint st-tiny", text: `출처 ${g.from.length}` });
-		for (const p of g.posts) {
-			const post = d.posts.find((x) => x.path.replace(/\.md$/, "") === p);
-			if (!post) continue;
-			const b = mk.createEl("button", { cls: `st-ch c-${post.channel.key}`, text: `${post.channel.name} · ${post.stage}`, attr: { type: "button" } });
-			b.addEventListener("click", () => this.openPost(post.path));
-		}
-		mk.createDiv({ cls: "st-grow" });
-		if (g.mark === " ") {
-			const draft = mk.createEl("button", { cls: "st-btn is-sm", text: "초안 ▾", attr: { type: "button" } });
-			draft.addEventListener("click", (ev) => this.draftMenu(ev, d, g));
-		}
-		const more = mk.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "글감 메뉴" } });
-		setIcon(more, "more-horizontal");
-		more.addEventListener("click", (ev) => {
-			const m = new Menu();
-			if (g.mark === ">") m.addItem((i) => i.setTitle("다른 채널 초안 만들기").setIcon("plus").onClick(() => this.draftMenu(ev, d, g)));
-			for (const f of g.from) m.addItem((i) => i.setTitle(`원문: ${f.split("/").pop()}`).setIcon("arrow-up-right").onClick(() => void this.app.workspace.openLinkText(f, g.file, "tab")));
-			if (g.mark === " ")
-				m.addItem((i) =>
-					i
-						.setTitle("버리기…")
-						.setIcon("x")
-						.onClick(async () => {
-							const v = await askForm(this.app, { title: "글감 버리기", fields: [{ key: "why", label: "이유 (선택)", type: "text", value: "", placeholder: "예: 지금 주제와 안 맞음" }], cta: "버리기" });
-							if (v) await this.run(() => dropGlgam(this.plugin, g, v.why || "안 씀"));
-						}),
-				);
-			m.showAtMouseEvent(ev);
-		});
-	}
-
-	private draftMenu(ev: MouseEvent, d: StudioData, g: GlgamLine): void {
-		const m = new Menu();
-		for (const ch of CHANNELS) m.addItem((i) => i.setTitle(`${ch.name} 초안`).onClick(() => void this.newPost(d, ch, g)));
-		m.showAtMouseEvent(ev);
-	}
-
-	private async newPost(d: StudioData, ch: ChannelDef, g: GlgamLine | null, title?: string): Promise<void> {
-		let t = title;
-		if (!t) {
-			const v = await askForm(this.app, { title: `${ch.name} 초안`, fields: [{ key: "t", label: "제목 (파일 이름)", type: "text", value: g ? g.text.slice(0, 40) : "", placeholder: "글의 가제" }], cta: "만들기", validate: (x) => (x.t ? [] : ["제목을 적어 주세요."]) });
-			if (!v) return;
-			t = v.t;
-		}
-		let path = "";
-		await this.run(async () => {
-			path = (await createPost(this.plugin, d, ch, t!, g)).path;
-		});
-		if (path) this.openPost(path);
-	}
-
-	private async addHand(d: StudioData): Promise<void> {
-		const v = await askForm(this.app, { title: "글감 직접 적기", desc: "떠오른 것, 남의 글 링크. 글감함에 한 줄로 들어가요.", fields: [{ key: "t", label: "글감", type: "textarea", value: "" }], cta: "넣기" });
-		if (v?.t) await this.run(() => addManualGlgam(this.plugin, d, v.t));
+		await this.plugin.lumi.active.send(lumiSearchPrompt(query));
 	}
 
 	// ── 보드 ──
@@ -620,35 +654,10 @@ export class StudioView extends ItemView {
 				ev.preventDefault();
 				c.removeClass("is-drop");
 				const raw = ev.dataTransfer?.getData("text/x-studio") ?? "";
-				void this.dropOn(ev, d, key, raw);
+				void this.dropOn(d, key, raw);
 			});
 			return { list, h, hint };
 		};
-		const gl = col("글감", "글감", "줄");
-		const open = d.glgam.filter((g) => g.mark === " ");
-		gl.h.createSpan({ cls: "st-n", text: String(open.length) });
-		for (const g of open) {
-			const card = gl.list.createDiv({ cls: "st-pc", attr: { draggable: "true" } });
-			card.createDiv({ cls: "st-t", text: g.text });
-			card.createDiv({ cls: "st-m" }).createSpan({ cls: `st-sb s-${g.src}`, text: SRC_LABEL[g.src] ?? g.src });
-			card.addEventListener("dragstart", (ev) => ev.dataTransfer?.setData("text/x-studio", `g|${g.file}|${g.line}`));
-			card.addEventListener("click", (ev) => this.draftMenu(ev, d, g));
-			card.addEventListener("contextmenu", (ev) => {
-				ev.preventDefault();
-				const m = new Menu();
-				m.addItem((i) => i.setTitle("초안 만들기…").setIcon("plus").onClick(() => this.draftMenu(ev, d, g)));
-				m.addItem((i) =>
-					i
-						.setTitle("버리기…")
-						.setIcon("x")
-						.onClick(async () => {
-							const v = await askForm(this.app, { title: "글감 버리기", fields: [{ key: "why", label: "이유 (선택)", type: "text", value: "", placeholder: "예: 지금 주제와 안 맞음" }], cta: "버리기" });
-							if (v) await this.run(() => dropGlgam(this.plugin, g, v.why || "안 씀"));
-						}),
-				);
-				m.showAtMouseEvent(ev);
-			});
-		}
 		for (const st of STAGES) {
 			const c = col(st, st, "");
 			const list = posts.filter((p) => p.stage === st && (st !== "발행" || (p.published || "") >= weekAgo)).sort((a, b) => (a.scheduled || a.date).localeCompare(b.scheduled || b.date));
@@ -656,7 +665,7 @@ export class StudioView extends ItemView {
 			if (st === "발행") c.h.createSpan({ cls: "st-hint", text: "최근 7일" });
 			if (st === "미디어") c.h.createSpan({ cls: "st-hint", text: "건너뛸 수 있음" });
 			for (const p of list) this.postCard(c.list, p);
-			if (st === "초안") c.list.createDiv({ cls: "st-pc is-ghost", text: "글감을 여기로 끌면 초안이 생겨요" });
+			if (st === "초안") c.list.createDiv({ cls: "st-pc is-ghost", text: "원고 화면의 「채널로」로 초안이 생겨요" });
 		}
 		root.createDiv({ cls: "st-small st-muted st-pad", text: "카드를 끌면 `stage` 한 칸만 바뀌어요. 「예약」으로 끌면 편집 화면에서 시각을 정해 보내요. 「발행」으로 끌면 주소를 물어요." });
 	}
@@ -727,6 +736,7 @@ export class StudioView extends ItemView {
 					const notes: string[] = [];
 					if (p.stage === "예약" && p.sent) notes.push("이미 예약을 보낸 글이에요. 받은 쪽(Make·Buffer·Lambda) 예약은 따로 취소해야 해요.");
 					if (d.glgam.some((g) => g.posts.includes(p.path.replace(/\.md$/, "")))) notes.push("이 글을 가리키던 글감은 다시 「대기」로 돌아가요.");
+					if (d.drafts.some((x) => x.posts.some((l) => linkHits(l, p.path)))) notes.push("원고의 게시물 목록(posts)에서도 빠져요.");
 					const ok = await confirmDelete(this.app, { title: "게시물 삭제", removes: [`${p.channel.name} · ${p.title}`], notes, footer: "파일은 휴지통으로 가서 되살릴 수 있어요." });
 					if (ok === "delete") await this.run(() => deletePost(this.plugin, d, p));
 				}),
@@ -734,14 +744,8 @@ export class StudioView extends ItemView {
 		m.showAtMouseEvent(ev);
 	}
 
-	private async dropOn(ev: MouseEvent, d: StudioData, stage: string, raw: string): Promise<void> {
-		const [kind, a, b] = raw.split("|");
-		if (kind === "g") {
-			if (stage !== "초안") return void new Notice("글감은 「초안」 칸으로 끌어 주세요.");
-			const g = d.glgam.find((x) => x.file === a && String(x.line) === b);
-			if (g) this.draftMenu(ev, d, g);
-			return;
-		}
+	private async dropOn(d: StudioData, stage: string, raw: string): Promise<void> {
+		const [kind, a] = raw.split("|");
 		if (kind !== "p" || !isStage(stage)) return;
 		const p = d.posts.find((x) => x.path === a);
 		if (!p || p.stage === stage) return;
@@ -824,15 +828,14 @@ export class StudioView extends ItemView {
 		for (const h of ["예약", "채널", "제목", "보낸 곳", "상태", "링크", ""]) hr.createEl("th", { text: h });
 		const tb = tbl.createEl("tbody");
 		if (!rows.length) tb.createEl("tr").createEl("td", { attr: { colspan: "7" }, cls: "st-faint", text: "아직 예약한 글이 없어요." });
-		const sec = loadSecrets(this.app);
-		const hooked = (key: Post["channel"]["key"]) => (key === "th" ? sec.threadsIntake : sec.webhook[key]).trim();
+		const hooked = (key: Post["channel"]["key"]) => channelEndpoint(this.plugin, key);
 		for (const p of rows) {
 			const tr = tb.createEl("tr");
 			tr.createEl("td", { text: p.scheduled ? moment(p.scheduled, "YYYY-MM-DD HH:mm").format("M/D HH:mm") : "—" });
 			tr.createEl("td").createSpan({ cls: `st-ch c-${p.channel.key}`, text: p.channel.name });
 			const t = tr.createEl("td").createEl("a", { text: p.title });
 			t.addEventListener("click", () => this.openPost(p.path));
-			tr.createEl("td", { cls: "st-muted", text: hooked(p.channel.key) ? ROUTE[p.channel.key] : "웹훅 없음" });
+			tr.createEl("td", { cls: "st-muted", text: hooked(p.channel.key) || !canSend(p.channel.key) ? ROUTE[p.channel.key] : "웹훅 없음" });
 			const stc = tr.createEl("td");
 			this.stateBadge(stc, p);
 			const lc = tr.createEl("td");
@@ -849,72 +852,10 @@ export class StudioView extends ItemView {
 		}
 	}
 
-	// ── 소스 ──
-
-	private renderSources(root: HTMLElement, d: StudioData): void {
-		const bar = root.createDiv({ cls: "st-row" });
-		bar.createSpan({ cls: "st-muted st-small st-grow", text: `99 작업실/글감 소스.md${d.sourcesExist ? "" : " — 아직 파일이 없어요 (기본값). 바꾸면 만들어져요."}` });
-		const add = bar.createEl("button", { cls: "st-btn mod-cta", text: "＋ 소스", attr: { type: "button" } });
-		add.addEventListener("click", () => void this.addSource(d));
-		const tbl = root.createDiv({ cls: "st-srctbl" });
-		const h = tbl.createDiv({ cls: "st-srow is-head" });
-		for (const t of ["", "소스", "어디서", "단위", "고를 곳", `${this.plugin.settings.studioDays}일`, ""]) h.createSpan({ text: t });
-		for (const s of d.sources) {
-			const r = tbl.createDiv({ cls: "st-srow" });
-			const tog = r.createEl("button", { cls: `st-tog${s.on ? " is-on" : ""}`, attr: { type: "button", "aria-label": s.on ? "끄기" : "켜기" } });
-			tog.addEventListener("click", () => void this.run(() => saveSources(this.plugin, d, d.sources.map((x) => (x.key === s.key ? { ...x, on: !x.on } : x)), `${s.name} ${s.on ? "끔" : "켬"}`), true));
-			r.createSpan().createSpan({ cls: `st-sb s-${s.key}`, text: s.name });
-			r.createSpan().createEl("code", { text: `${s.path}/` });
-			r.createSpan({ text: s.unit === "루미" ? "루미가 찾음" : s.unit });
-			r.createSpan({ cls: "st-muted", text: s.unit === "루미" ? "자동으로 훑지 않음" : s.where.join(", ") || "전체" });
-			r.createSpan({ text: s.unit === "루미" ? "—" : String(this.cands.filter((c) => c.source === s.key).length) });
-			const more = r.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "소스 메뉴" } });
-			setIcon(more, "more-horizontal");
-			more.addEventListener("click", (ev) => {
-				const m = new Menu();
-				m.addItem((i) => i.setTitle("고치기…").setIcon("pencil").onClick(() => void this.addSource(d, s)));
-				m.addItem((i) =>
-					i
-						.setTitle("빼기")
-						.setIcon("trash")
-						.onClick(() => void this.run(() => saveSources(this.plugin, d, d.sources.filter((x) => x.key !== s.key), `${s.name} 뺌`), true)),
-				);
-				m.showAtMouseEvent(ev);
-			});
-		}
-		root.createDiv({ cls: "st-small st-muted st-pad", text: "단위 — 줄: 목록 한 줄이 후보 하나 · 섹션: 제목 아래 덩어리 · 파일: 파일 하나 · 루미: 자동으로 훑지 않고 「루미에게 찾기」로만. AI 대화(세션)는 루미로만 찾아요." });
-	}
-
-	private async addSource(d: StudioData, cur?: Source): Promise<void> {
-		const v = await askForm(this.app, {
-			title: cur ? `소스 고치기: ${cur.name}` : "새 글감 소스",
-			desc: "볼트 안 폴더면 무엇이든 돼요. 하위 폴더까지 읽고, `*`는 아무 폴더 이름 하나와 맞아요.",
-			fields: [
-				{ key: "name", label: "이름", type: "text", value: cur?.name ?? "", placeholder: "예: 독서 모임 기록" },
-				{ key: "path", label: "폴더", type: "text", value: cur?.path ?? "", placeholder: "예: 05 Project Folders/개인/독서 모임/01 회의록" },
-				{ key: "unit", label: "무엇을 후보 하나로 볼까요", type: "select", value: cur?.unit ?? "줄", options: [["줄", "줄 — 목록 한 줄씩"], ["항목", "항목 — 맨 앞 목록 하나씩(아래 줄은 설명)"], ["섹션", "섹션 — 제목 아래 덩어리"], ["파일", "파일 — 파일 한 개"], ["루미", "루미 — 자동으로 훑지 않음"]] },
-				{ key: "where", label: "어느 제목 아래만 (선택)", type: "text", value: cur?.where.join(", ") ?? "", placeholder: "줄·항목: ## 메모, ## 로그 · 섹션: ###" },
-			],
-			cta: cur ? "고치기" : "더하기",
-			validate: (x) => {
-				const out: string[] = [];
-				if (!x.name) out.push("이름을 적어 주세요.");
-				if (!x.path) out.push("폴더를 적어 주세요.");
-				else if (!this.app.vault.getAbstractFileByPath(x.path.replace(/\/+$/, "").split("/*")[0])) out.push(`볼트에 없는 폴더예요: ${x.path}`);
-				return out;
-			},
-		});
-		if (!v) return;
-		const src: Source = { key: cur?.key ?? (v.name.replace(/[^\w가-힣]/g, "").slice(0, 12) || `s${d.sources.length + 1}`), name: v.name, path: v.path.replace(/\/+$/, ""), unit: v.unit as SourceUnit, where: v.where ? v.where.split(",").map((w) => w.trim()).filter(Boolean) : [], on: cur?.on ?? true };
-		if (!cur && d.sources.some((s) => s.key === src.key)) src.key = `${src.key}${d.sources.length + 1}`;
-		const next = cur ? d.sources.map((s) => (s.key === cur.key ? src : s)) : [...d.sources, src];
-		await this.run(() => saveSources(this.plugin, d, next, `${src.name} ${cur ? "고침" : "더함"} (${src.path}/ · ${src.unit})`), true);
-		new Notice(`「${src.name}」 후보 ${this.cands.filter((c) => c.source === src.key).length}개 (최근 ${this.plugin.settings.studioDays}일)`);
-	}
-
 	// ── 편집 ──
 
 	private async flushBody(): Promise<void> {
+		await this.flushExtras();
 		const p = this.draft;
 		if (!p || !this.dirtyBody) return;
 		this.dirtyBody = false;
@@ -959,18 +900,11 @@ export class StudioView extends ItemView {
 			await this.flushBody();
 			this.editing = null;
 			this.draft = null;
-			this.tab = this.tab === "glgam" ? "board" : this.tab;
+			this.tab = this.tab === "home" ? "board" : this.tab;
 			await this.refresh();
 		});
 		top.createSpan({ cls: "st-faint st-small st-grow st-ellipsis", text: p.path.slice(d.root.length + 1) });
 		top.createSpan({ cls: "st-faint st-small st-saved", text: this.savedAt ? `저장 ${this.savedAt}` : "" });
-		if (p.channel.key === "li") {
-			const amp = top.createEl("button", { cls: "st-btn is-sm mod-cta st-ampbtn", attr: { type: "button" } });
-			setIcon(amp.createSpan({ cls: "st-ic" }), "sparkles");
-			amp.appendText("글 증폭");
-			tip(amp, "왜 → 질문 → 답 → 엮기 → 검토 → 보완 → 완료. 문장은 직접 쓰고, AI는 묻고 짚고 찾아요");
-			amp.addEventListener("click", () => void this.openAmp(p.path));
-		}
 		const orig = top.createEl("button", { cls: "st-btn is-sm is-ghost", text: "원문 열기", attr: { type: "button" } });
 		orig.addEventListener("click", () => void openPath(this.plugin, p.path));
 		const read = top.createEl("button", { cls: "st-btn is-sm is-ghost", text: "발행 결과 지금 읽기", attr: { type: "button" } });
@@ -980,20 +914,30 @@ export class StudioView extends ItemView {
 		const main = layout.createDiv({ cls: "st-edmain" });
 		const side = layout.createDiv({ cls: "st-edside" });
 
-		// same 글감, other channels
-		const sw = main.createDiv({ cls: "st-chswitch" });
-		const sib = p.from.length ? d.posts.filter((x) => x.from[0] === p.from[0]) : [p];
-		sw.createSpan({ cls: "st-tiny st-faint", text: "같은 글감" });
-		for (const ch of CHANNELS) {
-			const x = sib.find((s) => s.channel.key === ch.key);
-			const b = sw.createEl("button", { cls: `${x?.path === p.path ? "is-on" : ""}${x ? "" : " is-new"}`, attr: { type: "button" } });
-			b.createSpan({ cls: `st-dot c-${ch.key}`, text: CH_MARK[ch.key] });
-			b.appendText(`${ch.name} · ${x ? x.stage : "＋"}`);
-			b.addEventListener("click", async () => {
-				await this.flushBody();
-				if (x) this.openPost(x.path);
-				else void this.siblingPost(d, p, ch);
-			});
+		// same 원고 (or same 출처), other channels
+		const src = d.drafts.find((x) => p.from.some((l) => linkHits(l, x.path)));
+		const sib = p.from.length ? d.posts.filter((x) => x.from[0] === p.from[0] || (src && x.from.some((l) => linkHits(l, src.path)))) : [p];
+		if (sib.length > 1 || src) {
+			const sw = main.createDiv({ cls: "st-chswitch" });
+			sw.createSpan({ cls: "st-tiny st-faint", text: src ? "같은 원고" : "같은 글감" });
+			for (const x of sib.sort((a, b) => CHANNELS.indexOf(a.channel) - CHANNELS.indexOf(b.channel) || a.path.localeCompare(b.path))) {
+				const b = sw.createEl("button", { cls: x.path === p.path ? "is-on" : "", attr: { type: "button" } });
+				b.createSpan({ cls: `st-dot c-${x.channel.key}`, text: CH_MARK[x.channel.key] });
+				b.appendText(`${x.channel.name}${x.channel.key === "ig" || x.channel.key === "yt" ? ` ${x.format}` : ""} · ${x.stage}`);
+				b.addEventListener("click", async () => {
+					await this.flushBody();
+					this.openPost(x.path);
+				});
+			}
+			if (src) {
+				const b = sw.createEl("button", { cls: "is-new", attr: { type: "button" } });
+				b.appendText("원고로 ↩");
+				tip(b, `원고 「${src.title}」 — 다른 채널은 원고의 「채널로」에서 만들어요`);
+				b.addEventListener("click", async () => {
+					await this.flushBody();
+					void this.openDraft(src.path);
+				});
+			}
 		}
 
 		const title = main.createEl("input", { cls: "st-edtitle", attr: { type: "text" } });
@@ -1034,16 +978,15 @@ export class StudioView extends ItemView {
 
 		if (p.channel.key === "li") this.editLinkedIn(main, side, p);
 		else if (p.channel.key === "th") this.editThreads(main, side, p);
-		else this.editInstagram(main, side, p);
+		else if (p.channel.key === "ig") this.editInstagram(main, side, p);
+		else this.editPlain(main, side, p);
+		this.editExtras(main, p);
+		const old = ["메시지", "질문", "검토", "자료"].filter((h) => Object.keys(p.sections).some((k) => k === h || k.startsWith(`${h} `)));
+		if (old.length) main.createDiv({ cls: "st-tiny st-faint dr-oldamp", text: `이 글에는 옛 「글 증폭」 기록(${old.join(" · ")})이 있어요. 그대로 두고, 「원문 열기」에서 볼 수 있어요.` });
 
 		void this.renderSources1(side, d, p);
 		this.renderStrategy(side, d, p);
 		this.renderSchedule(side, p);
-	}
-
-	private async siblingPost(d: StudioData, p: Post, ch: ChannelDef): Promise<void> {
-		const g = d.glgam.find((x) => p.from[0] && p.from[0].includes(`#^${x.block}`)) ?? null;
-		await this.newPost(d, ch, g, p.title);
 	}
 
 	private counter(parent: HTMLElement, n: number, limit: number, extra = ""): HTMLElement {
@@ -1072,6 +1015,62 @@ export class StudioView extends ItemView {
 		for (const f of FORMATS[p.channel.key]) {
 			const b = seg.createEl("button", { cls: f === p.format ? "is-on" : "", text: f === "피드" ? "피드 1장" : f === "문서" ? "문서(PDF)" : f, attr: { type: "button" } });
 			b.addEventListener("click", () => void this.setFields({ format: f }));
+		}
+	}
+
+	/** 유튜브 (`## 대본`) · 뉴스레터 (`## 본문`): one text, the format, and (유튜브) media. */
+	private editPlain(main: HTMLElement, side: HTMLElement, p: Post): void {
+		if (FORMATS[p.channel.key].length > 1) {
+			const row = main.createDiv({ cls: "st-row st-edrow" });
+			row.createSpan({ cls: "st-small st-muted", text: "형식" });
+			this.formatSeg(row, p);
+		}
+		const box = main.createDiv({ cls: "st-igsec" });
+		const h = box.createDiv({ cls: "st-row" });
+		h.createEl("h2", { text: p.channel.section });
+		h.createDiv({ cls: "st-grow" });
+		const cnt = this.counter(h, charCount(p.text), p.channel.limit);
+		this.textarea(box, p.text, "st-body", (v) => {
+			p.text = v;
+			cnt.setText(`${charCount(v).toLocaleString()} / ${p.channel.limit.toLocaleString()}자`);
+			cnt.toggleClass("is-over", charCount(v) > p.channel.limit);
+			this.bodyChanged();
+		}, p.channel.key === "yt" ? "[화면: …] 줄과 말하는 줄" : "뉴스레터 본문");
+		if (p.channel.key === "yt") this.mediaPanel(side, p, "영상");
+	}
+
+	private pendingExtra = new Map<string, string>();
+	private saveExtras = debounce(() => void this.flushExtras(), 700, true);
+
+	private async flushExtras(): Promise<void> {
+		const p = this.draft;
+		if (!p || !this.pendingExtra.size) return;
+		const all = [...this.pendingExtra];
+		this.pendingExtra.clear();
+		this.hush();
+		try {
+			await patchSections(this.plugin, p.path, all);
+			this.savedAt = moment().format("HH:mm");
+			this.contentEl.querySelector(".st-saved")?.setText(`저장 ${this.savedAt}`);
+		} catch (e) {
+			err(e);
+		}
+	}
+
+	/** `## 카드` (카드뉴스) · `## 대본` (릴스) · `## 설명` (유튜브) under the main text. */
+	private editExtras(main: HTMLElement, p: Post): void {
+		const hint: Record<string, string> = { 카드: "장마다 한 줄 (5~7장). 첫 장은 후킹, 끝 장은 질문 3의 답.", 대본: "30~45초. [화면: …] 줄은 AI 영상 장면 설명, 나머지는 말하는 줄.", 설명: "유튜브 설명란" };
+		for (const name of extraSections(p.channel.key, p.format)) {
+			const box = main.createDiv({ cls: "st-igsec dr-extra" });
+			const h = box.createDiv({ cls: "st-row" });
+			h.createEl("h2", { text: name });
+			h.createSpan({ cls: "st-tiny st-faint st-grow", text: hint[name] ?? "" });
+			this.textarea(box, this.pendingExtra.get(name) ?? p.sections[name] ?? "", "st-body", (v) => {
+				p.sections[name] = v;
+				this.pendingExtra.set(name, v);
+				this.contentEl.querySelector(".st-saved")?.setText("저장 중…");
+				this.saveExtras();
+			}, name);
 		}
 	}
 
@@ -1392,11 +1391,25 @@ export class StudioView extends ItemView {
 		const g = side.createDiv({ cls: "st-sideg" });
 		g.createEl("h2", { text: "이 글의 출처" });
 		if (!p.from.length) {
-			g.createDiv({ cls: "st-small st-faint", text: "글감 없이 만든 글이에요." });
+			g.createDiv({ cls: "st-small st-faint", text: "원고 없이 만든 글이에요." });
 			return;
 		}
 		for (const f of p.from) {
 			const q = g.createDiv({ cls: "st-quote" });
+			const dr = d.drafts.find((x) => linkHits(f, x.path));
+			if (dr) {
+				const r = q.createDiv({ cls: "st-row" });
+				r.createSpan({ cls: "st-sb", text: `원고 · ${dr.date}` });
+				r.createSpan({ cls: `st-pill dr-step s-${dr.step}`, text: dr.step });
+				q.createDiv({ cls: "st-qt", text: dr.title });
+				q.createDiv({ cls: "st-faint st-small", text: dr.thrown.split("\n")[0] });
+				const o = q.createEl("a", { cls: "st-tiny", text: "원고 열기" });
+				o.addEventListener("click", async () => {
+					await this.flushBody();
+					void this.openDraft(dr.path);
+				});
+				continue;
+			}
 			const gl = d.glgam.find((x) => f.includes(`#^${x.block}`));
 			if (gl) {
 				q.createDiv({ cls: "st-row" }).createSpan({ cls: `st-sb s-${gl.src}`, text: SRC_LABEL[gl.src] ?? gl.src });
@@ -1500,6 +1513,21 @@ export class StudioView extends ItemView {
 	}
 
 	private renderSchedule(side: HTMLElement, real: Post): void {
+		if (!canSend(real.channel.key)) {
+			// 유튜브 · 뉴스레터: no intake yet — the user posts by hand and fills in 「발행했어요…」.
+			const g = side.createDiv({ cls: "st-sideg is-last" });
+			this.stateBadge(g.createDiv({ cls: "st-state-line" }), real);
+			g.createEl("h2", { text: "발행" });
+			g.createDiv({ cls: "st-small st-muted", text: NO_INTAKE_NOTE });
+			if (real.stage !== "발행") {
+				const pub = g.createEl("button", { cls: "st-btn mod-cta st-wide", text: "발행했어요… (주소 넣기)", attr: { type: "button" } });
+				pub.addEventListener("click", () => void this.askPublished(real));
+			} else if (real.url) {
+				const a = g.createEl("a", { cls: "st-small", text: `발행 ${md(real.published)} · ${real.url}`, href: real.url });
+				a.setAttr("target", "_blank");
+			}
+			return;
+		}
 		const g = side.createDiv({ cls: "st-sideg is-last" });
 		const status = g.createDiv({ cls: "st-state-line" });
 		this.stateBadge(status, real);

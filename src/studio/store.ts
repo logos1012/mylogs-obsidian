@@ -8,28 +8,20 @@ import type MyLogsPlugin from "../main.ts";
 import { loadWheel } from "../flywheel/actions.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
 import {
-	appendGlgam,
 	buildPayload,
-	type Candidate,
-	candidateLink,
-	candidatesOf,
+	canSend,
 	type ChannelDef,
 	channelByName,
 	channelDir,
 	CHANNELS,
 	FM_ORDER,
 	type FmValue,
-	formatGlgam,
 	GLGAM_DIR,
-	glgamPath,
-	glgamSkeleton,
-	hash,
 	appliedLabel,
 	formatPollHit,
 	immediateAt,
 	interpretIntake,
 	interpretResultGet,
-	markDropped,
 	unmarkWritten,
 	markWritten,
 	newBlockId,
@@ -42,7 +34,6 @@ import {
 	type ResultRow,
 	parseGlgam,
 	parsePost,
-	parseSources,
 	type PollHit,
 	pollFoundCount,
 	type Post,
@@ -54,18 +45,17 @@ import {
 	shouldRememberPoll,
 	shouldThrottlePoll,
 	webhookHeaders,
-	rewriteSources,
 	safeTitle,
 	setFm,
 	setPostBody,
-	type Source,
-	sourcesPath,
+	setSection,
 	strategyPath,
 	type GlgamLine,
 	type ThreadPart,
-	underSource,
 	withBlock,
 } from "./model.ts";
+import { draftDir, linkHits, parseDraft, removeDraftPost, type StudioDraft } from "./draft.ts";
+import type { Host } from "../flywheel/actions.ts";
 import { getObject, isS3Ready, resultObjectKey } from "./s3.ts";
 import { loadSecrets, obsidianSend, s3Config } from "./settings.ts";
 
@@ -76,25 +66,29 @@ export interface StudioData {
 	e: FlywheelElement;
 	root: string;
 	posts: Post[];
+	/** 원고 (`02 산출물/원고/`), newest first. */
+	drafts: StudioDraft[];
+	/** 옛 글감 줄 (read only — 출처 quotes of old posts, AGENTS 「2-1」 7). */
 	glgam: GlgamLine[];
-	sources: Source[];
-	sourcesExist: boolean;
 	/** Channel strategy file text (null = none). */
 	strategy: Map<string, string | null>;
 	today: string;
 }
 
-const file = (plugin: MyLogsPlugin, path: string): TFile | null => {
+/** The plugin, or 루미's recording host (so 「되돌리기」 sees every write). */
+export type StudioHost = Host;
+
+const file = (plugin: StudioHost, path: string): TFile | null => {
 	const f = plugin.app.vault.getAbstractFileByPath(normalizePath(path));
 	return f instanceof TFile ? f : null;
 };
 
-async function readPath(plugin: MyLogsPlugin, path: string): Promise<string | null> {
+async function readPath(plugin: StudioHost, path: string): Promise<string | null> {
 	const f = file(plugin, path);
 	return f ? plugin.app.vault.cachedRead(f) : null;
 }
 
-async function ensureFolder(plugin: MyLogsPlugin, folder: string): Promise<void> {
+export async function ensureFolder(plugin: StudioHost, folder: string): Promise<void> {
 	const parts = normalizePath(folder).split("/");
 	for (let i = 1; i <= parts.length; i++) {
 		const p = parts.slice(0, i).join("/");
@@ -103,12 +97,12 @@ async function ensureFolder(plugin: MyLogsPlugin, folder: string): Promise<void>
 }
 
 /** The element whose hub says `workspace: studio` (퍼스널 브랜딩). */
-export async function studioElement(plugin: MyLogsPlugin): Promise<FlywheelElement | null> {
+export async function studioElement(plugin: StudioHost): Promise<FlywheelElement | null> {
 	const w = await loadWheel(plugin);
 	return w.elements.find((e) => e.workspace === "studio" && e.status !== "폐기" && e.folder) ?? null;
 }
 
-export async function loadStudio(plugin: MyLogsPlugin): Promise<StudioData | null> {
+export async function loadStudio(plugin: StudioHost): Promise<StudioData | null> {
 	const e = await studioElement(plugin);
 	if (!e) return null;
 	const root = e.folder;
@@ -122,100 +116,30 @@ export async function loadStudio(plugin: MyLogsPlugin): Promise<StudioData | nul
 			posts.push(parsePost(f.path, await vault.cachedRead(f), ch));
 		}
 	}
+	const drafts = await loadDrafts(plugin, root);
+	// 옛 글감 (03 글감/): read only, for the 출처 of old posts. Nothing scans sources any more (v5).
 	const glgam: GlgamLine[] = [];
 	const gdir = vault.getAbstractFileByPath(`${root}/${GLGAM_DIR}`);
 	if (gdir instanceof TFolder) {
 		for (const f of gdir.children) if (f instanceof TFile && f.extension === "md") glgam.push(...parseGlgam(await vault.cachedRead(f), f.path));
 	}
 	glgam.sort((a, b) => b.added.localeCompare(a.added) || b.line - a.line);
-	const srcText = await readPath(plugin, sourcesPath(root));
 	const strategy = new Map<string, string | null>();
 	for (const ch of CHANNELS) strategy.set(ch.key, await readPath(plugin, strategyPath(root, ch)));
-	return { e, root, posts, glgam, sources: parseSources(srcText), sourcesExist: srcText !== null, strategy, today: todayIso() };
+	return { e, root, posts, drafts, glgam, strategy, today: todayIso() };
 }
 
-// ───────────────────────── 후보 ─────────────────────────
-
-/** Candidates of every active (non-루미) source in the last `days` days, newest first. */
-export async function scanCandidates(plugin: MyLogsPlugin, d: StudioData, days: number): Promise<Candidate[]> {
-	const since = moment().subtract(days - 1, "days").format("YYYY-MM-DD");
-	const sinceMs = moment(since, "YYYY-MM-DD").valueOf();
-	const out: Candidate[] = [];
-	const files = plugin.app.vault.getMarkdownFiles();
-	for (const src of d.sources) {
-		if (!src.on || src.unit === "루미") continue;
-		for (const f of files) {
-			if (f.path.startsWith(`${d.root}/`) && !f.path.startsWith(`${d.root}/01 기록/`)) continue; // not our own posts · 글감
-			if (!underSource(f.path, src.path)) continue;
-			const nameDate = /(\d{4}-\d{2}-\d{2})/.exec(f.basename)?.[1];
-			const ym = /(\d{4}-\d{2})(?!-\d)/.exec(f.basename)?.[1];
-			if (nameDate ? nameDate < since : ym ? `${ym}-31` < since : f.stat.mtime < sinceMs) continue;
-			out.push(...candidatesOf(src, f.path, await plugin.app.vault.cachedRead(f), f.stat.mtime, since));
-		}
+/** Every 원고 file, newest first. */
+export async function loadDrafts(plugin: StudioHost, root: string): Promise<StudioDraft[]> {
+	const dir = plugin.app.vault.getAbstractFileByPath(draftDir(root));
+	const out: StudioDraft[] = [];
+	if (dir instanceof TFolder) {
+		for (const f of dir.children) if (f instanceof TFile && f.extension === "md") out.push(parseDraft(f.path, await plugin.app.vault.cachedRead(f)));
 	}
-	return out.sort((a, b) => b.date.localeCompare(a.date) || a.path.localeCompare(b.path) || b.line - a.line).slice(0, 400);
+	return out.sort((a, b) => b.date.localeCompare(a.date) || b.path.localeCompare(a.path));
 }
 
-/** Links already kept by 글감 lines (to mark candidates as 고름). */
-export function pickedLinks(d: StudioData): Set<string> {
-	const s = new Set<string>();
-	for (const g of d.glgam) for (const f of g.from) s.add(f);
-	return s;
-}
-
-export function linkKeyOf(c: Candidate): string {
-	return c.line >= 0 && !c.heading ? (c.block ? candidateLink(c, c.block) : "") : candidateLink(c, "");
-}
-
-async function writeGlgam(plugin: MyLogsPlugin, root: string, line: string, today: string): Promise<void> {
-	const ym = today.slice(0, 7);
-	const path = glgamPath(root, ym);
-	const f = file(plugin, path);
-	if (!f) {
-		await ensureFolder(plugin, path.slice(0, path.lastIndexOf("/")));
-		await plugin.app.vault.create(path, appendGlgam(glgamSkeleton(ym, today), line));
-		return;
-	}
-	await plugin.app.vault.process(f, (t) => setFm(appendGlgam(t, line), { updated: today }));
-}
-
-/** 「글감으로」: a block id on the source line (line candidates), then one 글감 line. */
-export async function pickCandidate(plugin: MyLogsPlugin, d: StudioData, c: Candidate, text?: string): Promise<void> {
-	let link = "";
-	if (c.line >= 0 && !c.heading) {
-		const f = file(plugin, c.path);
-		if (!f) throw new Error(`원본을 찾지 못했어요: ${c.path}`);
-		let block = c.block;
-		if (!block) {
-			block = newBlockId("g");
-			let found = false;
-			await plugin.app.vault.process(f, (t) => {
-				const lines = t.split("\n");
-				let i = c.line;
-				if (!(lines[i] !== undefined && `${c.path}#L${hash(lines[i].replace(/\r$/, ""))}` === c.key)) {
-					i = lines.findIndex((l) => `${c.path}#L${hash(l.replace(/\r$/, ""))}` === c.key);
-				}
-				if (i < 0) return t;
-				const ex = /\s\^([\w-]+)\s*$/.exec(lines[i]);
-				if (ex) block = ex[1];
-				else lines[i] = withBlock(lines[i].replace(/\r$/, ""), block) + (lines[i].endsWith("\r") ? "\r" : "");
-				found = true;
-				return lines.join("\n");
-			});
-			if (!found) throw new Error("원본 줄이 바뀌었어요. 화면을 새로 고친 뒤 다시 골라 주세요.");
-		}
-		link = candidateLink(c, block);
-	} else link = candidateLink(c, "");
-	await writeGlgam(plugin, d.root, formatGlgam({ text: text ?? c.text, src: c.source, from: [link], added: d.today, block: newBlockId("g") }), d.today);
-}
-
-export async function addManualGlgam(plugin: MyLogsPlugin, d: StudioData, text: string): Promise<void> {
-	const t = text.trim();
-	if (!t) return;
-	await writeGlgam(plugin, d.root, formatGlgam({ text: t, src: "hand", from: [], added: d.today, block: newBlockId("g") }), d.today);
-}
-
-async function editGlgamLine(plugin: MyLogsPlugin, g: GlgamLine, fn: (raw: string) => string): Promise<void> {
+async function editGlgamLine(plugin: StudioHost, g: GlgamLine, fn: (raw: string) => string): Promise<void> {
 	const f = file(plugin, g.file);
 	if (!f) throw new Error(`글감 파일이 없어요: ${g.file}`);
 	await plugin.app.vault.process(f, (t) => {
@@ -228,8 +152,6 @@ async function editGlgamLine(plugin: MyLogsPlugin, g: GlgamLine, fn: (raw: strin
 	});
 }
 
-export const dropGlgam = (plugin: MyLogsPlugin, g: GlgamLine, why: string) => editGlgamLine(plugin, g, (raw) => markDropped(raw, why));
-
 // ───────────────────────── 게시물 ─────────────────────────
 
 /** Extra content for a new post made from another one (「새 글로 옮기기」). */
@@ -239,7 +161,7 @@ export interface PostSeed {
 	fm: Record<string, FmValue>;
 }
 
-export async function createPost(plugin: MyLogsPlugin, d: StudioData, ch: ChannelDef, title: string, g: GlgamLine | null, seed?: PostSeed): Promise<TFile> {
+export async function createPost(plugin: StudioHost, d: StudioData, ch: ChannelDef, title: string, g: GlgamLine | null, seed?: PostSeed): Promise<TFile> {
 	const dir = channelDir(d.root, ch);
 	await ensureFolder(plugin, dir);
 	let path = `${dir}/${d.today} ${safeTitle(title)}.md`;
@@ -254,16 +176,20 @@ export async function createPost(plugin: MyLogsPlugin, d: StudioData, ch: Channe
 	return f;
 }
 
-/** 삭제: the post file to Obsidian's trash; 글감 lines that pointed at it let go of the link. */
-export async function deletePost(plugin: MyLogsPlugin, d: StudioData, p: Post): Promise<void> {
+/** 삭제: the post file to Obsidian's trash; 원고 `posts` and old 글감 lines that pointed at it let go of the link. */
+export async function deletePost(plugin: StudioHost, d: StudioData, p: Post): Promise<void> {
 	const f = file(plugin, p.path);
 	if (!f) return;
 	const stem = p.path.replace(/\.md$/, "");
 	for (const g of d.glgam.filter((x) => x.posts.includes(stem))) await editGlgamLine(plugin, g, (raw) => unmarkWritten(raw, p.path));
+	for (const x of d.drafts.filter((x) => x.posts.some((l) => linkHits(l, p.path)))) {
+		const df = file(plugin, x.path);
+		if (df) await plugin.app.vault.process(df, (t) => removeDraftPost(t, p.path));
+	}
 	await plugin.app.fileManager.trashFile(f);
 }
 
-export async function patchPost(plugin: MyLogsPlugin, path: string, patch: Record<string, FmValue | null>, body?: { ch: ChannelDef; text?: string; parts?: ThreadPart[] }): Promise<void> {
+export async function patchPost(plugin: StudioHost, path: string, patch: Record<string, FmValue | null>, body?: { ch: ChannelDef; text?: string; parts?: ThreadPart[] }): Promise<void> {
 	const f = file(plugin, path);
 	if (!f) throw new Error(`게시물이 없어요: ${path}`);
 	await plugin.app.vault.process(f, (t) => {
@@ -273,14 +199,22 @@ export async function patchPost(plugin: MyLogsPlugin, path: string, patch: Recor
 	});
 }
 
-export async function renamePost(plugin: MyLogsPlugin, p: Post, title: string): Promise<string> {
+/** Replace whole `## ` sections of a post (카드 · 대본 · 설명); other sections stay as they are. */
+export async function patchSections(plugin: StudioHost, path: string, sections: [string, string][]): Promise<void> {
+	const f = file(plugin, path);
+	if (!f) throw new Error(`게시물이 없어요: ${path}`);
+	await plugin.app.vault.process(f, (t) => sections.reduce((acc, [h, v]) => setSection(acc, h, v.replace(/\s+$/, "").split("\n").map((l) => (/^#{1,2}\s/.test(l) ? `\\${l}` : l))), t));
+}
+
+export async function renamePost(plugin: StudioHost, p: Post, title: string): Promise<string> {
 	const f = file(plugin, p.path);
 	if (!f) return p.path;
 	const t = safeTitle(title);
 	if (t === p.title) return p.path;
 	const dir = p.path.slice(0, p.path.lastIndexOf("/"));
-	let to = `${dir}/${p.date ? `${p.date} ` : ""}${t}.md`;
-	for (let n = 2; file(plugin, to); n++) to = `${dir}/${p.date ? `${p.date} ` : ""}${t} ${n}.md`;
+	const pre = p.date || p.week;
+	let to = `${dir}/${pre ? `${pre} ` : ""}${t}.md`;
+	for (let n = 2; file(plugin, to); n++) to = `${dir}/${pre ? `${pre} ` : ""}${t} ${n}.md`;
 	await plugin.app.fileManager.renameFile(f, to);
 	return to;
 }
@@ -301,7 +235,8 @@ export async function ensureIds(plugin: MyLogsPlugin, d: StudioData): Promise<nu
 
 // ───────────────────────── 예약 보내기 · 결과 ─────────────────────────
 
-export function channelEndpoint(plugin: MyLogsPlugin, key: Post["channel"]["key"]): string {
+export function channelEndpoint(plugin: StudioHost, key: Post["channel"]["key"]): string {
+	if (!canSend(key)) return "";
 	const sec = loadSecrets(plugin.app);
 	if (key === "th") return sec.threadsIntake.trim();
 	return sec.webhook[key].trim();
@@ -407,7 +342,7 @@ export async function moveToNewPost(plugin: MyLogsPlugin, d: StudioData, p: Post
 }
 
 /** Hand-marked 발행 (posted by hand, or before a result file exists). */
-export async function markPublished(plugin: MyLogsPlugin, p: Post, url: string, date: string): Promise<void> {
+export async function markPublished(plugin: StudioHost, p: Post, url: string, date: string): Promise<void> {
 	await patchPost(plugin, p.path, { stage: "발행", published: date, url, error: null });
 }
 
@@ -488,19 +423,6 @@ export async function pollResults(plugin: MyLogsPlugin, d: StudioData, force = f
 		if (bad.length) new Notice(bad.map(formatPollHit).join("\n"), 8000);
 	}
 	return emptyPoll({ changed, errors: bad.length, eligible: waiting.length, hits });
-}
-
-// ───────────────────────── 소스 등록부 ─────────────────────────
-
-export async function saveSources(plugin: MyLogsPlugin, d: StudioData, sources: Source[], change: string): Promise<void> {
-	const path = sourcesPath(d.root);
-	const f = file(plugin, path);
-	if (!f) {
-		await ensureFolder(plugin, path.slice(0, path.lastIndexOf("/")));
-		await plugin.app.vault.create(path, rewriteSources(null, sources, d.today, change));
-		return;
-	}
-	await plugin.app.vault.process(f, (t) => rewriteSources(t, sources, d.today, change));
 }
 
 export async function openPath(plugin: MyLogsPlugin, path: string, newTab = true): Promise<void> {

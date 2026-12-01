@@ -13,6 +13,7 @@
  *   Toolbox    skill (status · run · discard · create)
  *   Mode       side_mode (개인 · 회사 · 전체, when the user asks)
  *   Vision     vision_card (add · edit · move · delete) · vision_affirmation (읽음은 flywheel_check)
+ *   Studio     studio_candidates (찾은 것 보여 주기) · 원고 도구는 `./tools-studio.ts`
  *
  * Not here on purpose: Diary body (the user's own words — 09 Diary AGENTS), My Life (Hermes writes it).
  */
@@ -22,6 +23,7 @@ import { z } from "zod";
 import { lumiBus } from "../studio/bus.ts";
 import { cleanLine, type Candidate, DEFAULT_SOURCES, hash, isReferenceSource } from "../studio/model.ts";
 import type { LumiTool, ToolCtx } from "./tools.ts";
+import { STUDIO_TOOLS } from "./tools-studio.ts";
 import { activeRoot, archiveRoot, aliasesOf, completeProject, deleteProject, editProject } from "../projects/actions.ts";
 import { hubLocation, KINDS, type Project, SCOPES, type Scope } from "../projects/model.ts";
 import { saveMilestone } from "../projects/milestone-actions.ts";
@@ -590,7 +592,7 @@ export const MORE_TOOLS: LumiTool[] = [
 	{
 		name: "studio_candidates",
 		description:
-			"콘텐츠 스튜디오 「글감」 화면에 루미가 찾은 글감 후보를 보여 준다(파일에 쓰지 않는다 — 사용자가 화면에서 「글감으로」를 눌러야 글감이 된다). 스튜디오에서 「[콘텐츠 스튜디오 · 글감 찾기]」로 부탁받았을 때 찾은 결과를 한 번에 보낸다. items마다 path(볼트 상대 경로, .md 포함), quote(원문 그대로 한두 문장. 내 글 소스 — AI 대화·Daily Pad·Diary·Flywheel 기록 — 는 사용자가 직접 한 말만, AI의 말이나 요약 금지. 자료 소스 — AI 뉴스·LLM Wiki — 는 그 항목의 문장을 그대로, 요약·고쳐 쓰기 금지), why(왜 골랐는지 한 줄. 자료 소스면 앞에 [자료]), date(YYYY-MM-DD). 최대 8개.",
+			"콘텐츠 스튜디오 화면(원고 첫 화면·원고 화면의 「✦ 루미에게 찾기」)에 찾은 것을 보여 준다(파일에 쓰지 않는다). 사용자가 찾을 대상(예: \"지난주 Daily Pad 로그에서\", \"AI 뉴스에서 ○○\", \"사례 찾아줘 — 내 Flywheel 기록에서\")을 말했을 때만 쓴다. 말하지 않은 곳(AI 대화·AI 뉴스 등)을 일부러 뒤지지 않는다. 대상을 말하지 않았으면 찾지 말고 어디서 찾을지 묻는다. items마다 path(볼트 상대 경로, .md 포함), quote(원문 그대로 한두 문장. 사용자의 기록 — AI 대화·Daily Pad·Diary·Flywheel 기록 — 은 사용자가 직접 한 말만, AI의 말이나 요약 금지. 자료 — AI 뉴스·LLM Wiki — 는 그 항목의 문장을 그대로, 요약·고쳐 쓰기 금지), why(왜 골랐는지 한 줄. 자료면 앞에 [자료]), date(YYYY-MM-DD). 최대 8개.",
 		shape: {
 			query: z.string().default(""),
 			items: z.array(z.object({ path: z.string(), quote: z.string(), why: z.string().default(""), date: z.string().default("") })).max(12),
@@ -626,12 +628,13 @@ export const MORE_TOOLS: LumiTool[] = [
 				out.push({ key, source: session ? "session" : "lumi", path, date, where: f.basename, text: quote, line, heading: "", block, why });
 			}
 			lumiBus.put(out, String(a.query ?? "") || undefined);
-			return out.length ? `스튜디오 「글감」 화면에 후보 ${out.length}개를 띄웠어요` : "맞는 후보를 찾지 못했어요";
+			return out.length ? `스튜디오 화면에 찾은 것 ${out.length}개를 띄웠어요` : "맞는 것을 찾지 못했어요";
 		},
 	},
+	...STUDIO_TOOLS,
 ];
 
-/** 자료 소스 folders (AI 뉴스 · LLM Wiki): their quotes are the material itself, so the card says [자료]. */
+/** 자료 folders (AI 뉴스 · LLM Wiki): their quotes are the material itself, so the card says [자료]. */
 const REF_PATHS = DEFAULT_SOURCES.filter(isReferenceSource).map((s) => s.path);
 
 // ───────────────────────── targets ─────────────────────────

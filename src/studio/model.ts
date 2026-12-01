@@ -1,9 +1,11 @@
 /**
- * 콘텐츠 스튜디오 data (「콘텐츠 스튜디오 설계 v3」, `12 Flywheel/AGENTS.md` 「2-2」).
+ * 콘텐츠 스튜디오 data (`12 Flywheel/AGENTS.md` 「2-1」「3-5」; v5 「콘텐츠 원고 PRD」).
  *
- *   <요소>/03 글감/글감 YYYY-MM.md        고른 글감 — 한 줄에 하나 (루트 「6」 체크박스)
+ *   <요소>/02 산출물/원고/날짜 제목.md     원고 — `./draft.ts`
  *   <요소>/02 산출물/{채널}/날짜 제목.md   게시물 — 파일 하나 = 보드 카드 하나, 단계는 `stage` 한 칸
- *   <요소>/99 작업실/글감 소스.md          글감 소스 등록부 — 한 행 = 소스 하나
+ *                                         (뉴스레터는 `YYYY-Www 제목.md`)
+ *   <요소>/03 글감/글감 YYYY-MM.md        옛 글감 (v5부터 읽기만 — 옛 게시물의 출처)
+ *   <요소>/99 작업실/글감 소스.md          옛 소스 등록부 (v5부터 쓰지 않음; 파서는 남김)
  *
  * md is the only source of truth. Media live in S3 (only their https addresses are written here).
  * 「예약 보내기」 posts the payload to the channel webhook. Results come back in the same bucket,
@@ -15,7 +17,11 @@
 
 import { resultObjectKey } from "./s3.ts";
 
-export type ChannelKey = "li" | "th" | "ig";
+export type ChannelKey = "li" | "th" | "ig" | "yt" | "nl";
+/** Channels with an intake (「예약 보내기」·「지금 발행」·발행 결과). 유튜브·뉴스레터 are posted by hand (「발행했어요…」). */
+export type SendKey = "li" | "th" | "ig";
+export const SEND_KEYS: readonly SendKey[] = ["li", "th", "ig"];
+export const canSend = (key: string): key is SendKey => (SEND_KEYS as readonly string[]).includes(key);
 
 export interface ChannelDef {
 	key: ChannelKey;
@@ -33,6 +39,8 @@ export const CHANNELS: ChannelDef[] = [
 	{ key: "li", name: "링크드인", api: "linkedin", limit: 3000, section: "본문" },
 	{ key: "th", name: "스레드", api: "threads", limit: 500, section: "" },
 	{ key: "ig", name: "인스타그램", api: "instagram", limit: 2200, section: "캡션" },
+	{ key: "yt", name: "유튜브", api: "youtube", limit: 5000, section: "대본" },
+	{ key: "nl", name: "뉴스레터", api: "newsletter", limit: 20000, section: "본문" },
 ];
 
 export const channelByName = (name: string): ChannelDef | undefined => CHANNELS.find((c) => c.name === name);
@@ -46,7 +54,16 @@ export const FORMATS: Record<ChannelKey, string[]> = {
 	li: ["글만", "링크", "이미지", "문서", "영상"],
 	th: ["타래"],
 	ig: ["피드", "캐러셀", "릴스"],
+	yt: ["쇼츠", "롱폼"],
+	nl: ["주간"],
 };
+
+/** Sections the editor shows below the main text (`## 카드` · `## 대본` · `## 설명`, AGENTS 「3-5」). */
+export function extraSections(ch: ChannelKey, format: string): string[] {
+	if (ch === "ig") return format === "캐러셀" ? ["카드"] : format === "릴스" ? ["대본"] : [];
+	if (ch === "yt") return ["설명"];
+	return [];
+}
 
 export const HASHTAG_MAX = 30;
 
@@ -244,6 +261,19 @@ function trimBlank(lines: string[]): string[] {
 
 const sectionText = (s: Section | undefined) => (s ? trimBlank(s.lines).join("\n") : "");
 
+/** Replace (or add, after the last section) one `## heading` section; `match` finds it by name or `name …` prefix. `null` removes it. */
+export function setSection(text: string, heading: string, lines: string[] | null, match = heading): string {
+	const { fm, body } = splitFm(text);
+	const head = fm ? `---\n${fm.join("\n")}\n---\n` : "";
+	const secs = splitSections(body);
+	const i = secs.findIndex((s) => s.heading !== null && (s.heading === match || s.heading.startsWith(`${match} `)));
+	if (lines === null) {
+		if (i >= 0) secs.splice(i, 1);
+	} else if (i >= 0) secs[i] = { heading, lines };
+	else secs.push({ heading, lines });
+	return head + "\n" + joinSections(secs);
+}
+
 const IMG_LINE = /^!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)\s*$/;
 
 /** One post of a Threads 타래: its text and the media lines inside its section. */
@@ -272,6 +302,8 @@ export interface Post {
 	title: string;
 	/** Date in the file name ("" if none). */
 	date: string;
+	/** ISO week in the file name (뉴스레터 `YYYY-Www 제목.md`), else "". */
+	week: string;
 	id: string;
 	stage: Stage;
 	format: string;
@@ -303,6 +335,8 @@ export interface Post {
 	text: string;
 	/** Threads 타래 (`## 1`, `## 2` …); one part for the other channels. */
 	parts: ThreadPart[];
+	/** Every `## ` section's text (카드 · 대본 · 설명 · old 글 증폭 sections …). */
+	sections: Record<string, string>;
 }
 
 export const FM_ORDER = ["id", "channel", "format", "stage", "from", "topic", "media", "link", "link_title", "link_description", "link_thumbnail", "ratio", "alt", "hashtags", "scheduled", "sent", "published", "url", "error", "cancelled", "now", "warning"];
@@ -310,17 +344,20 @@ export const FM_ORDER = ["id", "channel", "format", "stage", "from", "topic", "m
 const str = (v: FmValue | undefined) => (Array.isArray(v) ? v.join(", ") : (v ?? "")).trim();
 const list = (v: FmValue | undefined) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => x.trim()).filter(Boolean);
 
-export function fileTitle(path: string): { date: string; title: string } {
+/** `YYYY-MM-DD 제목` (posts, 원고) or `YYYY-Www 제목` (뉴스레터). */
+export function fileTitle(path: string): { date: string; title: string; week: string } {
 	const base = path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
 	const m = /^(\d{4}-\d{2}-\d{2})\s+(.*)$/.exec(base);
-	return m ? { date: m[1], title: m[2] } : { date: "", title: base };
+	if (m) return { date: m[1], title: m[2], week: "" };
+	const w = /^(\d{4}-W\d{2})\s+(.*)$/.exec(base);
+	return w ? { date: "", title: w[2], week: w[1] } : { date: "", title: base, week: "" };
 }
 
 export function parsePost(path: string, text: string, ch: ChannelDef): Post {
 	const fm = readFm(text);
 	const { body } = splitFm(text);
 	const secs = splitSections(body);
-	const { date, title } = fileTitle(path);
+	const { date, title, week } = fileTitle(path);
 	const published = str(fm.published);
 	const st = str(fm.stage);
 	const stage: Stage = published ? "발행" : isStage(st) ? st : "초안";
@@ -340,9 +377,10 @@ export function parsePost(path: string, text: string, ch: ChannelDef): Post {
 		channel: ch,
 		title,
 		date,
+		week,
 		id: str(fm.id),
 		stage,
-		format: str(fm.format) || (ch.key === "th" ? "타래" : ch.key === "ig" ? "캐러셀" : list(fm.media).length ? "이미지" : "글만"),
+		format: str(fm.format) || (ch.key === "li" ? (list(fm.media).length ? "이미지" : "글만") : FORMATS[ch.key][0] === "피드" ? "캐러셀" : FORMATS[ch.key][0]),
 		scheduled: str(fm.scheduled),
 		sent: str(fm.sent),
 		published,
@@ -363,6 +401,7 @@ export function parsePost(path: string, text: string, ch: ChannelDef): Post {
 		alt: Array.isArray(fm.alt) ? fm.alt : [],
 		text: textOut,
 		parts,
+		sections: Object.fromEntries(secs.filter((s) => s.heading !== null).map((s) => [s.heading as string, sectionText(s)])),
 	};
 }
 
@@ -450,9 +489,12 @@ export interface Problem {
 }
 
 /** What stops 「예약 보내기」 (and what only warns). */
+export const NO_INTAKE_NOTE = "유튜브·뉴스레터는 아직 예약 보내기 통로가 없어요. 직접 올린 뒤 「발행했어요…」로 주소를 넣어 주세요.";
+
 export function postProblems(p: Post, ctx?: { now?: number; mediaPrefix?: string }): Problem[] {
 	const out: Problem[] = [];
 	const ch = p.channel;
+	if (!canSend(ch.key)) return [{ level: "block", text: NO_INTAKE_NOTE }];
 	if (ch.key === "th") {
 		for (const text of threadsProblems(threadsDraft(p), ctx)) out.push({ level: "block", text });
 		// 일부 발행 · 결과 불명: same id is refused by the server (fully 발행 posts already have the send button off).
@@ -1488,7 +1530,7 @@ export interface Source {
 	on: boolean;
 }
 
-/** AI 뉴스 briefings — 주제 찾기(루미) always looks here, whatever the registry says (Flywheel AGENTS 「2-1」 3). */
+/** AI 뉴스 briefings (a 자료 folder; searched only when the user names it). */
 export const NEWS_PATH = "07 Shelf/LLM Wiki/raw/articles/ai-news";
 export const SESSIONS_PATH = "10 Archive Box/Sessions";
 /** 자료 소스: material an AI gathered (quote the item as written). Every other source is the user's own words. */
@@ -1504,21 +1546,29 @@ export const DEFAULT_SOURCES: Source[] = [
 	{ key: "session", name: "AI 대화", path: "10 Archive Box/Sessions", unit: "루미", where: [], on: true },
 ];
 
+/** Where things live, so 루미 can find a target the user names (it is a map, not a list to read). */
+export const SEARCH_MAP = [
+	"Daily Pad(04 Daily Pad/)",
+	"Flywheel 기록(12 Flywheel/*/01 기록/)",
+	"Diary(09 Diary/)",
+	`AI 대화(${SESSIONS_PATH}/)`,
+	`AI 뉴스(${NEWS_PATH}/)`,
+	"LLM Wiki(07 Shelf/LLM Wiki/wiki/)",
+];
+
 /**
- * The request 「✦ 루미에게 찾기」 sends (Flywheel AGENTS 「2-1」 3): sessions and AI 뉴스 are always searched,
- * whatever the registry says; the user's own sources are quoted as said, 자료 sources as written.
+ * The request 「✦ 루미에게 찾기」 sends (Flywheel AGENTS 「2-1」 6, v5): only the targets the user names.
+ * Nothing is searched by default — no "always AI 대화 · AI 뉴스" any more. The user's own words are
+ * quoted as said, 자료 (AI 뉴스 · LLM Wiki) as written with [자료].
  */
-export function lumiSearchPrompt(query: string, sources: Source[]): string {
-	const on = sources.filter((s) => s.on);
-	const label = (s: Source) => `${s.name}(${s.path}/)`;
-	const own = [`AI 대화(${SESSIONS_PATH}/)`, ...on.filter((s) => !isReferenceSource(s) && s.path !== SESSIONS_PATH).map(label)];
-	const ref = [`AI 뉴스(${NEWS_PATH}/)`, ...on.filter((s) => isReferenceSource(s) && s.path !== NEWS_PATH).map(label)];
+export function lumiSearchPrompt(query: string): string {
 	return [
-		`[콘텐츠 스튜디오 · 글감 찾기] ${query}`,
+		`[콘텐츠 스튜디오 · 찾기] ${query}`,
 		"",
-		"볼트에서 위 조건에 맞는 글감 후보를 찾아 줘. 아래 두 종류를 모두 봐 줘.",
-		`- 내 글 소스: ${own.join(", ")}. 사용자(나)가 직접 한 말만 원문 그대로 짧게(한두 문장) 인용해. AI가 한 말이나 요약은 넣지 마.`,
-		`- 자료 소스: ${ref.join(", ")}. 그 항목의 문장을 원문 그대로 짧게(한두 문장) 인용해. 요약하거나 고쳐 쓰지 마. why 앞에 [자료]를 붙이고, AI 뉴스 항목에 원문 링크가 있으면 why에 함께 적어.`,
+		"사용자가 위 말에서 이름을 댄 대상(폴더·기록·자료·기간)에서만 찾아 줘. 말하지 않은 곳은 뒤지지 마. 대상을 말하지 않았으면 찾지 말고 어디서 찾을지 한 번만 물어 줘.",
+		`- 위치 참고(대상을 찾을 때만): ${SEARCH_MAP.join(", ")}.`,
+		"- 사용자의 기록(Daily Pad·Flywheel 기록·Diary·AI 대화)에서는 사용자(나)가 직접 한 말만 원문 그대로 짧게(한두 문장) 인용해. AI가 한 말이나 요약은 넣지 마.",
+		"- 자료(AI 뉴스·LLM Wiki)에서는 그 항목의 문장을 원문 그대로 짧게 인용하고 why 앞에 [자료]를 붙여. 요약하거나 고쳐 쓰지 마.",
 		"- 최대 8개. 각 후보에 그 파일의 볼트 경로, 인용, 왜 골랐는지 한 줄, 날짜(YYYY-MM-DD).",
 		"- 찾은 뒤 studio_candidates 도구 한 번으로 보내. 파일은 쓰지 마.",
 	].join("\n");

@@ -14096,3 +14096,81 @@ body.is-mobile .mylogs-wall-calendar .wc-road { grid-template-columns: 120px rep
 }
 .mylogs-wall-calendar .wc-road-ms-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mylogs-wall-calendar .wc-road-ms-due { flex: none; font-size: 0.92em; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+
+/* ===== 콘텐츠 스튜디오 v5 · 원고 (던지기 · 리듬 · 질문 3개 · 채널로) ===== */
+.mylogs-studio { --st-yt: #e62117; --st-nl: #7a5af8; }
+.st .st-ch.c-yt { background: color-mix(in srgb, var(--st-yt) 12%, var(--background-primary)); color: var(--st-yt); }
+.st .st-ch.c-nl { background: color-mix(in srgb, var(--st-nl) 12%, var(--background-primary)); color: var(--st-nl); }
+.st .st-pc.c-yt { border-left: 3px solid var(--st-yt); } .st .st-pc.c-nl { border-left: 3px solid var(--st-nl); }
+.st .st-mark.c-yt, .st .st-dot.c-yt { background: var(--st-yt); color: #fff; }
+.st .st-mark.c-nl, .st .st-dot.c-nl { background: var(--st-nl); color: #fff; }
+.st .st-ed.is-yt { --ch: #e62117; --ch-on: #fff; --ch-soft: color-mix(in srgb, #e62117 9%, var(--background-primary)); background: color-mix(in srgb, #e62117 3%, var(--background-secondary)); }
+.st .st-ed.is-nl { --ch: #7a5af8; --ch-on: #fff; --ch-soft: color-mix(in srgb, #7a5af8 9%, var(--background-primary)); background: color-mix(in srgb, #7a5af8 3%, var(--background-secondary)); }
+.st .st-board { grid-template-columns: repeat(5, minmax(170px, 1fr)); }
+
+.st .dr-home { display: flex; flex-direction: column; gap: 18px; }
+.st .dr-home h2 { font-size: 15px; margin: 0; }
+.st .dr-throw { border: 1px solid color-mix(in srgb, var(--interactive-accent) 35%, var(--background-modifier-border)); background: color-mix(in srgb, var(--interactive-accent) 4%, var(--background-primary)); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.st textarea.dr-throw-in { width: 100%; min-height: 76px; resize: vertical; font-size: 15px; line-height: 1.55; border-radius: 10px; box-sizing: border-box; }
+.st .dr-today { border: 1px solid var(--background-modifier-border); background: var(--background-primary); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.st .dr-today-t { font-size: 16px; font-weight: 650; }
+.st .dr-rhythm { display: flex; flex-direction: column; gap: 10px; }
+.st .dr-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(150px, 1.1fr); gap: 8px; }
+.st .dr-day { border: 1px solid var(--background-modifier-border); border-radius: 12px; padding: 8px 10px 10px; min-height: 96px; display: flex; flex-direction: column; gap: 6px; background: var(--background-primary); }
+.st .dr-day.is-today { border-color: var(--interactive-accent); box-shadow: 0 0 0 1px var(--interactive-accent) inset; cursor: pointer; }
+.st .dr-day.is-on { background: color-mix(in srgb, var(--st-ok) 5%, var(--background-primary)); }
+.st .dr-day.is-miss { background: var(--background-secondary); }
+.st .dr-day.dr-nl { border-style: dashed; background: color-mix(in srgb, var(--st-nl) 4%, var(--background-primary)); }
+.st .dr-dh { font-size: 11.5px; color: var(--text-muted); font-weight: 600; }
+.st .dr-dempty { color: var(--text-faint); font-size: 12px; }
+.st .dr-ditem { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px 8px; border-radius: 8px; background: var(--background-secondary); cursor: pointer; }
+.st .dr-ditem:hover { background: var(--background-modifier-hover); }
+.st .dr-dt { font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.st .dr-ditem .st-pill { margin-left: 0; }
+.st .dr-nl button.st-btn { display: inline-flex; align-items: center; gap: 4px; }
+.st .st-pill.dr-step.s-완료 { background: color-mix(in srgb, var(--st-ok) 14%, var(--background-primary)); color: var(--st-ok); }
+.st .st-pill.dr-step.s-초안, .st .st-pill.dr-step.s-고치기 { background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary)); color: var(--interactive-accent); }
+.st .dr-find .st-lumi { margin-bottom: 4px; }
+.st .dr-find .st-lumires { margin-top: 8px; }
+.st .dr-older { display: flex; flex-direction: column; gap: 4px; }
+.st .dr-row { padding: 6px 8px; border-radius: 8px; }
+.st .dr-row:hover { background: var(--background-modifier-hover); }
+.st .dr-row a { cursor: pointer; color: var(--text-normal); text-decoration: none; }
+.st .dr-date { width: 72px; flex: 0 0 auto; }
+
+.st .st-ed.dr .amp-card { margin-bottom: 14px; }
+.st .dr-meta { margin: 2px 0 14px; gap: 10px; }
+.st .dr-steps button[disabled] { opacity: 1; cursor: default; }
+.st .dr-quote { white-space: pre-wrap; font-size: 15px; line-height: 1.6; padding: 8px 12px; border-left: 3px solid var(--interactive-accent); background: var(--background-secondary); border-radius: 0 8px 8px 0; }
+.st .dr-q { padding: 10px 0 12px; border-top: 1px solid var(--background-modifier-border); display: flex; flex-direction: column; gap: 6px; }
+.st .dr-q:first-of-type { border-top: 0; }
+.st .dr-qh { gap: 6px; }
+.st .dr-qn { width: 22px; height: 22px; flex: 0 0 auto; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: var(--interactive-accent); color: var(--text-on-accent); }
+.st .dr-q.is-fixed .dr-qn { background: var(--text-muted); }
+.st input.dr-qt, .st div.dr-qt { font-size: 14.5px; font-weight: 600; border: 0; background: transparent; box-shadow: none; padding: 2px 0; height: auto; }
+.st input.dr-qt:focus { box-shadow: 0 1px 0 var(--interactive-accent); }
+.st .dr-by.is-ai { background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary)); color: var(--interactive-accent); }
+.st textarea.dr-ans, .st textarea.dr-text { width: 100%; box-sizing: border-box; resize: none; border-radius: 10px; font-size: 14px; line-height: 1.6; padding: 8px 10px; }
+.st textarea.dr-text { min-height: 200px; font-size: 15px; line-height: 1.7; }
+.st .dr-actions { margin-top: 8px; gap: 8px; }
+.st .dr-actions button.st-btn, .st .dr-qmore button.st-btn { display: inline-flex; align-items: center; gap: 4px; }
+.st .dr-qmore { margin-top: 8px; }
+.st .dr-reroll { font-size: 14px; }
+.st .dr-busy { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.st .dr-checks { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.st .dr-checks .st-chk { font-size: 13.5px; align-items: center; }
+.st .dr-checks .st-chk input { margin-top: 0; }
+.st .dr-checks .st-row { margin-top: 6px; }
+.st .dr-post { padding: 5px 0; }
+.st .dr-post a { cursor: pointer; }
+.st .dr-extra { margin-top: 14px; }
+.st .dr-oldamp { margin-top: 12px; }
+
+@media (max-width: 900px) {
+	.st .st-board { grid-template-columns: repeat(5, 220px); }
+	.st .dr-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.st .dr-day { min-height: 0; }
+}
+body.is-mobile .st textarea.dr-throw-in, body.is-mobile .st textarea.dr-ans, body.is-mobile .st textarea.dr-text, body.is-mobile .st input.dr-qt { font-size: 16px; }
+body.is-mobile .st .dr-strip { grid-template-columns: 1fr; }
+body.is-mobile .st .dr-home button.st-btn, body.is-mobile .st .st-ed.dr button.st-btn { min-height: 44px; }

@@ -11,7 +11,7 @@
 
 import { type App, Notice, requestUrl, Setting } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
-import { resultBody, type ChannelKey } from "./model.ts";
+import { resultBody, type SendKey } from "./model.ts";
 import { DEFAULT_S3_PREFIX, isS3Ready, listObjects, type S3Config, type Send } from "./s3.ts";
 
 export interface StudioSecrets {
@@ -21,7 +21,7 @@ export interface StudioSecrets {
 	studioKey: string;
 	/** Threads intake URL. Empty = do not send. Never a hard-coded endpoint. */
 	threadsIntake: string;
-	webhook: Record<ChannelKey, string>;
+	webhook: Record<SendKey, string>;
 }
 
 const KEY = "mylogs-studio-secrets";
