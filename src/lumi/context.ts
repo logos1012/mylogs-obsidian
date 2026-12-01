@@ -64,7 +64,8 @@ const FOLDER_MAP = `MyLogs 폴더 지도 (볼트 루트 기준):
 09 Diary — 일기
 10 Archive Box — 대화 세션, 지난 기록
 11 Toolbox — AI 스킬 등록부
-12 Flywheel — 매일 나를 키우는 바퀴 (Flywheel.md, 수행 표)`;
+12 Flywheel — 매일 나를 키우는 바퀴 (Flywheel.md, 수행 표)
+12 Flywheel/영어 공부 — 영어 스튜디오(workspace: english, 12 Flywheel AGENTS 「2-2」). 카드는 02 산출물/내 말·패턴·구동사.md, 한 줄 = 한국어 앞면 + 아래 들여쓴 첫 줄 영어. 도구: english_today·english_find(읽기), english_card(「영어로 뭐라고 해?」에 네가 답한 뒤 사용자가 카드로 넣자고 할 때만 — 한국어는 사용자 말 그대로), english_learn(서고 → 오늘 새 카드), english_answer(복습 알았음·몰랐음). 복습 간격 1·3·7·14·30·60일, 몰랐음은 한 단계 아래, 하루 새 카드 3장. 퀴즈는 화면에서만 하고 아무것도 쓰지 않는다. 카드 파일을 직접 고치지 말고 도구를 쓴다.`;
 
 function today(): string {
 	const d = new Date();
@@ -122,6 +123,8 @@ export function greeting(screen: LumiScreen | null): string {
 			return "새로 시작할 일이 생겼나요?";
 		case "mylogs-flywheel":
 			return "매일 하고 싶은 게 생겼어요?";
+		case "mylogs-english-studio":
+			return "영어로 하고 싶은 말이 있나요?";
 		case "mylogs-shelf":
 			return "책장에서 무엇을 찾아볼까요?";
 		case "mylogs-vision-board":

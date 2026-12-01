@@ -17,6 +17,7 @@ import { pickTarget } from "../ui/mobile.ts";
 import { isPlaceholder } from "./ops.ts";
 import { addRecordLine, changeElement, coverSrc, IMAGE_EXT, renameElement, setCover, setDay, setElementGoals, todayIso } from "./actions.ts";
 import { activateStudio } from "../studio/view.ts";
+import { activateEnglish } from "../english/view.ts";
 import { type ElementStats, loadScreen, markOf, type ScreenData } from "./screen-data.ts";
 import type { FlywheelElement } from "./model.ts";
 import {
@@ -141,6 +142,7 @@ class ElementModal extends Modal {
 		this.renderAction(main, d, s);
 		this.renderRecords(main, d, s);
 		if (e.workspace === "studio") this.renderStudio(main, s);
+		if (e.workspace === "english") this.renderEnglish(main);
 		this.renderInfo(main, e);
 		this.renderGoals(side, d, e);
 		this.renderMonth(side, d, e);
@@ -238,6 +240,20 @@ class ElementModal extends Modal {
 		b.addEventListener("click", () => {
 			this.close();
 			void activateStudio(this.plugin);
+		});
+	}
+
+	/** `workspace: english` (영어 공부): cards, reviews and the quiz live in the 영어 스튜디오 (AGENTS 「2-2」). */
+	private renderEnglish(main: HTMLElement): void {
+		const box = main.createDiv({ cls: "fw3-ws-sec fw3-studio-box" });
+		box.createEl("h2", { text: "영어 스튜디오" });
+		box.createDiv({ cls: "fw3-small fw3-muted", text: "차례가 온 카드 복습 → 새 카드 3장. 「영어로 뭐라고 해?」로 물어본 말도 카드가 되어 돌아와요. 최소 복습 장수를 채우면 오늘 수행이 체크돼요." });
+		const b = box.createEl("button", { cls: "fw3-btn mod-cta", attr: { type: "button" } });
+		setIcon(b.createSpan({ cls: "fw3-ic" }), "languages");
+		b.appendText("스튜디오 열기");
+		b.addEventListener("click", () => {
+			this.close();
+			void activateEnglish(this.plugin);
 		});
 	}
 
