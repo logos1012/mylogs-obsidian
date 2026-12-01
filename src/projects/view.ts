@@ -27,6 +27,7 @@ import { askComplete, askNewProject } from "./modals.ts";
 import { withRo } from "./ops.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
 import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
+import { activateShop } from "../shop/view.ts";
 import { type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
 import { S as WI } from "../work-inbox/strings.ts";
 import type { InboxSide } from "../work-inbox/model.ts";
@@ -467,6 +468,20 @@ export class ProjectFoldersView extends ItemView {
 			},
 			schedule: (el, cal) => renderProjectSchedule(el, this.plugin, p, d.tasks.get(p.id) ?? [], schedule!, () => this.refresh(), d.texts.get(p.id) ?? "", cal),
 		});
+		this.shopEntry(root, p);
+	}
+
+	/** `workspace: shop` (05 AGENTS 「6-3」): a way into the 판매 스튜디오 under the title. */
+	private shopEntry(root: HTMLElement, p: Project): void {
+		const f = this.app.vault.getAbstractFileByPath(p.path);
+		const fm = f instanceof TFile ? this.app.metadataCache.getFileCache(f)?.frontmatter : undefined;
+		if (fm?.workspace !== "shop") return;
+		const head = root.querySelector(".pf-workspace-head");
+		if (!head) return;
+		const b = head.createEl("button", { cls: "pf-btn mod-cta pf-shop-entry", attr: { type: "button" } });
+		setIcon(b.createSpan({ cls: "pf-ic" }), "store");
+		b.appendText(" 판매 스튜디오 — 상품 카드 · 소재 A/B · 성과");
+		b.addEventListener("click", () => void activateShop(this.plugin, p.path));
 	}
 
 	/** 마일스톤 ↔ 할 일 (0.51.0): the hub text and 할 일 the workspace already loaded. */

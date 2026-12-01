@@ -61,6 +61,7 @@ const FOLDER_MAP = `MyLogs 폴더 지도 (볼트 루트 기준):
 03 Desk Calendar — 그달의 인박스(파일 제목 ## 이달 중) → 이번 주 → 날짜 배정 ({YYYY}/{YYYY-MM}.md)
 04 Daily Pad — 하루 기록 ({YYYY}/{YYYY-MM-DD}.md, 결정 대기·개인 할 일·회사 할 일·메모·로그·자료)
 05 Project Folders — 프로젝트 (개인|회사/<이름>/ 허브·01 초안·02 산출물·99 작업실)
+05 Project Folders/…/02 산출물/상품 — 판매 스튜디오(허브 workspace: shop, 05 AGENTS 「6-3」): 상품 하나 = 노트 하나, 단계 후보 → 소싱 → 기획 → 상세페이지 → 영상 → 광고 → 판매 중 → 중단, 영상부터 소재 A·B가 갈라진다. 도구: shop_list(읽기), shop_add, shop_stage(사용자가 정한 때만, 중단은 이유와), shop_creative, shop_result(「성과 읽어 와」 — aside로 메타 광고 관리자·아임웹을 읽어 그날 · 그 소재 줄로, 출처와 함께), shop_field. 단계 · 이김/짐은 스스로 정하지 않는다. 주문 · 반품 · 정산은 다루지 않는다.
 06 Drawer — 지금은 아닌 일 (보류·아이디어·프로젝트 후보)
 07 Shelf — 읽을거리·자료 위키
 08 My Life — 하루·주·달·해의 정리
@@ -126,6 +127,8 @@ export function greeting(screen: LumiScreen | null): string {
 			return "새로 시작할 일이 생겼나요?";
 		case "mylogs-flywheel":
 			return "매일 하고 싶은 게 생겼어요?";
+		case "mylogs-shop-studio":
+			return "오늘 어떤 상품을 움직여 볼까요?";
 		case "mylogs-english-studio":
 			return "영어로 하고 싶은 말이 있나요?";
 		case "mylogs-shelf":

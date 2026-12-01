@@ -16,6 +16,7 @@ import { MORE_TOOLS } from "./tools-more.ts";
 import { WORK_TOOLS } from "./tools-work.ts";
 import { ENGLISH_TOOLS } from "./tools-english.ts";
 import { YOUTUBE_TOOLS } from "./tools-youtube.ts";
+import { SHOP_TOOLS } from "./tools-shop.ts";
 import { MAIN_SECTION_KEYS } from "../settings.ts";
 import { addDays, findDaySection, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE, toIsoDate } from "../parser.ts";
 import { appendToSection, dailyPadSkeleton, findSection, getSectionContent, sectionLineRange, setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
@@ -685,6 +686,7 @@ LUMI_TOOLS.push(...MORE_TOOLS);
 LUMI_TOOLS.push(...WORK_TOOLS);
 LUMI_TOOLS.push(...ENGLISH_TOOLS);
 LUMI_TOOLS.push(...YOUTUBE_TOOLS);
+LUMI_TOOLS.push(...SHOP_TOOLS);
 
 function projectInput(a: Record<string, unknown>): NewProjectInput {
 	const s = (k: string) => String(a[k] ?? "").trim();
