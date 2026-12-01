@@ -4,6 +4,7 @@
  *  - ◆ 마일스톤 — the diamond on its 목표일, a thin span from where the work starts (its earliest
  *    linked 할 일, else the previous 마일스톤, else the project start), and its linked 할 일 as dots.
  *  - ◎ 성과 지표 — a ring on its 목표일 with the current / target value.
+ * Rows go by 목표일 (earliest on top; no 목표일 last) — the hub's own order is kept in the file and the list.
  * Long titles are cut in the label column and next to the marker; the hover shows the whole line.
  * A marker can be dragged to another day (desktop); the save is the list's own `edit` (fields kept).
  */
@@ -11,7 +12,7 @@ import { Menu, Platform } from "obsidian";
 import { tip } from "../ui/tip.ts";
 import { metricMeasure, milestoneKind, type Milestone } from "./milestones.ts";
 import type { ProjectTask } from "./tasks.ts";
-import { DAY, dayNum, dueLabel, isoOf, linkedDots, markState, shortLabel, timelineRange, type TaskDot } from "./milestone-timeline-model.ts";
+import { byDue, DAY, dayNum, dueLabel, isoOf, linkedDots, markState, shortLabel, timelineRange, type TaskDot } from "./milestone-timeline-model.ts";
 
 export interface TimelineCallbacks {
 	readOnly: boolean;
@@ -83,8 +84,8 @@ const ZOOMS: [string, number][] = [["주", 30], ["월", 9], ["분기", 3.2]];
 function draw(parent: HTMLElement, o: TimelineInput, full: boolean): void {
 	const { items, today, cb } = o;
 	const state = full ? (o.state.fullView ??= {}) : o.state;
-	const ms = items.filter((i) => milestoneKind(i) === "milestone");
-	const metrics = items.filter((i) => milestoneKind(i) === "metric");
+	const ms = byDue(items.filter((i) => milestoneKind(i) === "milestone"));
+	const metrics = byDue(items.filter((i) => milestoneKind(i) === "metric"));
 	const dotsOf = new Map<number, { dots: TaskDot[]; undated: number }>();
 	for (const m of ms) dotsOf.set(m.line, o.hubText && o.tasks ? linkedDots(o.hubText, o.tasks, m.ms) : { dots: [], undated: 0 });
 	const dates = [...items.flatMap((i) => (i.due ? [i.due] : [])), ...[...dotsOf.values()].flatMap((d) => d.dots.map((x) => x.date))];

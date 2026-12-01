@@ -31,6 +31,11 @@ export function registerProjectFolders(plugin: MyLogsPlugin): void {
 		callback: () => void activateProjectFolders(plugin, "timeline"),
 	});
 	plugin.addCommand({
+		id: "open-work-inbox",
+		name: "회사 업무함 열기",
+		callback: () => void activateProjectFolders(plugin, "inbox"),
+	});
+	plugin.addCommand({
 		id: "new-project",
 		name: "새 프로젝트 만들기",
 		callback: async () => {

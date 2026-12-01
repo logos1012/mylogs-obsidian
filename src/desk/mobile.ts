@@ -8,6 +8,7 @@
  * Reached only through `DeskCalendarView.render()`'s `Platform.isMobile` dispatch.
  */
 
+import { renderRequestBadge } from "../work-inbox/badge.ts";
 import { splitTitle } from "../title.ts";
 import { type App, setIcon } from "obsidian";
 import { addDays } from "../parser.ts";
@@ -271,6 +272,7 @@ function weekCard(h: DeskMobileHost, root: HTMLElement, s: State, w: WeekSlot, t
 				t.createSpan({ cls: "dc-parent", text: it.item.text.slice(0, cut) });
 				t.appendText(splitTitle(it.item.text.slice(cut + 3)).title);
 			} else t.appendText(splitTitle(it.item.text).title);
+			renderRequestBadge(t, it.item.fields, "dc-req");
 			li.addEventListener("click", () => {
 				s.day = d;
 				s.mode = "grid";

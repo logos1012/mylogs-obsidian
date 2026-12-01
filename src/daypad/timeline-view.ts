@@ -1,3 +1,4 @@
+import { renderRequestBadge } from "../work-inbox/badge.ts";
 import { Menu, Platform, setIcon } from "obsidian";
 import type { ParsedItem } from "../parser.ts";
 import { splitTitle } from "../title.ts";
@@ -139,7 +140,8 @@ export class DayTimeline {
 		b.style.width = `calc(${100 / c.cols}% - 3px)`;
 		const tm = b.createDiv({ cls: "ml-tl-bt" });
 		tm.setText(t.end === null ? fmtMinutes(t.start) : `${fmtMinutes(t.start)}–${fmtMinutes(t.end)}`);
-		b.createDiv({ cls: "ml-tl-bn", text: splitTitle(e.item.text).title });
+		const bn = b.createDiv({ cls: "ml-tl-bn", text: splitTitle(e.item.text).title });
+		renderRequestBadge(bn, e.item.fields, "ml-req");
 		hoverCard(b, () => (this.host.getDrag() ? null : itemHover(e.item, [["자리", e.where]])));
 		if (Platform.isMobile) return;
 		this.dragSource(b, e);

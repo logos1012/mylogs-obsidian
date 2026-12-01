@@ -21,6 +21,7 @@ import { commitBatch } from "../pinboard/batch.ts";
 import { isPlaceholder } from "./ops.ts";
 import { addRecordLine, coverSrc, createElement, migrateFolders, nowHm, setDay, wheelRoot } from "./actions.ts";
 import { activateStudio } from "../studio/view.ts";
+import { activateEnglish } from "../english/view.ts";
 import { loadScreen, markOf, type ElementStats, type ScreenData } from "./screen-data.ts";
 import { SOURCE_LABEL } from "./wheel.ts";
 import { openElementModal } from "./element-modal.ts";
@@ -283,6 +284,13 @@ export class FlywheelView extends ItemView {
 			st.appendText("콘텐츠 스튜디오");
 			st.createSpan({ cls: "fw3-faint", text: " 글감 · 보드 · 예약 →" });
 			st.addEventListener("click", () => void activateStudio(this.plugin, this.leaf));
+		}
+		if (e.workspace === "english") {
+			const en = card.createEl("button", { cls: "fw3-studio-btn", attr: { type: "button" } });
+			setIcon(en.createSpan({ cls: "fw3-ic" }), "languages");
+			en.appendText("영어 스튜디오");
+			en.createSpan({ cls: "fw3-faint", text: " 복습 · 물어보기 · 퀴즈 →" });
+			en.addEventListener("click", () => void activateEnglish(this.plugin, this.leaf));
 		}
 		const foot = card.createDiv({ cls: "fw3-foot" });
 		const dots = foot.createDiv({ cls: "fw3-dots" });

@@ -12,11 +12,16 @@ import { refreshToolbox, registerToolbox } from "./toolbox/register.ts";
 import { activateDiary, refreshDiaries, registerDiary } from "./diary/register.ts";
 import { refreshFlywheel, registerFlywheel } from "./flywheel/register.ts";
 import { registerStudio } from "./studio/register.ts";
+import { registerEnglish } from "./english/register.ts";
 import { refreshShelf, registerShelf } from "./shelf/register.ts";
 import { refreshVisionBoard, registerVisionBoard } from "./vision/register.ts";
 import { LumiController } from "./lumi/controller.ts";
 import { registerQuickMemo } from "./memo.ts";
 import { addDays as addDaysIso } from "./parser.ts";
+import { WorkInboxStore } from "./work-inbox/store.ts";
+import { setWorkInboxService } from "./work-inbox/badge.ts";
+import { changeRequestStatus, type StatusOptions, type StatusResult } from "./work-inbox/actions.ts";
+import { todayIsoLocal } from "./desk/model.ts";
 import type { SideMode } from "./side.ts";
 import { syncSideSwitches } from "./ui/nav.ts";
 import { registerLumi } from "./lumi/register.ts";
@@ -53,6 +58,8 @@ export default class MyLogsPlugin extends Plugin {
 	settings!: MyLogsSettings;
 	/** 루미 (desktop AI): the conversation, shared by the button and the panel. */
 	lumi!: LumiController;
+	/** 회사 업무함: notes, files and the calendar lines with `(request::)` (`./work-inbox/`). */
+	workInbox!: WorkInboxStore;
 
 	private refreshViews = debounce(
 		() => {
@@ -85,6 +92,14 @@ export default class MyLogsPlugin extends Plugin {
 	async onload(): Promise<void> {
 		await this.loadSettings();
 		this.lumi = new LumiController(this);
+		this.workInbox = new WorkInboxStore(this);
+		setWorkInboxService({ store: this.workInbox, open: (id) => void this.openWorkRequest(id), today: todayIsoLocal });
+		this.register(() => setWorkInboxService(null));
+		const forget = (path: string) => this.workInbox.invalidate(path);
+		this.registerEvent(this.app.vault.on("modify", (f) => forget(f.path)));
+		this.registerEvent(this.app.vault.on("create", (f) => forget(f.path)));
+		this.registerEvent(this.app.vault.on("delete", (f) => forget(f.path)));
+		this.registerEvent(this.app.vault.on("rename", (f, old) => { forget(f.path); forget(old); }));
 		registerProjectRollup(this);
 		registerQuickMemo(this);
 
@@ -121,6 +136,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerDiary(this);
 		registerFlywheel(this);
 		registerStudio(this);
+		registerEnglish(this);
 		registerShelf(this);
 		registerVisionBoard(this);
 		registerLumi(this);
@@ -169,6 +185,17 @@ export default class MyLogsPlugin extends Plugin {
 		await view?.openProject(idOrPath);
 	}
 
+	/** 회사 업무함 건 화면 (달력 줄의 업무함 배지, 루미 `work_request_open`). */
+	async openWorkRequest(id: string): Promise<boolean> {
+		const view = await activateProjectFolders(this);
+		return (await view?.openRequest(id)) ?? false;
+	}
+
+	/** 회사 업무함 상태 바꾸기 — 건 화면의 상태 고르기와 같은 코드 (스크립트 · 점검용 진입점). */
+	async changeWorkRequestStatus(id: string, status: string, o: StatusOptions = {}): Promise<StatusResult> {
+		return changeRequestStatus(this, this.workInbox, id, status, o);
+	}
+
 	async openPinboardGoal(id: string): Promise<void> {
 		await this.activatePinboard();
 		const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_PINBOARD)[0]?.view;
@@ -206,6 +233,7 @@ export default class MyLogsPlugin extends Plugin {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		this.workInbox?.invalidateAll();
 		this.refreshViews();
 	}
 }

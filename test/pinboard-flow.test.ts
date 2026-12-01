@@ -190,7 +190,10 @@ test("project schedule does not overwrite a calendar edited between snapshot and
  assert.equal(v.data.get(v.path),hub);assert.match(v.data.get(path)!,/사용자가 동시에 적은 메모/);assert.doesNotMatch(v.data.get(path)!,/초고 쓰기/);
 });
 
-test("creating the future Desk month migrates Wall tasks/events, retains ids and avoids repeat copies",async()=>{
+// createDeskMonth reads the real clock (past months are read-only): pin it before 2026-11 so 2026-11 stays the future month.
+const beforeNovember=(t:any)=>t.mock.timers.enable({apis:["Date"],now:new Date(2026,9,27,12,0,0)});
+test("creating the future Desk month migrates Wall tasks/events, retains ids and avoids repeat copies",async(t)=>{
+ beforeNovember(t);
  const v=await taskSetup();await api.changeProjectTask(v.host,v.p,{kind:"add",text:"표지 검수",id:"T-future"},TODAY);
  await api.changeProjectTask(v.host,v.p,{kind:"schedule",task:(await getTasks(v))[0],target:{kind:"day",date:"2026-11-05"}},TODAY);
  const wall="02 Wall Calendar/2026.md";v.data.set(wall,v.data.get(wall)!.replace("## 2026-11\n","## 2026-11\n- 11/06 14:00 김하루의 인터뷰\n- [x] 11/01 완료된 일\n"));
@@ -198,7 +201,8 @@ test("creating the future Desk month migrates Wall tasks/events, retains ids and
  assert.match(v.data.get("03 Desk Calendar/2026/2026-11.md")!,/14:00 김하루의 인터뷰/);assert.doesNotMatch(v.data.get("03 Desk Calendar/2026/2026-11.md")!,/완료된 일/);assert.match(v.data.get(wall)!,/\[>\] 11\/05 표지 검수/);
  const before=new Map(v.data);assert.equal(await api.createDeskMonth(v.host,"2026-11"),false);assert.deepEqual(v.data,before);
 });
-test("future month creation failure restores Wall and leaves no partial Desk month",async()=>{
+test("future month creation failure restores Wall and leaves no partial Desk month",async(t)=>{
+ beforeNovember(t);
  const v=await taskSetup();await api.changeProjectTask(v.host,v.p,{kind:"add",text:"표지 검수",id:"T-future-fail"},TODAY);await api.changeProjectTask(v.host,v.p,{kind:"schedule",task:(await getTasks(v))[0],target:{kind:"month",month:"2026-11"}},TODAY);
  const before=new Map(v.data),real=v.host.app.vault.process;v.host.app.vault.process=async(f:any,fn:any)=>{if(f.path.endsWith("Wall Calendar Index.md"))throw Error("disk full");return real(f,fn);};
  assert.equal(await api.createDeskMonth(v.host,"2026-11"),false);assert.deepEqual(v.data,before);

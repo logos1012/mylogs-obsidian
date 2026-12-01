@@ -10,6 +10,8 @@
  * Reached from a week card in `./mobile.ts`.
  */
 
+import { renderRequestBadge } from "../work-inbox/badge.ts";
+import { requestIdInLine } from "../work-inbox/model.ts";
 import { splitTitle } from "../title.ts";
 import { hoverCard } from "../ui/hovercard.ts";
 import { setIcon } from "obsidian";
@@ -57,6 +59,7 @@ export function appendPadTasks(cell: HTMLElement, tasks: PadTask[], toggle: (t: 
 		const parts = splitTitle(t.text);
 		const body = li.createSpan({ cls: "dc-body" });
 		body.createSpan({ cls: "dc-txt", text: parts.title });
+		renderRequestBadge(body, [["request", requestIdInLine(t.line)]], "dc-req");
 		if (/(^|\s)#마감(?=\s|$)/.test(t.line)) body.createSpan({ cls: "dc-meta" }).createSpan({ cls: "dc-tag mylogs-due", text: "마감" });
 		if (parts.detail) li.addClass("has-detail");
 		hoverCard(li, () => ({ title: parts.title, detail: parts.detail, rows: [["자리", `Daily Pad ${t.side === "회사" ? "회사" : "개인"} 할 일 (Desk 칸에는 없고 Daily Pad에 있어요)`]] }));

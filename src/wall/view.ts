@@ -1,3 +1,4 @@
+import { renderRequestBadge } from "../work-inbox/badge.ts";
 import { loadProjectBacklog, type BacklogGroup } from "../projects/backlog.ts";
 import { HIDDEN_TAGS } from "../ui/tags.ts";
 import { splitTitle, joinTitle, TITLE_SOFT_MAX } from "../title.ts";
@@ -1345,6 +1346,7 @@ export class WallCalendarView extends ItemView {
 		// are in the item popover (click).
 		if (it.problems.length) tip(body.createSpan({ cls: "wc-qmark", text: "형식 확인" }), it.problems.join(" · "));
 		const chips = body.createSpan({ cls: "wc-chips" });
+		renderRequestBadge(chips, it.fields, "wc-req");
 		// #회사 is the blue bar (is-work); #마감 a red badge (`../ui/tags.ts`).
 		for (const t of it.tags) {
 			if (HIDDEN_TAGS.has(t)) continue;

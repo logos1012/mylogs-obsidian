@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayNum, dueLabel, isoOf, linkedDots, markState, shortLabel, timelineRange } from "../src/projects/milestone-timeline-model.ts";
+import { byDue, dayNum, dueLabel, isoOf, linkedDots, markState, shortLabel, timelineRange } from "../src/projects/milestone-timeline-model.ts";
 
 const TODAY = "2026-11-30";
 
@@ -34,4 +34,16 @@ test("linkedDots: dated copies of the linked 묶음 and its 하위 할 일; unda
 	const t = (id: string, date: string | undefined, state: "scheduled" | "done" = "scheduled") => ({ path: "d.md", index: 0, line: "", id, projectId: "P-x", title: id, state, kind: "desk" as const, date });
 	const r = linkedDots(hub, [t("T-c", "2026-12-03"), t("T-c", undefined), t("T-d", "2026-12-04")], "M-1");
 	assert.deepEqual(r.dots.map((d) => d.date), ["2026-12-03"]);
+});
+
+test("byDue: 목표일 순서(이른 날이 위), 같은 날은 허브 순서, 날짜 없음은 맨 아래", () => {
+	const items = [
+		{ text: "독서 모임 발제문", due: "2026-12-04" },
+		{ text: "굿즈 시안", due: undefined },
+		{ text: "모임 장소 예약", due: "2026-12-02" },
+		{ text: "회원 명단 정리", due: "2026-12-04" },
+		{ text: "후기 모음", due: undefined },
+	];
+	assert.deepEqual(byDue(items).map((i) => i.text), ["모임 장소 예약", "독서 모임 발제문", "회원 명단 정리", "굿즈 시안", "후기 모음"]);
+	assert.equal(items[0].text, "독서 모임 발제문", "원래 배열은 그대로");
 });
