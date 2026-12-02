@@ -11665,7 +11665,7 @@ button.pb-ended-toggle.is-on {
 .vb-seg { flex: 1; height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--text-normal) 14%, transparent); overflow: hidden; position: relative; }
 .vb-seg::after { content: ""; position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: var(--text-normal); opacity: 0.75; transition: transform 0.45s cubic-bezier(.2, .8, .2, 1); }
 .vb-seg.is-past::after { transform: scaleX(1); }
-.vb-seg.is-now::after { transform: scaleX(0.35); }
+.vb-seg.is-now::after { transform: scaleX(1); }
 
 .vb-deck {
 	position: relative;
@@ -11759,6 +11759,8 @@ button.vb-add-first { position: absolute; bottom: 18%; left: 50%; transform: tra
 @keyframes vb-draw { to { stroke-dashoffset: 0; } }
 button.vb-again { margin-top: 18px; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 8px 16px; background: transparent; border: 1px solid var(--background-modifier-border); box-shadow: none; color: var(--text-muted); cursor: pointer; }
 button.vb-again:hover { color: var(--text-normal); }
+.vb-finish-actions { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.vb-finish-actions button.vb-again { margin-top: 0; }
 button.vb-again svg { width: 14px; height: 14px; }
 
 /* ── foot ── */
@@ -11766,7 +11768,7 @@ button.vb-again svg { width: 14px; height: 14px; }
 .vb-foot-hint { min-width: 150px; text-align: center; font-size: 12px; color: var(--text-muted); letter-spacing: 0.03em; }
 button.vb-nav-btn { width: 40px; height: 40px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--background-secondary) 75%, transparent); border: 1px solid var(--background-modifier-border); box-shadow: none; color: var(--text-muted); cursor: pointer; backdrop-filter: blur(8px); transition: transform 0.15s, color 0.15s; }
 button.vb-nav-btn:hover { color: var(--text-normal); transform: scale(1.06); }
-.mylogs-vision.is-finished .vb-foot { visibility: hidden; }
+.mylogs-vision.is-finished .vb-foot .is-next { visibility: hidden; }
 
 /* ── phone: the deck takes the screen, swipe is the control ── */
 .is-phone .vb-head { padding: 12px 18px 2px; }

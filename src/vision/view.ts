@@ -5,6 +5,8 @@
  *   카드 덱   비전 카드(이미지 + 짧은 문장)가 살짝 겹쳐 쌓여 있다. 앞 카드를 옆으로 밀면 날아가고
  *             뒤 카드가 앞으로 올라온다. 데스크탑은 끌기 · 방향키 · ‹ › 버튼.
  *   확언      덱의 마지막 카드. 전문을 끝까지 읽어야 밀 수 있고, 밀면 오늘 읽음.
+ *   넘기기    왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전 카드가 돌아온다 (트랙패드 가로 쓸기, ← →도 같다).
+ *             확언을 다 읽기 전에도 이전으로는 돌아갈 수 있다.
  *   읽음      연결된 Flywheel 요소(`flywheel:`)의 그달 수행 표 칸에 `x` (12 Flywheel AGENTS 「4-2」).
  *             다른 곳에 따로 기록하지 않는다. 체크를 푸는 곳은 Flywheel 화면.
  *
@@ -106,6 +108,7 @@ export class VisionBoardView extends ItemView {
 		this.registerEvent(this.app.vault.on("delete", (f) => watch(f)));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => watch(f, old)));
 		this.registerDomEvent(this.rootEl, "keydown", (e) => this.onKey(e));
+		this.registerDomEvent(this.rootEl, "wheel", (e) => this.onWheel(e), { passive: false });
 		// Arrow keys work right away; focus comes back to the deck after a click inside it.
 		this.registerDomEvent(this.rootEl, "pointerdown", (e) => {
 			if (!(e.target as HTMLElement).closest("button, input, textarea, a")) this.rootEl.focus({ preventScroll: true });
@@ -278,13 +281,13 @@ export class VisionBoardView extends ItemView {
 
 	private renderFoot(root: HTMLElement): void {
 		const foot = root.createDiv({ cls: "vb-foot" });
-		const prev = foot.createEl("button", { cls: "vb-nav-btn", attr: { type: "button", "aria-label": "이전 카드" } });
+		const prev = foot.createEl("button", { cls: "vb-nav-btn is-prev", attr: { type: "button", "aria-label": "이전 카드" } });
 		setIcon(prev, "chevron-left");
 		prev.addEventListener("click", () => this.back());
 		foot.createDiv({ cls: "vb-foot-hint" });
-		const next = foot.createEl("button", { cls: "vb-nav-btn", attr: { type: "button", "aria-label": "다음 카드" } });
+		const next = foot.createEl("button", { cls: "vb-nav-btn is-next", attr: { type: "button", "aria-label": "다음 카드" } });
 		setIcon(next, "chevron-right");
-		next.addEventListener("click", () => this.throwFront(1));
+		next.addEventListener("click", () => this.throwFront(-1));
 	}
 
 	/** Where every card sits for the current `index`; `animate` false = jump without transitions. */
@@ -330,11 +333,11 @@ export class VisionBoardView extends ItemView {
 	private renderHint(): void {
 		const hint = this.rootEl.querySelector<HTMLElement>(".vb-foot-hint");
 		const affirmAt = this.board.cards.length;
-		const text = this.index >= this.cardEls.length ? "" : this.index < affirmAt ? "옆으로 넘겨요" : !this.board.affirmation ? "확언을 적어 주세요" : this.readToEnd ? "옆으로 밀어 오늘을 마쳐요" : "끝까지 읽어 주세요";
+		const text = this.index >= this.cardEls.length ? "" : this.index < affirmAt ? "옆으로 넘겨요" : !this.board.affirmation ? "확언을 적어 주세요" : this.readToEnd ? "왼쪽으로 밀어 오늘을 마쳐요" : "끝까지 읽어 주세요";
 		hint?.setText(text);
 		const inCard = this.cardEls[affirmAt]?.querySelector<HTMLElement>(".vb-affirm-hint");
 		if (inCard) {
-			inCard.setText(!this.board.affirmation ? "" : this.readToEnd ? "← 밀어서 오늘 완료 →" : "↓ 끝까지 읽어 주세요");
+			inCard.setText(!this.board.affirmation ? "" : this.readToEnd ? "← 밀어서 오늘 완료" : "↓ 끝까지 읽어 주세요");
 			inCard.toggleClass("is-ready", this.readToEnd);
 		}
 		this.cardEls[affirmAt]?.toggleClass("is-ready", this.readToEnd);
@@ -348,7 +351,12 @@ export class VisionBoardView extends ItemView {
 		mark.innerHTML = `<svg viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24"/><path d="M15 27 l7 7 l15 -16"/></svg>`;
 		f.createEl("h2", { text: "오늘의 비전을 마음에 새겼어요" });
 		f.createEl("p", { text: this.element ? (this.streakDays > 1 ? `${this.streakDays}일째 이어 가고 있어요` : "오늘도 그 모습에 한 걸음") : "Flywheel에 이으면 매일 기록이 남아요" });
-		const again = f.createEl("button", { cls: "vb-again", attr: { type: "button" } });
+		const row = f.createDiv({ cls: "vb-finish-actions" });
+		const reread = row.createEl("button", { cls: "vb-again", attr: { type: "button" } });
+		setIcon(reread.createSpan(), "chevron-left");
+		reread.appendText("확언 다시 보기");
+		reread.addEventListener("click", () => this.back());
+		const again = row.createEl("button", { cls: "vb-again", attr: { type: "button" } });
 		setIcon(again.createSpan(), "rotate-ccw");
 		again.appendText("처음부터 다시 보기");
 		again.addEventListener("click", () => {
@@ -392,8 +400,17 @@ export class VisionBoardView extends ItemView {
 			}
 			if (axis !== "x") return;
 			e.preventDefault();
-			// Not yet read to the end: the card resists.
-			dx = this.canThrow(i) ? mx : mx * 0.25;
+			if (mx > 0 && i > 0) {
+				// Right: the previous card slides back in from the left over this one.
+				dx = mx;
+				const p = Math.min(1, dx / (card.offsetWidth * 1.1));
+				card.style.transform = `translate3d(${dx * 0.12}px, 0, 0) scale(${1 - 0.03 * p})`;
+				this.pullPrev(p);
+				return;
+			}
+			this.pullPrev(0);
+			// Left goes forward; not yet read to the end (or nothing before the first card): the card resists.
+			dx = mx < 0 && this.canThrow(i) ? mx : mx * 0.25;
 			card.style.transform = `translate3d(${dx}px, ${Math.abs(dx) * 0.04}px, 0) rotate(${dx / 18}deg)`;
 			const p = Math.min(1, Math.abs(dx) / (card.offsetWidth * THROW));
 			this.liftNext(p);
@@ -408,9 +425,12 @@ export class VisionBoardView extends ItemView {
 			card.removeClass("is-dragging");
 			const v = Math.abs(dx) / Math.max(1, performance.now() - t0);
 			const far = Math.abs(dx) > card.offsetWidth * THROW || (v > 0.6 && Math.abs(dx) > 40);
-			if (far && this.canThrow(i)) this.throwFront(dx < 0 ? -1 : 1);
+			if (dx > 0 && i > 0) {
+				if (far) this.back();
+				else this.layout();
+			} else if (far && dx < 0 && this.canThrow(i)) this.throwFront(-1);
 			else {
-				if (far) this.shakeHint();
+				if (far && dx < 0) this.shakeHint();
 				this.layout();
 			}
 		};
@@ -434,6 +454,17 @@ export class VisionBoardView extends ItemView {
 		if (!next) return;
 		next.addClass("no-anim");
 		next.style.transform = `translate3d(0, ${12 * (1 - p)}px, 0) scale(${1 - 0.045 * (1 - p)}) rotate(${2.4 * (1 - p)}deg)`;
+	}
+
+	/** While dragging right, the previous card comes back from the left (`p` 0 → 1). */
+	private pullPrev(p: number): void {
+		const prev = this.cardEls[this.index - 1];
+		if (!prev) return;
+		prev.dataset.side = "-1";
+		prev.addClass("no-anim");
+		prev.style.zIndex = String(this.cardEls.length + 1);
+		prev.style.opacity = String(Math.min(1, p * 1.6));
+		prev.style.transform = `translate3d(${-130 * (1 - p)}%, ${4 * (1 - p)}%, 0) rotate(${-16 * (1 - p)}deg)`;
 	}
 
 	private shakeHint(): void {
@@ -462,16 +493,42 @@ export class VisionBoardView extends ItemView {
 	private back(): void {
 		if (this.index === 0) return;
 		this.index--;
+		// The returning card comes in from the left; a drag may have left it without transitions.
+		const el = this.cardEls[this.index];
+		if (el) {
+			el.dataset.side = "-1";
+			el.removeClass("no-anim");
+		}
 		this.layout();
 		window.requestAnimationFrame(() => this.checkRead());
 	}
 
 	private onKey(e: KeyboardEvent): void {
 		if ((e.target as HTMLElement)?.closest("input, textarea, [contenteditable]")) return;
-		if (e.key === "ArrowRight") this.throwFront(1);
+		if (e.key === "ArrowRight") this.throwFront(-1);
 		else if (e.key === "ArrowLeft") this.back();
 		else return;
 		e.preventDefault();
+	}
+
+	private wheelSum = 0;
+	private wheelUntil = 0;
+	private wheelReset = 0;
+
+	/** Trackpad two-finger swipe sideways: left → next, right → previous. One step per gesture. */
+	private onWheel(e: WheelEvent): void {
+		if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || this.busy) return;
+		e.preventDefault();
+		window.clearTimeout(this.wheelReset);
+		this.wheelReset = window.setTimeout(() => (this.wheelSum = 0), 180);
+		if (performance.now() < this.wheelUntil) return;
+		this.wheelSum += e.deltaX;
+		if (Math.abs(this.wheelSum) < 50) return;
+		const forward = this.wheelSum > 0;
+		this.wheelSum = 0;
+		this.wheelUntil = performance.now() + 550;
+		if (forward) this.throwFront(-1);
+		else this.back();
 	}
 
 	/** The affirmation counts as read once its text has been scrolled to the end (or fits). */
