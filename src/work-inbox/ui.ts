@@ -161,7 +161,7 @@ function card(parent: HTMLElement, r: WorkRequest, h: InboxUiHost, snap: InboxSn
 	const fc = foot.createSpan({ cls: "wi-filecount" });
 	setIcon(fc.createSpan({ cls: "wi-fc-ic" }), "paperclip");
 	fc.appendText(String(n));
-	tip(fc, `${S.received} ${n} · ${S.submitted} ${files?.submitted.length ?? 0}`);
+	tip(fc, `${S.received} ${n} · ${S.refs} ${files?.refs.length ?? 0} · ${S.submitted} ${files?.submitted.length ?? 0}`);
 	if (r.issues.length) tip(meta.createSpan({ cls: "wi-warn", text: "!" }), r.issues.join("\n"));
 	const go = () => h.canNavigate() && h.openRequest(r.id);
 	c.addEventListener("click", go);
@@ -242,11 +242,13 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 		const body = sec.createDiv({ cls: "pf-workspace-markdown" });
 		void MarkdownRenderer.render(h.app, text, body, r.path, h.component);
 	};
-	const files = snap.files.get(r.id) ?? { received: [], submitted: [] };
+	const files = snap.files.get(r.id) ?? { received: [], submitted: [], refs: [] };
 	md(main, S.summary, r.sections.get("요청 요약"));
 	if (r.weekly) {
 		md(main, S.tips, r.sections.get("작성 요령"));
 		renderRecords(main, h, snap, r, files.received, files.submitted);
+		// 관련 자료는 날짜 칸으로 나누지 않는다 (여러 주에 걸쳐 쓰는 자료).
+		fileBlock(main, h, r, "refs", files.refs, "");
 		renderTasks(side, h, r);
 		// 날짜 칸 밖의 파일 (있을 때만; 보통은 기록 카드 안에).
 		const loose = (xs: FileEntry[]) => xs.filter((f) => !f.group);
@@ -256,6 +258,7 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 		md(main, S.toWrite, r.sections.get("작성할 것"));
 		md(main, S.tips, r.sections.get("작성 요령"));
 		fileBlock(main, h, r, "received", files.received, "");
+		fileBlock(main, h, r, "refs", files.refs, "");
 		fileBlock(main, h, r, "submitted", files.submitted, "");
 		renderTasks(side, h, r);
 	}
@@ -387,7 +390,9 @@ export function openFile(app: App, path: string): void {
 		return;
 	}
 	const a = app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> | void };
-	if (!mobile() && a.openWithDefaultApp) void a.openWithDefaultApp(path);
+	// 노트·캔버스는 Obsidian 안에서, 나머지(hwp·xlsx…)는 기본 앱으로.
+	const inside = ["md", "canvas", "base"].includes(f.extension.toLowerCase());
+	if (!mobile() && !inside && a.openWithDefaultApp) void a.openWithDefaultApp(path);
 	else void app.workspace.getLeaf(true).openFile(f);
 }
 
@@ -401,19 +406,22 @@ function fileBlock(parent: HTMLElement, h: InboxUiHost, r: WorkRequest, kind: Fi
 	if (compact && !files.length && kind === "submitted" && !date) return;
 	const sec = parent.createDiv({ cls: `${compact ? "wi-files-compact" : "pf-workspace-group wi-block"} wi-files wi-files-${kind}` });
 	const hd = sec.createDiv({ cls: "wi-files-head" });
-	const title = `${kind === "received" ? S.received : S.submitted}${files.length ? ` ${files.length}` : ""}`;
+	const label = S[kind];
+	const title = `${label}${files.length ? ` ${files.length}` : ""}`;
 	if (compact) hd.createSpan({ cls: "wi-files-title", text: title });
 	else hd.createEl("h2", { text: title });
 	if (kind === "received") tip(hd.createSpan({ cls: "wi-lock" }), S.readOnlyReceived).setText("원본");
+	if (kind === "refs") tip(hd.createSpan({ cls: "wi-lock wi-refs-help", text: "?" }), S.refsTip);
 	const add = button(hd, S.addFile, () => void pickAndAdd(h, r, kind, date), { icon: "plus", cls: "wi-add" });
-	add.setAttr("aria-label", `${kind === "received" ? S.received : S.submitted} ${S.addFile}`);
+	add.setAttr("aria-label", `${label} ${S.addFile}`);
 	const list = sec.createEl("ul", { cls: "wi-file-list" });
 	if (!files.length) list.createEl("li", { cls: "pf-workspace-muted wi-nofile", text: mobile() ? S.noFiles : `${S.noFiles} ${S.dropHere}` });
 	for (const f of files) {
 		const li = list.createEl("li");
 		const b = li.createEl("button", { cls: "wi-file", attr: { type: "button", title: f.path } });
 		setIcon(b.createSpan({ cls: "wi-file-ic" }), ICON[f.ext.toLowerCase()] ?? "file");
-		b.createSpan({ cls: "wi-file-name", text: f.name });
+		// 관련 자료는 하위 폴더째 모아 두기도 해서 폴더 경로까지 보인다.
+		b.createSpan({ cls: "wi-file-name", text: kind === "refs" ? f.rel : f.name });
 		b.createSpan({ cls: "wi-file-meta", text: [size(f.size), day(f.mtime)].filter(Boolean).join(" · ") });
 		b.addEventListener("click", () => openFile(h.app, f.path));
 	}
@@ -440,8 +448,8 @@ function fileBlock(parent: HTMLElement, h: InboxUiHost, r: WorkRequest, kind: Fi
 
 async function pickAndAdd(h: InboxUiHost, r: WorkRequest, kind: FileKind, date: string): Promise<void> {
 	let d = date;
-	if (r.weekly && !d && r.records.length) {
-		const picked = await pickTarget(h.app, `${S.dateFolder} (${kind === "received" ? S.received : S.submitted})`, [
+	if (r.weekly && !d && kind !== "refs" && r.records.length) {
+		const picked = await pickTarget(h.app, `${S.dateFolder} (${S[kind]})`, [
 			...r.records.map((x) => ({ label: x.date, sub: x.due ? `${S.due} ${x.due}` : "", date: x.date })),
 			{ label: "날짜 칸 없이", sub: "폴더 맨 위에", date: "" },
 		]);

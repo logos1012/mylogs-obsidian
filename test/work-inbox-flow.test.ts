@@ -169,6 +169,21 @@ test("파일 더하기: 제출본 폴더를 만들고, 같은 이름은 묻고(�
 	assert.equal(files.received.length, 2);
 });
 
+test("파일 더하기: 관련 자료는 따로 모이고, 하위 폴더 경로가 보이며, 받은 파일 수에 섞이지 않는다", async () => {
+	const v = vault();
+	const store = new api.WorkInboxStore(v.host);
+	const r = (await store.load()).byId.get("R-20261201-1");
+	const added = await api.addRequestFiles(v.host, store, r, "refs", [{ name: "작년 결산_독서지원팀.xlsx", data: new ArrayBuffer(8) }], async () => "skip");
+	assert.deepEqual(added, ["작년 결산_독서지원팀.xlsx"]);
+	assert.ok(v.bins.has(`${ONE_DIR}/관련 자료/작년 결산_독서지원팀.xlsx`));
+	assert.match(v.data.get(REG_PATH)!, /R-20261201-1 관련 자료 추가: 작년 결산_독서지원팀\.xlsx/);
+	await api.addRequestFiles(v.host, store, r, "refs", [{ name: "회의 메모.txt", data: new ArrayBuffer(3) }], async () => "skip", "예산");
+	const files = (await store.load()).files.get("R-20261201-1");
+	assert.deepEqual(files.refs.map((f: any) => f.rel), ["예산/회의 메모.txt", "작년 결산_독서지원팀.xlsx"]);
+	assert.equal(files.received.length, 2);
+	assert.equal(files.submitted.length, 0);
+});
+
 test("루미 work_request_list · status 미리보기", async () => {
 	const v = vault();
 	const ctx: any = { host: v.host, today: "2026-12-01" };

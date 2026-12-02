@@ -10,7 +10,7 @@ import { type App, normalizePath, TFile, TFolder } from "obsidian";
 import type { MyLogsSettings } from "../settings.ts";
 import { cleanFolder } from "../settings.ts";
 import { type CalRef, scanDesk, scanPad, scanWall, sortRefs } from "./calendar.ts";
-import { type InboxSide, parseRequestNote, RECEIVED_DIR, REGISTRY_FILES, SUBMITTED_DIR, type WorkRequest } from "./model.ts";
+import { type InboxSide, parseRequestNote, RECEIVED_DIR, REFS_DIR, REGISTRY_FILES, SUBMITTED_DIR, type WorkRequest } from "./model.ts";
 
 export interface WorkHost {
 	app: App;
@@ -25,11 +25,15 @@ export interface FileEntry {
 	mtime: number;
 	/** 매주: the date folder (`YYYY-MM-DD`) it sits in, else "". */
 	group: string;
+	/** Path under the kind folder (`받은 파일/…`), e.g. `예산/2025 결산.xlsx`. */
+	rel: string;
 }
 
 export interface RequestFiles {
 	received: FileEntry[];
 	submitted: FileEntry[];
+	/** 관련 자료: what I gathered to write the answer. */
+	refs: FileEntry[];
 }
 
 export interface InboxRoot {
@@ -74,7 +78,7 @@ function listFiles(folder: TFolder | null, base: string, out: FileEntry[]): void
 		else if (c instanceof TFile) {
 			const rel = c.path.slice(base.length + 1);
 			const first = rel.includes("/") ? rel.split("/")[0] : "";
-			out.push({ path: c.path, name: c.name, ext: c.extension, size: c.stat?.size ?? 0, mtime: c.stat?.mtime ?? 0, group: /^\d{4}-\d{2}-\d{2}$/.test(first) ? first : "" });
+			out.push({ path: c.path, name: c.name, ext: c.extension, size: c.stat?.size ?? 0, mtime: c.stat?.mtime ?? 0, group: /^\d{4}-\d{2}-\d{2}$/.test(first) ? first : "", rel });
 		}
 	}
 }
@@ -87,7 +91,7 @@ export function requestFiles(app: App, r: WorkRequest): RequestFiles {
 		listFiles(f instanceof TFolder ? f : null, base, out);
 		return out.sort((a, b) => b.group.localeCompare(a.group) || a.name.localeCompare(b.name));
 	};
-	return { received: get(RECEIVED_DIR), submitted: get(SUBMITTED_DIR) };
+	return { received: get(RECEIVED_DIR), submitted: get(SUBMITTED_DIR), refs: get(REFS_DIR).sort((a, b) => a.rel.localeCompare(b.rel, "ko", { numeric: true })) };
 }
 
 export class WorkInboxStore {

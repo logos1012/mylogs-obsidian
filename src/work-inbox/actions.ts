@@ -18,7 +18,7 @@ import { splitLinesKeepEol, stripEol, TASK_LINE_RE } from "../parser.ts";
 import { setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
 import { cleanFolder } from "../settings.ts";
 import { type CalRef, openRefs } from "./calendar.ts";
-import { isEnded, prependRegistryLog, ro, RECEIVED_DIR, registrySetStatus, statusesFor, SUBMITTED_DIR, setNoteStatus, type WorkRequest } from "./model.ts";
+import { isEnded, prependRegistryLog, ro, RECEIVED_DIR, REFS_DIR, registrySetStatus, statusesFor, SUBMITTED_DIR, setNoteStatus, type WorkRequest } from "./model.ts";
 import { registryOf, type WorkHost, type WorkInboxStore } from "./store.ts";
 
 export type CalendarChoice = "done" | "cancel" | "keep";
@@ -210,7 +210,9 @@ async function padOp(host: WorkHost, ref: CalRef, op: CalOp, why: string): Promi
 
 // ───────────────────────── 파일 더하기 ─────────────────────────
 
-export type FileKind = "received" | "submitted";
+export type FileKind = "received" | "submitted" | "refs";
+/** Folder name under the 건 folder; also the label on screen and in the registry log. */
+export const KIND_DIR: Record<FileKind, string> = { received: RECEIVED_DIR, submitted: SUBMITTED_DIR, refs: REFS_DIR };
 export interface IncomingFile {
 	name: string;
 	data: ArrayBuffer;
@@ -234,11 +236,11 @@ function safeName(name: string): string {
 }
 
 /**
- * 받은 파일 · 제출본에 복사 (`vault.createBinary`). 같은 이름이 있으면 `ask`가 고른다 — 덮어쓰지 않는다.
+ * 받은 파일 · 관련 자료 · 제출본에 복사 (`vault.createBinary`). 같은 이름이 있으면 `ask`가 고른다 — 덮어쓰지 않는다.
  * 매주는 `date` 폴더(`받은 파일/YYYY-MM-DD/`). 등록부 「변경 기록」에 한 줄.
  */
 export async function addRequestFiles(host: WorkHost, store: WorkInboxStore, r: WorkRequest, kind: FileKind, files: IncomingFile[], ask: (name: string) => Promise<"rename" | "skip">, date = "", by = "플러그인"): Promise<string[]> {
-	const dir = normalizePath(`${r.folder}/${kind === "received" ? RECEIVED_DIR : SUBMITTED_DIR}${date ? `/${date}` : ""}`);
+	const dir = normalizePath(`${r.folder}/${KIND_DIR[kind]}${date ? `/${date}` : ""}`);
 	const vault = host.app.vault;
 	const parts = dir.split("/");
 	for (let i = 1; i <= parts.length; i++) {
@@ -261,7 +263,7 @@ export async function addRequestFiles(host: WorkHost, store: WorkInboxStore, r: 
 	if (added.length) {
 		const reg = fileAt(host, registryOf(store.roots(), r).registryPath);
 		const today = todayIsoLocal();
-		const what = `${r.id} ${kind === "received" ? "받은 파일" : "제출본"} 추가${date ? ` (${date})` : ""}: ${added.join(", ")}${by !== "플러그인" ? ` (${by})` : ""}`;
+		const what = `${r.id} ${KIND_DIR[kind]} 추가${date ? ` (${date})` : ""}: ${added.join(", ")}${by !== "플러그인" ? ` (${by})` : ""}`;
 		if (reg) await vault.process(reg, (d) => setFrontmatterScalar(prependRegistryLog(d, today, what), "updated", today));
 	}
 	store.invalidate(r.folder);

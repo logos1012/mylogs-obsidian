@@ -20,6 +20,8 @@ const ko = {
 	noDue: "마감 없음",
 	received: "받은 파일",
 	submitted: "제출본",
+	refs: "관련 자료",
+	refsTip: "요청 자료를 작성하려고 모은 자료예요(지난 제출본, 내부 자료, 메모 등). 받은 파일과 달리 원본 보존 대상이 아니에요.",
 	files: (n: number) => `파일 ${n}`,
 	back: "업무함으로",
 	backBoard: "보드로",

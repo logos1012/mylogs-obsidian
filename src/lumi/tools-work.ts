@@ -11,7 +11,7 @@ import type { LumiTool, ToolCtx } from "./tools.ts";
 import { changeRequestStatus } from "../work-inbox/actions.ts";
 import { openRefs } from "../work-inbox/calendar.ts";
 import { dLabel, effectiveDue, effectiveReceived, isEnded, matchesQuery, sortActive, statusesFor, type WorkRequest } from "../work-inbox/model.ts";
-import { WorkInboxStore } from "../work-inbox/store.ts";
+import { type RequestFiles, WorkInboxStore } from "../work-inbox/store.ts";
 
 type WorkPlugin = { workInbox?: WorkInboxStore; openWorkRequest?(id: string): Promise<boolean> };
 
@@ -32,9 +32,9 @@ async function find(ctx: ToolCtx, q: string): Promise<WorkRequest> {
 	throw new Error(`「${q}」에 맞는 건이 ${loose.length}개예요: ${loose.map((r) => `${r.id} ${r.title}`).join(" / ")}. id로 골라 주세요.`);
 }
 
-function line(r: WorkRequest, today: string, files?: number): string {
+function line(r: WorkRequest, today: string, f?: RequestFiles): string {
 	const due = effectiveDue(r);
-	return [r.id, `${r.side}`, r.title, r.requester, r.weekly ? `매주 · 최근 접수 ${effectiveReceived(r) || "-"}` : `접수 ${r.received || "-"}`, due ? `마감 ${due} (${dLabel(due, today)})` : "마감 없음", `상태 ${r.status}`, r.series ? `series ${r.series}` : "", files !== undefined ? `받은 파일 ${files}` : ""].filter(Boolean).join(" · ");
+	return [r.id, `${r.side}`, r.title, r.requester, r.weekly ? `매주 · 최근 접수 ${effectiveReceived(r) || "-"}` : `접수 ${r.received || "-"}`, due ? `마감 ${due} (${dLabel(due, today)})` : "마감 없음", `상태 ${r.status}`, r.series ? `series ${r.series}` : "", f ? `받은 파일 ${f.received.length}` : "", f?.refs.length ? `관련 자료 ${f.refs.length}` : ""].filter(Boolean).join(" · ");
 }
 
 export const WORK_TOOLS: LumiTool[] = [
@@ -56,7 +56,7 @@ export const WORK_TOOLS: LumiTool[] = [
 			return list
 				.map((r) => {
 					const open = openRefs(refs.get(r.id) ?? []).length;
-					return `- ${line(r, ctx.today, snap.files.get(r.id)?.received.length)}${open ? ` · 남은 달력 할 일 ${open}` : ""}`;
+					return `- ${line(r, ctx.today, snap.files.get(r.id))}${open ? ` · 남은 달력 할 일 ${open}` : ""}`;
 				})
 				.join("\n");
 		},
@@ -85,7 +85,7 @@ export const WORK_TOOLS: LumiTool[] = [
 	},
 	{
 		name: "work_request_open",
-		description: "업무함(회사 · 개인) 건 화면을 연다(요약·마감·상태·받은 파일·제출본·달력 할 일). request는 id 또는 제목.",
+		description: "업무함(회사 · 개인) 건 화면을 연다(요약·마감·상태·받은 파일·관련 자료·제출본·달력 할 일). request는 id 또는 제목.",
 		shape: { request: z.string() },
 		async run(ctx, a) {
 			const r = await find(ctx, String(a.request));

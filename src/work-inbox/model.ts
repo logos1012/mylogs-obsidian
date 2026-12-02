@@ -19,6 +19,8 @@ export const REGISTRY_FILES: Record<InboxSide, string> = { 회사: "회사 업�
 export const REGISTRY_FILE = REGISTRY_FILES.회사;
 export const RECEIVED_DIR = "받은 파일";
 export const SUBMITTED_DIR = "제출본";
+/** 작성하려고 내가 모은 자료 (05 AGENTS 「11-2」). 받은 파일과 달리 원본 보존 대상이 아니다. */
+export const REFS_DIR = "관련 자료";
 export const WEEKLY_DIR = "매주";
 
 export const ONE_OFF_STATUSES = ["접수", "작성 중", "제출", "끝", "취소"] as const;
