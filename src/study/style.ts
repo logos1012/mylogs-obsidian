@@ -210,6 +210,8 @@ mark[data-h].is-pulse { animation: mst-pulse 1.2s 2; }
 .mst-cite { display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 10px; background: var(--st-accsoft); color: var(--st-acc); font-size: 11px; font-weight: 600; margin: 0 2px; cursor: pointer; vertical-align: 1px; font-variant-numeric: tabular-nums; }
 .mst-cite:hover { background: var(--st-acc); color: var(--text-on-accent, #fff); }
 .mst-anote { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--st-warn); margin-top: 8px; cursor: pointer; }
+.mst-think-t { flex: 1; min-width: 0; }
+.mst-re { font-size: 11.5px; color: var(--st-dim); margin-bottom: 4px; padding-left: 8px; border-left: 2px solid var(--st-line); }
 .mst-think { display: flex; align-items: center; gap: 10px; color: var(--st-muted); font-size: 13px; }
 .mst-dots { display: flex; gap: 4px; }
 .mst-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--st-acc); animation: mst-bl 1s infinite; }

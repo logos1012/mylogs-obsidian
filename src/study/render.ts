@@ -56,6 +56,8 @@ export interface ChatMsg {
 	hid?: string;
 	/** Where an answer's `[[#^id|label]]` chips point (a source note name; empty = the open note). */
 	step?: string;
+	/** The question this answer belongs to, when other turns came in between. */
+	re?: string;
 }
 
 export type ChatContext = { kind: "sel"; sel: Selection } | { kind: "hl"; hid: string } | null;
@@ -78,7 +80,8 @@ export interface UiState {
 	tip: boolean;
 	srcOpen: boolean;
 	chat: ChatMsg[];
-	busy: boolean;
+	/** Runs going on at once (questions, 정리, 도식, 조사). */
+	running: number;
 	ctx: ChatContext;
 	canChat: boolean;
 	/** Source note name → status, for the 「정리 전」 marks in the 목차. */
@@ -129,6 +132,7 @@ export interface Handlers {
 	openImage(url: string, alt: string): void;
 	imageAlt(id: string): void;
 	imageDrop(id: string): void;
+	stopRun(id: string): void;
 	// chat
 	send(text: string): void;
 	clearCtx(): void;
@@ -732,10 +736,12 @@ export function renderRight(el: HTMLElement, s: UiState, h: Handlers): void {
 			const t = div(body, "mst-think");
 			const dots = span(t, "mst-dots");
 			for (let i = 0; i < 3; i++) span(dots, "");
-			span(t, "", m.text);
+			span(t, "mst-think-t", m.text);
+			iconBtn(t, h, "square", "이 작업 멈추기", () => h.stopRun(m.id), "is-sm");
 		} else if (m.role === "error") div(body, "mst-err", m.text);
 		else {
 			const a = div(body, "mst-am");
+			if (m.re) div(a, "mst-re", `질문: ${m.re}`);
 			renderAnswer(a, m.text, h, s.doc?.name ?? "");
 			if (m.hid) {
 				const hl = s.doc?.hls.find((x) => x.id === m.hid);
@@ -777,10 +783,10 @@ export function renderRight(el: HTMLElement, s: UiState, h: Handlers): void {
 	});
 	const sc = btn(box, h, "", "mst-scope", s.scope === "this" ? "이 소스" : `체크한 소스 ${s.checked.size}개`, "질문 범위", () => h.toggleScope());
 	sc.type = "button";
-	const send = btn(box, h, s.busy ? "square" : "arrow-up", "mst-send", "", s.busy ? "멈추기" : "보내기", () => {
+	const send = btn(box, h, "arrow-up", "mst-send", "", s.running ? `보내기 (지금 ${s.running}개 진행 중이어도 바로 물어요)` : "보내기", () => {
 		const v = input.value;
 		input.value = "";
-		h.send(s.busy ? "" : v);
+		h.send(v);
 	});
 	send.type = "button";
 	div(el, "mst-disc", "Study는 틀릴 수 있어요. 번호를 누르면 원문 위치가 열려요.");

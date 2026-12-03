@@ -4,7 +4,7 @@
  * UI hooks. So the same code is what runs in Obsidian and what the tests and screenshots exercise.
  */
 
-import { type DocTab, type Handlers, type NumberedHighlight, type Panes, type Selection, type UiState, node, renderAnswer, renderCenter, renderCrumb, renderFrame, renderHome, renderLeft, renderRight, renderToc, setCols } from "./render.ts";
+import { type ChatMsg, type DocTab, type Handlers, type NumberedHighlight, type Panes, type Selection, type UiState, node, renderAnswer, renderCenter, renderCrumb, renderFrame, renderHome, renderLeft, renderRight, renderToc, setCols } from "./render.ts";
 import { chooseOne, closeMenu, closeTopModal, confirmBox, hasModal, openMenu, openModal, promptText, toast } from "./dialogs.ts";
 import { type ImportResult, baseName, extOf, htmlBlocks, htmlTitle, importFile, kindOfFile, textBlocks } from "./import.ts";
 import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, placeLabel, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
@@ -35,8 +35,9 @@ import {
 export interface ChatEngine {
 	available: boolean;
 	/** One turn. Resolves with the answer text; rejects with a readable message. */
-	ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "chat" | "study"; onStep(s: string): void }): Promise<string>;
-	stop(): void;
+	ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "chat" | "study"; runId?: string; recap?: string; onStep(s: string): void }): Promise<string>;
+	/** One run (its id), or every run without one. */
+	stop(runId?: string): void;
 	/** Forget the running conversation (a new thread). */
 	reset(): void;
 }
@@ -101,7 +102,7 @@ export class StudyController {
 			tip: host.prefs.get("tipClosed") !== "1",
 			srcOpen: true,
 			chat: [],
-			busy: false,
+			running: 0,
 			ctx: null,
 			canChat: !!host.engine?.available,
 			statusOf: (src) => this.statusOf(src),
@@ -567,10 +568,12 @@ export class StudyController {
 		if (!eng) throw new Error("채팅은 데스크톱 Obsidian에서만 쓸 수 있어요.");
 		const think = { id: mid(), role: "think" as const, text: step };
 		this.s.chat.push(think);
-		this.s.busy = true;
+		this.s.running++;
 		this.renderRight();
 		try {
 			return await eng.ask({
+				runId: think.id,
+				recap: tools === "study" ? undefined : this.recap(),
 				title: `[Study] ${this.s.nb?.info.title ?? ""}`,
 				prompt,
 				instructions: instructions ?? (tools === "study" ? SUMMARY_INSTRUCTIONS : STUDY_CHAT_INSTRUCTIONS),
@@ -582,14 +585,34 @@ export class StudyController {
 			});
 		} finally {
 			this.s.chat = this.s.chat.filter((m) => m !== think);
-			this.s.busy = false;
+			this.s.running--;
 		}
+	}
+
+	/** The last few turns, for a run that starts on a fresh thread because another run is going. */
+	private recap(): string {
+		const turns = this.s.chat.filter((m) => m.role === "user" || m.role === "ai").slice(-6);
+		if (!turns.length) return "";
+		return `(같은 노트북에서 나눈 최근 대화. 참고만 한다)\n${turns.map((m) => `${m.role === "user" ? "사용자" : "Study"}: ${m.text.slice(0, 500)}`).join("\n")}`;
+	}
+
+	/** An answer (or error) goes after the question it belongs to; when other turns came in between, it says which. */
+	private reply(userId: string, m: ChatMsg): void {
+		const at = this.s.chat.findIndex((x) => x.id === userId);
+		const q = at >= 0 ? this.s.chat[at] : null;
+		const later = at >= 0 && this.s.chat.slice(at + 1).some((x) => x.role === "user" || x.role === "ai" || x.role === "error");
+		if (q && later) m.re = q.text.length > 60 ? `${q.text.slice(0, 60)}…` : q.text;
+		this.s.chat.push(m);
+	}
+
+	stopRun(id: string): void {
+		this.host.engine?.stop(id);
 	}
 
 	/** 드래그 → 「채팅으로 설명」 / 「질문 쓰기」: mark, save the question, ask, save the answer. */
 	async explain(sel: Selection, question: string | null): Promise<void> {
 		const d = this.s.doc;
-		if (!d || this.s.busy) return;
+		if (!d) return;
 		const q = question?.trim() || DEFAULT_QUESTION;
 		let hid: string;
 		try {
@@ -626,7 +649,7 @@ export class StudyController {
 
 	private async followUp(hid: string, q: string): Promise<void> {
 		const d = this.s.doc;
-		if (!d || this.s.busy) return;
+		if (!d) return;
 		this.s.chat.push({ id: mid(), role: "quote", text: d.hls.find((x) => x.id === hid)?.text ?? "", hid }, { id: mid(), role: "user", text: q });
 		this.s.ctx = null;
 		await askOnHighlight(this.host.fs, d.path, hid, q);
@@ -635,29 +658,31 @@ export class StudyController {
 	}
 
 	private async askFree(q: string): Promise<void> {
-		if (this.s.busy || !this.s.nb) return;
-		this.s.chat.push({ id: mid(), role: "user", text: q });
+		if (!this.s.nb) return;
+		const um = { id: mid(), role: "user" as const, text: q };
+		this.s.chat.push(um);
 		try {
 			const text = await this.runEngine(this.promptFor(q, null), "chat", this.s.scope === "this" ? "이 소스에서 찾는 중…" : `체크한 소스 ${this.s.checked.size}개에서 찾는 중…`);
-			this.s.chat.push({ id: mid(), role: "ai", text });
+			this.reply(um.id, { id: mid(), role: "ai", text });
 		} catch (e) {
-			this.s.chat.push({ id: mid(), role: "error", text: e instanceof Error ? e.message : String(e) });
+			this.reply(um.id, { id: mid(), role: "error", text: e instanceof Error ? e.message : String(e) });
 		}
 		this.renderRight();
 	}
 
 	async summarize(path: string): Promise<void> {
 		const nb = this.s.nb;
-		if (!nb || this.s.busy) return;
+		if (!nb || this.s.summarizing.has(path)) return;
 		const note = this.s.doc?.path === path ? this.s.doc.note : (await readSource(this.host.fs, path)).note;
 		this.s.summarizing.add(path);
 		this.renderCenter();
-		this.s.chat.push({ id: mid(), role: "user", text: `「${note.title}」 정리본을 만들어 줘` });
+		const um = { id: mid(), role: "user" as const, text: `「${note.title}」 정리본을 만들어 줘` };
+		this.s.chat.push(um);
 		try {
 			const text = await this.runEngine(buildSummaryPrompt({ notebookTitle: nb.info.title, notebookPath: nb.info.path, docPath: path, title: note.title }), "study", "원문을 읽고 정리본을 만드는 중…");
-			this.s.chat.push({ id: mid(), role: "ai", text: text || "정리본을 만들었어요." });
+			this.reply(um.id, { id: mid(), role: "ai", text: text || "정리본을 만들었어요." });
 		} catch (e) {
-			this.s.chat.push({ id: mid(), role: "error", text: `정리하지 못했어요: ${e instanceof Error ? e.message : String(e)}` });
+			this.reply(um.id, { id: mid(), role: "error", text: `정리하지 못했어요: ${e instanceof Error ? e.message : String(e)}` });
 		}
 		this.s.summarizing.delete(path);
 		await this.refreshFromVault();
@@ -816,17 +841,18 @@ export class StudyController {
 	private async makeDiagram(after: string, brief: string): Promise<void> {
 		const nb = this.s.nb;
 		const d = this.s.doc;
-		if (!nb || !d || this.s.busy) return;
+		if (!nb || !d) return;
 		if (!this.host.s3Ready()) return toast("그림은 S3에 올려요. 설정 › 콘텐츠 스튜디오에서 S3 버킷과 키를 먼저 넣어 주세요.", 7000);
 		const where = after.startsWith("g") ? `${placeLabel(d.note, after)} 절의 맨 위` : `「${plainOf(parseInline(allItems(d.note).find((i) => i.id === after)?.md ?? "")).slice(0, 60)}」 문단 아래`;
 		const before = new Set(allItems(d.note).filter((i) => i.image).map((i) => i.id));
 		this.s.rightCollapsed = false;
-		this.s.chat.push({ id: mid(), role: "user", text: `도식 만들기 · ${where}${brief ? `\n${brief}` : ""}` });
+		const um = { id: mid(), role: "user" as const, text: `도식 만들기 · ${where}${brief ? `\n${brief}` : ""}` };
+		this.s.chat.push(um);
 		try {
 			const text = await this.runEngine(buildDiagramPrompt({ notebookTitle: nb.info.title, notebookPath: nb.info.path, docPath: d.path, after, where, brief }), "study", "도식을 구상하고 그리는 중…", DIAGRAM_INSTRUCTIONS);
-			this.s.chat.push({ id: mid(), role: "ai", text: text || "도식을 넣었어요." });
+			this.reply(um.id, { id: mid(), role: "ai", text: text || "도식을 넣었어요." });
 		} catch (e) {
-			this.s.chat.push({ id: mid(), role: "error", text: `도식을 만들지 못했어요: ${e instanceof Error ? e.message : String(e)}` });
+			this.reply(um.id, { id: mid(), role: "error", text: `도식을 만들지 못했어요: ${e instanceof Error ? e.message : String(e)}` });
 		}
 		await this.refreshFromVault();
 		const now = this.s.doc ? allItems(this.s.doc.note).filter((i) => i.image && !before.has(i.id)) : [];
@@ -1256,6 +1282,7 @@ export class StudyController {
 				await renameImage(self.host.fs, d.path, id, alt);
 				await self.reloadDoc();
 			},
+			stopRun: (id) => self.stopRun(id),
 			imageDrop: async (id) => {
 				const d = self.s.doc;
 				if (!d) return;
@@ -1287,7 +1314,7 @@ export class StudyController {
 			retry: (id) => {
 				const hl = self.s.doc?.hls.find((x) => x.id === id);
 				const last = hl?.thread[hl.thread.length - 1];
-				if (!hl || !last || self.s.busy) return;
+				if (!hl || !last) return;
 				self.s.rightCollapsed = false;
 				self.renderPanes();
 				self.s.chat.push({ id: mid(), role: "quote", text: hl.text, hid: id }, { id: mid(), role: "user", text: last.q });
@@ -1297,11 +1324,6 @@ export class StudyController {
 	}
 
 	private async send(text: string): Promise<void> {
-		const eng = this.host.engine;
-		if (this.s.busy) {
-			eng?.stop();
-			return;
-		}
 		const t = text.trim();
 		const ctx = this.s.ctx;
 		if (ctx?.kind === "sel") {

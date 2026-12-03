@@ -12,8 +12,15 @@ import type { ChatEngine } from "./controller.ts";
 /** Free chat: look things up and bring them in, or draw a picture. The 정리본 and the map change only on 「정리 맡기기」. */
 export const CHAT_TOOLS = new Set(["study_sources", "study_research", "study_source_add", "study_image_add"]);
 
+/**
+ * Runs in parallel. The notebook's own conversation (`main`) keeps one engine thread so 「이어서 묻기」 continues;
+ * a long job (정리, 도식, 조사) or a question asked while `main` is busy gets a fresh chat of its own, so nothing
+ * waits for anything else. Each fresh chat is saved as its own session.
+ */
 export class LumiStudyEngine implements ChatEngine {
-	private chat: LumiChat | null = null;
+	private main: LumiChat | null = null;
+	private runs = new Map<string, LumiChat>();
+	private seq = 0;
 
 	constructor(private plugin: MyLogsPlugin) {}
 
@@ -21,14 +28,23 @@ export class LumiStudyEngine implements ChatEngine {
 		return this.plugin.lumi.available;
 	}
 
-	async ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "chat" | "study"; onStep(s: string): void }): Promise<string> {
-		const lumi = this.plugin.lumi;
+	private make(title: string): LumiChat {
 		const s = this.plugin.settings;
-		if (!this.chat) {
-			this.chat = new LumiChat(lumi, s.lumiEngine, s.lumiEngine === "claude" ? s.lumiClaudeModel : s.lumiCodexModel);
-			this.chat.fixedTitle = a.title;
-		}
-		const chat = this.chat;
+		const chat = new LumiChat(this.plugin.lumi, s.lumiEngine, s.lumiEngine === "claude" ? s.lumiClaudeModel : s.lumiCodexModel);
+		chat.fixedTitle = title;
+		return chat;
+	}
+
+	async ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "chat" | "study"; runId?: string; recap?: string; onStep(s: string): void }): Promise<string> {
+		const lumi = this.plugin.lumi;
+		// Jobs always get their own chat; a question uses the notebook's thread unless it is busy.
+		const job = a.tools === "study";
+		let chat: LumiChat;
+		if (!job && (this.main?.busy !== true)) chat = this.main ??= this.make(a.title);
+		else chat = this.make(`${a.title} · ${job ? "작업" : "병렬"} ${++this.seq}`);
+		const fresh = chat !== this.main;
+		const id = a.runId ?? `r${this.seq}-${Date.now()}`;
+		this.runs.set(id, chat);
 		chat.instructions = a.instructions;
 		chat.toolFilter = a.tools === "study" ? (n) => n.startsWith("study_") : a.tools === "chat" ? (n) => CHAT_TOOLS.has(n) : () => false;
 		const off = lumi.on(() => {
@@ -37,9 +53,11 @@ export class LumiStudyEngine implements ChatEngine {
 			if (act && chat.busy) a.onStep(act);
 		});
 		try {
-			await chat.send(a.prompt);
+			// A fresh thread does not know the conversation so far: the controller sends a short recap.
+			await chat.send(fresh && a.recap ? `${a.recap}\n\n${a.prompt}` : a.prompt);
 		} finally {
 			off();
+			this.runs.delete(id);
 		}
 		const last = chat.messages[chat.messages.length - 1];
 		if (!last || last.role !== "lumi") throw new Error("답을 받지 못했어요.");
@@ -49,12 +67,14 @@ export class LumiStudyEngine implements ChatEngine {
 		return text;
 	}
 
-	stop(): void {
-		this.chat?.stop();
+	/** One run, or all of them without an id. */
+	stop(runId?: string): void {
+		if (runId) this.runs.get(runId)?.stop();
+		else for (const c of this.runs.values()) c.stop();
 	}
 
 	reset(): void {
-		this.chat?.stop();
-		this.chat = null;
+		this.stop();
+		this.main = null;
 	}
 }
