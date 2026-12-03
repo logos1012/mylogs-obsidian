@@ -10,7 +10,7 @@ import { LumiChat } from "../lumi/controller.ts";
 import type { ChatEngine } from "./controller.ts";
 
 /** Free chat: look things up and bring them in, or draw a picture. The 정리본 and the map change only on 「정리 맡기기」. */
-export const CHAT_TOOLS = new Set(["study_sources", "study_research", "study_source_add", "study_image_add"]);
+export const CHAT_TOOLS = new Set(["study_sources", "study_raw", "study_research", "study_source_add", "study_image_add"]);
 
 /**
  * Runs in parallel. The notebook's own conversation (`main`) keeps one engine thread so 「이어서 묻기」 continues;
@@ -28,10 +28,12 @@ export class LumiStudyEngine implements ChatEngine {
 		return this.plugin.lumi.available;
 	}
 
-	private make(title: string): LumiChat {
+	private make(title: string, save = false): LumiChat {
 		const s = this.plugin.settings;
 		const chat = new LumiChat(this.plugin.lumi, s.lumiEngine, s.lumiEngine === "claude" ? s.lumiClaudeModel : s.lumiCodexModel);
 		chat.fixedTitle = title;
+		// Only the notebook's own conversation is kept as a session; jobs and side questions leave their result in the notebook.
+		chat.noSave = !save;
 		return chat;
 	}
 
@@ -40,7 +42,7 @@ export class LumiStudyEngine implements ChatEngine {
 		// Jobs always get their own chat; a question uses the notebook's thread unless it is busy.
 		const job = a.tools === "study";
 		let chat: LumiChat;
-		if (!job && (this.main?.busy !== true)) chat = this.main ??= this.make(a.title);
+		if (!job && (this.main?.busy !== true)) chat = this.main ??= this.make(a.title, true);
 		else chat = this.make(`${a.title} · ${job ? "작업" : "병렬"} ${++this.seq}`);
 		const fresh = chat !== this.main;
 		const id = a.runId ?? `r${this.seq}-${Date.now()}`;

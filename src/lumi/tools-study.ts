@@ -12,7 +12,7 @@ import type { LumiTool, ToolCtx } from "./tools.ts";
 import { textBlocks } from "../study/import.ts";
 import { runResearch, MAX_MINUTES } from "../study/research.ts";
 import { Platform } from "obsidian";
-import { type MapNode, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
+import { type MapNode, rawAround, rawSearch, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
 import { buildSummaryMarkdown, type ItemKind } from "../study/summary.ts";
 import { SOURCES_DIR } from "../study/model.ts";
 import { obsidianFs } from "../study/obsidian-fs.ts";
@@ -48,6 +48,31 @@ let asideAccount = "";
 const bump = (v: string) => String((Number(v) || 1) + 1);
 
 export const STUDY_TOOLS: LumiTool[] = [
+	{
+		name: "study_raw",
+		description:
+			"소스 노트의 원문(`## 원문`)을 앵커로 읽는다(읽기만). path는 소스 노트 경로. anchors는 읽을 원문 앵커들(정리본 항목 뒤의 [[#^t-905|15:05]] 칩이나 형광펜 줄의 앵커, ^ 없이: t-905, p12-3, c7). 앵커마다 앞뒤 around개(기본 4) 블록을 같이 읽는다. 앵커를 모르면 query에 원문 속 단어(원문이 영어면 영어 단어, 고유명사 · 숫자)를 적어 찾는다. 답을 쓰기 전에 정리본이 가리키는 원문을 반드시 이 도구로 읽는다.",
+		shape: { path: z.string(), anchors: z.array(z.string()).optional(), around: z.number().optional(), query: z.string().optional() },
+		async run(ctx, a) {
+			const path = underStudy(ctx, String(a.path));
+			const fs = obsidianFs(ctx.host.app);
+			if (!fs.exists(path)) throw new Error(`소스 노트를 찾지 못했어요: ${path}`);
+			const { note } = await readSource(fs, path);
+			const anchors = ((a.anchors as string[] | undefined) ?? []).slice(0, 12);
+			const parts: string[] = [];
+			if (anchors.length) {
+				const r = rawAround(note.raw, anchors, Math.min(12, Math.max(0, Number(a.around ?? 4))));
+				if (r.text) parts.push(r.text);
+				if (r.missing.length) parts.push(`(원문에 없는 앵커: ${r.missing.join(", ")})`);
+			}
+			if (a.query && String(a.query).trim()) {
+				const f = rawSearch(note.raw, String(a.query));
+				parts.push(f ? `[${a.query} 찾기]\n${f}` : `(원문에서 「${a.query}」를 찾지 못했어요. 원문이 영어면 영어 단어로 다시 찾아 보세요.)`);
+			}
+			if (!parts.length) throw new Error("anchors나 query를 적어 주세요.");
+			return parts.join("\n\n");
+		},
+	},
 	{
 		name: "study_research",
 		description:

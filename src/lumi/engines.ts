@@ -152,7 +152,11 @@ async function* runClaude(prompt: string, exe: string, o: RunOptions): AsyncGene
 	yield { type: "done", sessionId };
 }
 
+const TOOL_LABEL: Record<string, string> = { study_raw: "원문 읽는 중", study_sources: "소스 목록 보는 중", study_research: "자료 조사 중 (몇 분 걸려요)", study_source_add: "조사 결과를 소스로 넣는 중", study_image_add: "그림 넣는 중" };
+
 function activityLabel(name: string, input: Record<string, unknown>): string {
+	const known = TOOL_LABEL[name.replace("mcp__mylogs__", "")];
+	if (known) return known;
 	const path = String(input.file_path ?? input.path ?? input.pattern ?? "");
 	const short = path.split("/").slice(-2).join("/");
 	if (name.startsWith("mcp__mylogs__")) return "MyLogs에 쓰는 중";
@@ -192,7 +196,7 @@ async function* codexTurn(prompt: string, exe: string, o: RunOptions, url: strin
 	for await (const e of events) {
 		if ((e.type === "item.updated" || e.type === "item.completed") && e.item.type === "agent_message") yield { type: "text", text: e.item.text };
 		else if (e.type === "item.started" && e.item.type === "command_execution") yield { type: "activity", label: `살펴보는 중 · ${e.item.command.slice(0, 60)}` };
-		else if (e.type === "item.started" && e.item.type === "mcp_tool_call") yield { type: "activity", label: "MyLogs에 쓰는 중" };
+		else if (e.type === "item.started" && e.item.type === "mcp_tool_call") yield { type: "activity", label: TOOL_LABEL[(e.item as { tool?: string }).tool ?? ""] ?? "MyLogs에 쓰는 중" };
 		else if (e.type === "turn.failed") yield { type: "error", message: e.error.message };
 		else if (e.type === "error") yield { type: "error", message: e.message };
 	}

@@ -962,3 +962,46 @@ export function notebookOf(root: string, path: string): string | null {
 	const name = path.slice(root.length + 1).split("/")[0];
 	return name ? `${root}/${name}` : null;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Reading the 원문 (for 루미: the 정리본 points at anchors, the answer must come from what they say)
+// ---------------------------------------------------------------------------------------------
+
+export const rawLine = (b: RawBlock) => `^${b.id} [${b.label}] ${b.md}`;
+
+/** The raw blocks around each anchor (`around` before and after), in note order, without repeats. */
+export function rawAround(raw: RawBlock[], anchors: string[], around = 4): { text: string; missing: string[] } {
+	const keep = new Set<number>();
+	const missing: string[] = [];
+	for (const a of anchors) {
+		const i = raw.findIndex((b) => b.id === a.replace(/^\^/, ""));
+		if (i < 0) missing.push(a);
+		else for (let k = Math.max(0, i - around); k <= Math.min(raw.length - 1, i + around); k++) keep.add(k);
+	}
+	return { text: groupLines(raw, [...keep].sort((x, y) => x - y)), missing };
+}
+
+function groupLines(raw: RawBlock[], idx: number[]): string {
+	const out: string[] = [];
+	let prev = -2;
+	for (const i of idx) {
+		if (i !== prev + 1 && out.length) out.push("…");
+		out.push(rawLine(raw[i]));
+		prev = i;
+	}
+	return out.join("\n");
+}
+
+/** Blocks that contain the words of `query` (best first, at most `max`), each with one block of context. */
+export function rawSearch(raw: RawBlock[], query: string, max = 8): string {
+	const terms = query.toLowerCase().split(/[\s,]+/).filter((t) => t.length > 1);
+	if (!terms.length) return "";
+	const scored = raw
+		.map((b, i) => ({ i, n: terms.filter((t) => `${b.label} ${b.md}`.toLowerCase().includes(t)).length }))
+		.filter((x) => x.n > 0)
+		.sort((a, b) => b.n - a.n || a.i - b.i)
+		.slice(0, max);
+	const keep = new Set<number>();
+	for (const s of scored) for (let k = Math.max(0, s.i - 1); k <= Math.min(raw.length - 1, s.i + 1); k++) keep.add(k);
+	return groupLines(raw, [...keep].sort((x, y) => x - y));
+}

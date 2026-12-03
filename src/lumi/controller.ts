@@ -75,6 +75,8 @@ export class LumiChat {
 	instructions?: string;
 	toolFilter?: (name: string) => boolean;
 	fixedTitle?: string;
+	/** A side run of another screen (Study 작업 · 병렬 질문): no session file, no index row. */
+	noSave = false;
 
 	constructor(
 		private owner: LumiController,
@@ -275,6 +277,7 @@ export class LumiChat {
 
 	/** Write the session file and its `Sessions Index.md` row (10 Archive Box AGENTS 「3」「4-1」). */
 	private async save(): Promise<void> {
+		if (this.noSave) return;
 		const turns = this.messages.filter((m) => !m.local && (m.text.trim() || m.actions?.length)).map((m) => ({ role: m.role, at: m.at, text: savedText(m) }));
 		if (!turns.length) return;
 		const app = this.owner.plugin.app;

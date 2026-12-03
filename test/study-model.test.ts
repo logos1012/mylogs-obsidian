@@ -13,6 +13,8 @@ import {
 	buildTree,
 	cleanRawText,
 	clock,
+	rawAround,
+	rawSearch,
 	insertImageAfter,
 	nextItemId,
 	removeImageItem,
@@ -356,4 +358,18 @@ test("pictures: parsed as items, inserted as their own paragraph, removed, re-ca
 	assert.equal(gone, WITH_LIST);
 	assert.equal(removeImageItem(WITH_LIST, "i1"), null, "only pictures are removed this way");
 	assert.equal(nextItemId(WITH_LIST), "i7");
+});
+
+test("reading the 원문: windows around anchors, search, missing anchors", () => {
+	const raw = Array.from({ length: 12 }, (_, i) => ({ id: `t-${i * 10}`, label: `00:${String(i).padStart(2, "0")}`, md: i === 7 ? "The unit is cost per task, not tokens" : `line ${i}`, line: i }));
+	const r = rawAround(raw, ["^t-20", "t-90", "zz"], 1);
+	assert.deepEqual(r.missing, ["zz"]);
+	assert.equal(r.text, ["^t-10 [00:01] line 1", "^t-20 [00:02] line 2", "^t-30 [00:03] line 3", "…", "^t-80 [00:08] line 8", "^t-90 [00:09] line 9", "^t-100 [00:10] line 10"].join("\n"));
+	// overlapping windows merge, edges are clipped
+	assert.equal(rawAround(raw, ["t-0", "t-10"], 1).text.split("\n").length, 3);
+	const s = rawSearch(raw, "cost TASK");
+	assert.match(s, /\^t-70 \[00:07\] The unit is cost per task/);
+	assert.match(s, /\^t-60 /, "one block of context");
+	assert.equal(rawSearch(raw, "nothing here"), "");
+	assert.equal(rawSearch(raw, "a"), "", "one-letter words are not searched");
 });
