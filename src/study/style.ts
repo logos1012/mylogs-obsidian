@@ -17,6 +17,11 @@ export const STUDY_CSS = `
 .mst-muted { color: var(--st-muted); }
 .mst-link { color: var(--st-acc); cursor: pointer; text-decoration: underline; }
 
+/* Obsidian does not let text of a custom view be selected: the reading areas say so. */
+.mst-reader, .mst-reader *, .mst-rbody, .mst-rbody *, .mst-pop, .mst-pop *, .mst-hcard { -webkit-user-select: text; user-select: text; }
+.mst-reader .mst-chip, .mst-reader .mst-rlabel, .mst-reader .mst-sn, .mst-reader .mst-rng, .mst-reader button, .mst-cite, .mst-rbody button { -webkit-user-select: none; user-select: none; }
+.mst-reader .mst-tx { cursor: text; }
+
 /* buttons */
 .mst .mst-ib { width: 34px; height: 34px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; background: none; box-shadow: none; border: 0; color: var(--st-muted); cursor: pointer; flex: none; }
 .mst .mst-ib:hover { background: var(--st-hover); color: var(--st-text); }
