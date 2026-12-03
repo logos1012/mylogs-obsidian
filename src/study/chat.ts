@@ -9,6 +9,9 @@ import type MyLogsPlugin from "../main.ts";
 import { LumiChat } from "../lumi/controller.ts";
 import type { ChatEngine } from "./controller.ts";
 
+/** Free chat: look things up and bring them in, or draw a picture. The 정리본 and the map change only on 「정리 맡기기」. */
+export const CHAT_TOOLS = new Set(["study_sources", "study_research", "study_source_add", "study_image_add"]);
+
 export class LumiStudyEngine implements ChatEngine {
 	private chat: LumiChat | null = null;
 
@@ -18,7 +21,7 @@ export class LumiStudyEngine implements ChatEngine {
 		return this.plugin.lumi.available;
 	}
 
-	async ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "study"; onStep(s: string): void }): Promise<string> {
+	async ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "chat" | "study"; onStep(s: string): void }): Promise<string> {
 		const lumi = this.plugin.lumi;
 		const s = this.plugin.settings;
 		if (!this.chat) {
@@ -27,7 +30,7 @@ export class LumiStudyEngine implements ChatEngine {
 		}
 		const chat = this.chat;
 		chat.instructions = a.instructions;
-		chat.toolFilter = a.tools === "study" ? (n) => n.startsWith("study_") : () => false;
+		chat.toolFilter = a.tools === "study" ? (n) => n.startsWith("study_") : a.tools === "chat" ? (n) => CHAT_TOOLS.has(n) : () => false;
 		const off = lumi.on(() => {
 			const last = chat.messages[chat.messages.length - 1];
 			const act = last?.activity?.[last.activity.length - 1];

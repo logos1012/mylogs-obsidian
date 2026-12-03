@@ -8,7 +8,7 @@ import { type DocTab, type Handlers, type NumberedHighlight, type Panes, type Se
 import { chooseOne, closeMenu, closeTopModal, confirmBox, hasModal, openMenu, openModal, promptText, toast } from "./dialogs.ts";
 import { type ImportResult, baseName, extOf, htmlBlocks, htmlTitle, importFile, kindOfFile, textBlocks } from "./import.ts";
 import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, placeLabel, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
-import { DEFAULT_FOLLOW, DEFAULT_QUESTION, DIAGRAM_INSTRUCTIONS, STUDY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildDiagramPrompt, buildSummaryPrompt } from "./prompts.ts";
+import { DEFAULT_FOLLOW, DEFAULT_QUESTION, DIAGRAM_INSTRUCTIONS, STUDY_CHAT_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildDiagramPrompt, buildSummaryPrompt } from "./prompts.ts";
 import { isImage, prepareImage } from "./image.ts";
 import {
 	type NotebookInfo,
@@ -35,7 +35,7 @@ import {
 export interface ChatEngine {
 	available: boolean;
 	/** One turn. Resolves with the answer text; rejects with a readable message. */
-	ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "study"; onStep(s: string): void }): Promise<string>;
+	ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "chat" | "study"; onStep(s: string): void }): Promise<string>;
 	stop(): void;
 	/** Forget the running conversation (a new thread). */
 	reset(): void;
@@ -562,7 +562,7 @@ export class StudyController {
 		});
 	}
 
-	private async runEngine(prompt: string, tools: "none" | "study", step: string, instructions?: string): Promise<string> {
+	private async runEngine(prompt: string, tools: "none" | "chat" | "study", step: string, instructions?: string): Promise<string> {
 		const eng = this.host.engine;
 		if (!eng) throw new Error("채팅은 데스크톱 Obsidian에서만 쓸 수 있어요.");
 		const think = { id: mid(), role: "think" as const, text: step };
@@ -573,7 +573,7 @@ export class StudyController {
 			return await eng.ask({
 				title: `[Study] ${this.s.nb?.info.title ?? ""}`,
 				prompt,
-				instructions: instructions ?? (tools === "study" ? SUMMARY_INSTRUCTIONS : STUDY_INSTRUCTIONS),
+				instructions: instructions ?? (tools === "study" ? SUMMARY_INSTRUCTIONS : STUDY_CHAT_INSTRUCTIONS),
 				tools,
 				onStep: (t) => {
 					think.text = t;
@@ -612,7 +612,7 @@ export class StudyController {
 			const hl = d.hls.find((x) => x.id === hid);
 			const prior = hl ? hl.thread.filter((t) => t.a) : [];
 			const prompt = this.promptFor(q, sel, hid).replace(/이 글에 대해 이미 나눈 대화:[\s\S]*?\n\n질문:/, prior.length ? "$&" : "질문:");
-			const text = await this.runEngine(prompt, "none", "정리본과 원문에서 근거를 찾는 중…");
+			const text = await this.runEngine(prompt, "chat", "정리본과 원문에서 근거를 찾는 중…");
 			await answerHighlight(this.host.fs, d.path, hid, text);
 			this.s.chat.push({ id: mid(), role: "ai", text, hid });
 			await this.reloadDoc();
@@ -638,7 +638,7 @@ export class StudyController {
 		if (this.s.busy || !this.s.nb) return;
 		this.s.chat.push({ id: mid(), role: "user", text: q });
 		try {
-			const text = await this.runEngine(this.promptFor(q, null), "none", this.s.scope === "this" ? "이 소스에서 찾는 중…" : `체크한 소스 ${this.s.checked.size}개에서 찾는 중…`);
+			const text = await this.runEngine(this.promptFor(q, null), "chat", this.s.scope === "this" ? "이 소스에서 찾는 중…" : `체크한 소스 ${this.s.checked.size}개에서 찾는 중…`);
 			this.s.chat.push({ id: mid(), role: "ai", text });
 		} catch (e) {
 			this.s.chat.push({ id: mid(), role: "error", text: e instanceof Error ? e.message : String(e) });

@@ -176,7 +176,7 @@ async function* codexTurn(prompt: string, exe: string, o: RunOptions, url: strin
 		codexPathOverride: exe,
 		env: { ...envFor(exe), MYLOGS_LUMI_TOKEN: token },
 		// Only this server's tools are pre-approved (they are recorded and undoable); the sandbox stays read-only.
-		config: { mcp_servers: { mylogs: { url, bearer_token_env_var: "MYLOGS_LUMI_TOKEN", tool_timeout_sec: 120, default_tools_approval_mode: "approve" } } },
+		config: { mcp_servers: { mylogs: { url, bearer_token_env_var: "MYLOGS_LUMI_TOKEN", tool_timeout_sec: 1500, default_tools_approval_mode: "approve" } } },
 	});
 	const opts = {
 		workingDirectory: o.vaultPath,

@@ -9,10 +9,13 @@
 
 import { z } from "zod";
 import type { LumiTool, ToolCtx } from "./tools.ts";
+import { textBlocks } from "../study/import.ts";
+import { runResearch, MAX_MINUTES, type Runner } from "../study/research.ts";
 import { type MapNode, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
 import { buildSummaryMarkdown, type ItemKind } from "../study/summary.ts";
+import { SOURCES_DIR } from "../study/model.ts";
 import { obsidianFs } from "../study/obsidian-fs.ts";
-import { archiveMap, insertImage, listNotebooks, loadNotebook, mapPath, readSource, saveDiagram, saveMap, writeSummary } from "../study/store.ts";
+import { archiveMap, dropImage, importSource, insertImage, listNotebooks, loadNotebook, mapPath, readSource, saveDiagram, saveMap, writeSummary } from "../study/store.ts";
 import { svgToPng } from "../study/image.ts";
 import { isS3Ready, putObject, uploadKey } from "../studio/s3.ts";
 import { obsidianSend, s3Config } from "../studio/settings.ts";
@@ -39,14 +42,74 @@ function toNodes(list: unknown[] | undefined, depth = 0): MapNode[] {
 	});
 }
 
+/** Where the `aside` CLI is (Obsidian from the Dock has a short PATH). */
+async function findAside(): Promise<string | null> {
+	const { existsSync } = await import("node:fs");
+	const { homedir } = await import("node:os");
+	const home = homedir();
+	const c = [`${home}/.local/bin/aside`, "/opt/homebrew/bin/aside", "/usr/local/bin/aside", `${home}/.aside/cli/Aside CLI.app/Contents/MacOS/aside`];
+	return c.find((p) => existsSync(p)) ?? null;
+}
+
+const nodeRunner: Runner = async (exe, args, o) => {
+	const { spawn } = await import("node:child_process");
+	return new Promise((resolve, reject) => {
+		const env = { ...process.env, PATH: [`${process.env.HOME}/.local/bin`, "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH ?? ""].join(":") };
+		const p = spawn(exe, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+		let out = "";
+		let err = "";
+		p.stdout.on("data", (d) => (out += String(d)));
+		p.stderr.on("data", (d) => (err = (err + String(d)).slice(-4000)));
+		const timer = setTimeout(() => p.kill(), o.timeoutMs);
+		o.signal?.addEventListener("abort", () => p.kill(), { once: true });
+		p.on("error", (e) => (clearTimeout(timer), reject(e)));
+		p.on("close", (code) => (clearTimeout(timer), resolve({ code: code ?? 1, stdout: out, stderr: err })));
+	});
+};
+
+let asideAccount = "";
+
 const bump = (v: string) => String((Number(v) || 1) + 1);
 
 export const STUDY_TOOLS: LumiTool[] = [
 	{
+		name: "study_research",
+		description:
+			"소스에 없는 자료를 공개 웹에서 찾아온다(Aside 브라우저 에이전트, 읽기만 한다). question에 무엇을 찾을지 구체적으로(대상, 항목, 기간, 원하는 출처 종류) 적는다. 답은 값·단위·기간·출처 URL·기준일이 붙은 표와 설명이다. 몇 분 걸린다(minutes, 기본 8, 최대 20). 찾아온 내용은 근거로 쓰기 전에 study_source_add로 노트북 소스에 넣는다. 조사 결과의 숫자는 그대로 옮기고 소스 밖에서 지어내지 않는다.",
+		shape: { question: z.string(), minutes: z.number().optional() },
+		async run(_ctx, a) {
+			const { Platform } = await import("obsidian");
+			if (!Platform.isDesktopApp) throw new Error("조사는 데스크톱 Obsidian에서만 돼요.");
+			const exe = await findAside();
+			if (!exe) throw new Error("aside CLI를 찾지 못했어요. Aside 설정에서 CLI를 설치해 주세요(~/.local/bin/aside).");
+			const r = await runResearch(String(a.question), nodeRunner, { exe, minutes: Math.min(MAX_MINUTES, Number(a.minutes) || 8), account: asideAccount });
+			asideAccount = r.account;
+			return `[Aside 조사 결과 · 세션 ${r.session || "?"}]\n${r.answer}`;
+		},
+	},
+	{
+		name: "study_source_add",
+		description:
+			"조사한 내용(또는 사용자가 말한 자료)을 노트북의 소스로 넣는다. notebook은 노트북 폴더 경로, title은 소스 이름(예: 「아마존 연도별 설비투자 (공식 자료)」), text는 마크다운 본문 전체(표 · 출처 URL · 기준일 그대로), origin은 출처 주소나 설명. 소스 노트가 만들어지고 단락마다 앵커(c1, c2…)가 붙는다. 반환된 앵커를 도식 캡션이나 설명에서 근거로 쓴다. 이미 있는 소스는 고치지 않는다.",
+		shape: { notebook: z.string(), title: z.string(), text: z.string(), origin: z.string().optional() },
+		async run(ctx, a) {
+			const nb = underStudy(ctx, String(a.notebook)).replace(/\/+$/, "");
+			const fs = obsidianFs(ctx.host.app);
+			const info = (await listNotebooks(fs, root(ctx))).find((n) => n.path === nb);
+			if (!info) throw new Error(`노트북을 찾지 못했어요: ${nb}`);
+			const blocks = textBlocks(String(a.text), true);
+			if (!blocks.length) throw new Error("넣을 본문이 비어 있어요.");
+			const title = line(String(a.title)).slice(0, 80) || "조사";
+			const res = await importSource(fs, { notebook: nb, folder: `${nb}/${SOURCES_DIR}/리서치`, origin: String(a.origin ?? "Aside 조사").slice(0, 300), result: { kind: "md", title, blocks, check: false, notes: [] }, today: ctx.today, title });
+			const sample = blocks.slice(0, 40).map((b) => `${b.id} (${b.label}): ${b.text.slice(0, 50)}`).join("\n");
+			return `소스를 넣었어요: ${res.path} (${res.id}, 단락 ${blocks.length}개). 앵커 목록:\n${sample}${blocks.length > 40 ? "\n…" : ""}`;
+		},
+	},
+	{
 		name: "study_image_add",
 		description:
-			"정리본에 도식(그림)을 넣는다. svg(<svg viewBox=\"0 0 1200 675\">로 시작하는 한 장짜리 도식)를 그림(PNG)으로 바꿔 S3에 올리고, 정리본의 after 자리 바로 뒤에 넣는다. path는 소스 노트 경로, after는 넣을 자리의 앵커(항목 id i4 또는 절 id g3), alt는 한국어 한 줄 캡션, refs는 근거 원문 앵커(^ 없이). 스크립트·이미지·외부 주소·style이 든 SVG는 거부된다. 원문은 건드리지 않는다.",
-		shape: { path: z.string(), after: z.string(), svg: z.string(), alt: z.string(), refs: z.array(z.string()).optional() },
+			"정리본에 도식(그림)을 넣는다. svg(<svg viewBox=\"0 0 1200 675\">로 시작하는 한 장짜리 도식)를 그림(PNG)으로 바꿔 S3에 올리고, 정리본의 after 자리 바로 뒤에 넣는다. path는 소스 노트 경로, after는 넣을 자리의 앵커(항목 id i4 또는 절 id g3), alt는 한국어 한 줄 캡션, refs는 근거 원문 앵커(^ 없이), replace는 새 그림으로 바꿀 기존 그림 항목 id(예: i94, 있으면 그 그림을 지운다). 스크립트·이미지·외부 주소·style이 든 SVG는 거부된다. 원문은 건드리지 않는다.",
+		shape: { path: z.string(), after: z.string(), svg: z.string(), alt: z.string(), refs: z.array(z.string()).optional(), replace: z.string().optional() },
 		async run(ctx, a) {
 			const path = underStudy(ctx, String(a.path));
 			const fs = obsidianFs(ctx.host.app);
@@ -63,8 +126,10 @@ export const STUDY_TOOLS: LumiTool[] = [
 			const url = await putObject(c, obsidianSend, key, drawn.png, "image/png");
 			const refs = (a.refs as string[] | undefined)?.map((r) => r.replace(/^\^/, "")).filter((r) => note.raw.some((x) => x.id === r)) ?? [];
 			const id = await insertImage(fs, path, after, { url, alt: String(a.alt), refs });
+			const old = a.replace ? String(a.replace).replace(/^\^/, "") : "";
+			if (old && old !== id && note.sections.some((s) => s.items.some((i) => i.id === old && i.image))) await dropImage(fs, path, old);
 			await saveDiagram(fs, nb, `${note.fm.id ?? "S"} ${id}`, drawn.svg);
-			return `도식을 ${after} 뒤에 넣었어요 (항목 ${id}, ${drawn.width}×${drawn.height}).`;
+			return `도식을 ${after} 뒤에 넣었어요 (항목 ${id}, ${drawn.width}×${drawn.height})${old ? `. 이전 그림 ${old}은 지웠어요` : ""}.`;
 		},
 	},
 	{
