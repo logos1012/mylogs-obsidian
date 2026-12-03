@@ -407,7 +407,7 @@ export class YoutubeScreen {
 		// 점검 (판단은 사용자)
 		const chk = main.createDiv({ cls: "st-yt-sec wj-check" });
 		chk.createEl("h4", { text: "점검 (내가 판단)" });
-		for (const h of PLAN_HINTS) chk.createDiv({ text: `· ${h}` });
+		for (const h of v.kind === "exp" ? PLAN_HINTS : PLAN_HINTS.slice(0, 1)) chk.createDiv({ text: `· ${h}` });
 		const chips = chk.createDiv({ cls: "st-row st-wrap st-yt-gate" });
 		for (const c of planChecks(v)) chips.createSpan({ cls: c.ok ? "is-ok" : c.required ? "is-bad" : "is-warn", text: `${c.ok ? "✓" : c.required ? "✕" : "·"} ${c.label}${c.note ? ` ${c.note}` : ""}` });
 		if (v.kind === "exp") {
