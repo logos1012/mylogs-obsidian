@@ -1,11 +1,11 @@
 /**
- * 「유튜브」 tab reads and writes (notes are the source of truth). The screen and 루미's tools call these
+ * Wake Up Jake 스튜디오 (유튜브) reads and writes (notes are the source of truth). The screen and 루미's tools call these
  * same functions. Every write is a `vault.process` (atomic read-modify-write, only the touched lines
  * change, frontmatter `updated` = today) or a `vault.create` from the template; renames go through
  * `fileManager.renameFile` so links follow. Images go to S3 — only their https addresses are written.
  */
 
-import { normalizePath, Platform, requestUrl, TFile, TFolder } from "obsidian";
+import { normalizePath, Platform, TFile, TFolder } from "obsidian";
 import type { Host } from "../flywheel/actions.ts";
 import { mimeOf, putObject, isS3Ready } from "./s3.ts";
 import { obsidianSend, s3Config } from "./settings.ts";
@@ -15,7 +15,6 @@ import { safeTitle } from "./model.ts";
 import {
 	addShot,
 	editShot,
-	extOfUrl,
 	fileStem,
 	newExpId,
 	newTalkId,
@@ -123,7 +122,7 @@ export function setSection(h: YtHost, path: string, heading: string, value: stri
 const sectionTextOf = (v: Video, heading: string) => v.sec[heading] ?? "";
 
 export function setQuestions(h: YtHost, path: string, qs: DraftQuestion[]): Promise<Video> {
-	return editVideo(h, path, (t) => setQuestionsText(t, qs));
+	return editVideo(h, path, (t, v) => setQuestionsText(t, qs, v.kind));
 }
 
 /** Title → frontmatter, `# ` heading and the file name (`{YYYY-MM} 제목` / `{YYYY-MM-DD} 제목`, prefix kept). */
@@ -179,42 +178,10 @@ export function shotBy(v: Video, want: string): Shot {
 	throw new Error(`여러 장면이 맞아요: ${part.map((s) => `${s.num} ${s.title}`).join(", ")}`);
 }
 
-// ───────────────────────── storyboard (Higgsfield → S3) ─────────────────────────
+// ───────────────────────── desktop-only · thumbnail ─────────────────────────
 
 export const higgsAvailable = () => Platform.isDesktopApp;
-export const DESKTOP_ONLY = "데스크톱에서 이어서 해 주세요 (AI·스토리보드는 데스크톱 앱에서만 써요).";
-
-/** One frame: Higgsfield (with `sb_ref` as the character reference) → download → S3 → `(sb::) (job::)` on the line. */
-export async function drawShot(h: YtHost, path: string, shot: Pick<Shot, "raw" | "num" | "title" | "desc">, signal?: AbortSignal): Promise<Video> {
-	if (!higgsAvailable()) throw new Error(DESKTOP_ONLY);
-	const c = s3Config(h);
-	if (!isS3Ready(c)) throw new Error("스토리보드 그림은 S3에 올려요. 설정 › 콘텐츠 스튜디오에서 S3 버킷과 키를 넣어 주세요.");
-	const v = await readVideo(h, path);
-	const { generateFrame } = await import("./youtube-higgs.ts");
-	const r = await generateFrame(h.settings.youtube.higgsfieldPath, shot, v.sbRef, signal);
-	const res = await requestUrl({ url: r.url, method: "GET", throw: false });
-	if (res.status >= 300) throw new Error(`그림을 받지 못했어요 (HTTP ${res.status}).`);
-	const ext = extOfUrl(r.url);
-	const url = await putObject(c, obsidianSend, youtubeKey(c.prefix, v.id || v.title, `sb-${shot.num || "x"}`, ext), res.arrayBuffer, mimeOf(`x.${ext}`));
-	return shotEdit(h, path, shot, { sb: url, job: r.job });
-}
-
-/** 「빈 칸 모두 그리기」: every shot without `sb`, one after another. Stops at the first failure. */
-export async function drawEmpty(h: YtHost, path: string, onStep?: (i: number, n: number, s: Shot) => void, signal?: AbortSignal): Promise<{ done: number; total: number }> {
-	const v = await readVideo(h, path);
-	const todo = v.shots.filter((s) => !s.sb);
-	let done = 0;
-	for (const [i, s] of todo.entries()) {
-		if (signal?.aborted) break;
-		onStep?.(i + 1, todo.length, s);
-		const cur = await readVideo(h, path);
-		const now = cur.shots.find((x) => x.raw === s.raw) ?? cur.shots.find((x) => x.num && x.num === s.num);
-		if (!now || now.sb) continue;
-		await drawShot(h, path, now, signal);
-		done++;
-	}
-	return { done, total: todo.length };
-}
+export const DESKTOP_ONLY = "데스크톱에서 이어서 해 주세요 (AI·그림은 데스크톱 앱에서만 써요).";
 
 /** Thumbnail file → S3 (`youtube/{id}/thumb-…`) → `thumbnail`. */
 export async function uploadThumbnail(h: YtHost, path: string, file: { name: string; type: string; arrayBuffer(): Promise<ArrayBuffer> }): Promise<Video> {

@@ -4,6 +4,7 @@ import {
 	addDays,
 	addMonths,
 	addShot,
+	briefEmpty,
 	briefReply,
 	dailyLoad,
 	dayLabel,
@@ -11,6 +12,7 @@ import {
 	diffDays,
 	dueOn,
 	editShot,
+	formatLabeled,
 	formatShot,
 	formatTitleParts,
 	higgsArgs,
@@ -24,6 +26,7 @@ import {
 	normalizeDay,
 	parseDay,
 	parseHiggsOutput,
+	parseLabeled,
 	parseShotLine,
 	parseShots,
 	parseTitleParts,
@@ -31,6 +34,7 @@ import {
 	pillarBalance,
 	planChecks,
 	planReady,
+	promptBrief,
 	publishPlan,
 	sectionText,
 	setQuestionsText,
@@ -47,11 +51,15 @@ import {
 	youtubeKey,
 	ytQuestionsReply,
 	EXP_SECTIONS,
+	FEEL_LABELS,
+	PILLARS,
+	TALK_SECTIONS,
+	WAY_LABELS,
 	YT_Q3,
 	type Video,
 } from "../src/studio/youtube-model.ts";
 
-// 예시는 가상 인물 김하루 (AGENTS 「5」 15).
+// 예시는 가상의 것 (AGENTS 「5」 15).
 const TEMPLATE = `---
 type: experiment
 id: X-YYYYMM-NN
@@ -66,7 +74,6 @@ publish:
 daily_min:
 thumbnail:
 youtube:
-sb_ref:
 channels: [유튜브]
 updated:
 ---
@@ -77,30 +84,32 @@ updated:
 ## 던진 말
 <!-- 사용자의 말 원문 그대로 -->
 
-## 한 문장
-<!-- 「누가 · 무엇을 한다」 -->
+## 한 줄
+<!-- 「A가 B를 한다」 -->
 
-## 가설
-<!-- 사용자 말로 -->
+## 남는 감정
+<!-- 들어갈 때 · 나갈 때 -->
 
-## 방법
+## 판
 
-## 잴 것
+## 두 갈래
 
-## 회고 질문
-
-## 예상 결말
-
-## 제목·썸네일·첫 15초
-
-## 찍을 장면
+## 꼭 찍을 것
 <!-- 장면 한 줄 = 한 컷.
 - [ ] 예시 줄은 주석 안이라 장면이 아니다 (day:: 1) -->
-- [ ] 01 시작 선언 — 가설과 왜 하는지를 말하기(셀프캠) (day:: 1) (need:: 필수)
-- [ ] 05 주간 회고 — 걸으면서 음성 메모 (day:: 매주) (need:: 필수)
-- [ ] 04 반복 장면 — 같은 행동을 다른 날 (day:: 아무 때나) (need:: 필수)
+- [ ] 01 시작 선언 — 판과 왜 하는지를 말하기(셀프캠) (day:: 1)
+- [ ] 05 주간 회고 — 걸으면서 음성 메모 (day:: 매주)
+- [ ] 04 반복 장면 — 같은 행동을 다른 날 (day:: 아무 때나)
+
+## 약속
 
 ## 회고
+
+## 클립 메모
+
+## 편집
+
+## 결산
 
 ## 발행
 `;
@@ -118,11 +127,11 @@ updated: 2026-01-01
 ## 던진 말
 - 2026-01-02: "요즘 회의에서 할 말이 없어. 책을 다시 읽으면 달라질까?"
 
-## 가설
+## 한 줄
 <!-- 예시 -->
 
-## 찍고 싶은 장면
-<!-- 예(김하루): - [ ] 출근 지하철에서 책 펴는 손 -->
+## 꼭 찍을 것
+<!-- 예: - [ ] 출근 지하철에서 책 펴는 손 -->
 - [x] 출근 지하철에서 책 펴는 손
 
 ## 발행
@@ -143,7 +152,6 @@ const mk = (o: Partial<Video>): Video => ({
 	dailyMin: null,
 	thumbnail: "",
 	youtube: "",
-	sbRef: "",
 	clips: "",
 	sources: [],
 	project: "",
@@ -187,23 +195,23 @@ test("shot line: parse, keep unknown fields, serialize", () => {
 	assert.equal(parseShotLine("- 그냥 메모"), null);
 });
 
-test("shots: comments skipped, old 「찍고 싶은 장면」 read, add · edit · remove keep other lines", () => {
+test("shots: only 「꼭 찍을 것」, comments skipped; add · edit · remove keep other lines", () => {
 	assert.equal(parseShots(TEMPLATE).length, 3);
 	assert.equal(parseShots(OLD_NOTE).length, 1);
+	assert.equal(parseShots("## 찍고 싶은 장면\n- [ ] 01 옛 제목\n").length, 0, "old headings are not read");
 	assert.equal(nextShotNum(parseShots(TEMPLATE)), "06");
 	let t = addShot(TEMPLATE, "exp", { title: "책갈피 문장", desc: "", day: "5-7", need: "", sb: "", job: "" });
 	const shots = parseShots(t);
 	assert.equal(shots.length, 4);
 	assert.equal(shots[3].raw, "- [ ] 06 책갈피 문장 (day:: 5-7)");
-	t = editShot(t, shots[0], { sb: "https://b.s3/sb.png", job: "j1" });
-	assert.match(t, /- \[ \] 01 시작 선언 — 가설과 왜 하는지를 말하기\(셀프캠\) \(day:: 1\) \(need:: 필수\) \(sb:: https:\/\/b\.s3\/sb\.png\) \(job:: j1\)/);
+	t = editShot(t, shots[0], { day: "1-2" });
+	assert.match(t, /- \[ \] 01 시작 선언 — 판과 왜 하는지를 말하기\(셀프캠\) \(day:: 1-2\)\n/);
 	t = editShot(t, parseShots(t)[1], null);
 	assert.equal(parseShots(t).length, 3);
 	assert.ok(t.includes("- [ ] 예시 줄은 주석 안이라 장면이 아니다"), "comment kept");
-	assert.ok(t.includes("## 회고\n"), "later sections kept");
-	// old heading: new shots go there
+	assert.ok(t.includes("## 약속\n"), "later sections kept");
 	const o = addShot(OLD_NOTE, "exp", { title: "퇴근길 한마디", desc: "", day: "", need: "", sb: "", job: "" });
-	assert.match(o, /## 찍고 싶은 장면[\s\S]*- \[x\] 출근 지하철에서 책 펴는 손\n- \[ \] 01 퇴근길 한마디\n/);
+	assert.match(o, /## 꼭 찍을 것[\s\S]*- \[x\] 출근 지하철에서 책 펴는 손\n- \[ \] 01 퇴근길 한마디\n/);
 	assert.throws(() => editShot(o, { raw: "- [ ] 없는 줄", num: "99" }, null));
 });
 
@@ -222,21 +230,33 @@ test("찍을 날: day, range, 매주 (every 7th), 아무 때나", () => {
 });
 
 test("sections: comments are hints (ignored on read, kept on write); missing ones go to their template place", () => {
-	assert.equal(sectionText(TEMPLATE, "한 문장"), "");
-	let t = setSectionText(TEMPLATE, "한 문장", "회의에서 말이 막히던 직장인이, 한 달 동안 출근 전 30분만 책을 읽는다.", EXP_SECTIONS);
-	assert.match(t, /## 한 문장\n<!-- 「누가 · 무엇을 한다」 -->\n회의에서 말이 막히던/);
-	assert.equal(sectionText(t, "한 문장"), "회의에서 말이 막히던 직장인이, 한 달 동안 출근 전 30분만 책을 읽는다.");
-	t = setSectionText(t, "한 문장", "## 이건 제목이 아니다", EXP_SECTIONS);
-	assert.equal(sectionText(t, "한 문장"), "\\## 이건 제목이 아니다");
-	// missing 잴 것 in the old note: after 가설 (nearest earlier section that exists)
-	const o = setSectionText(OLD_NOTE, "잴 것", "- 회의에서 먼저 말한 횟수", EXP_SECTIONS);
-	assert.match(o, /## 가설\n<!-- 예시 -->\n\n## 잴 것\n- 회의에서 먼저 말한 횟수\n\n## 찍고 싶은 장면/);
-	assert.ok(o.startsWith(OLD_NOTE.slice(0, OLD_NOTE.indexOf("## 가설"))), "lines before untouched");
+	assert.equal(sectionText(TEMPLATE, "한 줄"), "");
+	let t = setSectionText(TEMPLATE, "한 줄", "- 말이 막히던 직장인이 한 달 동안 출근 전 30분 책을 읽는다", EXP_SECTIONS);
+	assert.match(t, /## 한 줄\n<!-- 「A가 B를 한다」 -->\n- 말이 막히던/);
+	assert.equal(sectionText(t, "한 줄"), "- 말이 막히던 직장인이 한 달 동안 출근 전 30분 책을 읽는다");
+	t = setSectionText(t, "한 줄", "## 이건 제목이 아니다", EXP_SECTIONS);
+	assert.equal(sectionText(t, "한 줄"), "\\## 이건 제목이 아니다");
+	// missing 판 in the short note: after 한 줄 (nearest earlier section that exists)
+	const o = setSectionText(OLD_NOTE, "판", "- 출근 전 30분, 종이책", EXP_SECTIONS);
+	assert.match(o, /## 한 줄\n<!-- 예시 -->\n\n## 판\n- 출근 전 30분, 종이책\n\n## 꼭 찍을 것/);
+	assert.ok(o.startsWith(OLD_NOTE.slice(0, OLD_NOTE.indexOf("## 한 줄"))), "lines before untouched");
+	assert.ok(!EXP_SECTIONS.some((h) => ["가설", "방법", "잴 것", "회고 질문", "예상 결말", "가편집 방향"].includes(h)), "old 칸 gone");
+	assert.ok(TALK_SECTIONS.includes("써 놓은 것") && TALK_SECTIONS.includes("말할 순서") && !TALK_SECTIONS.includes("판"));
+});
+
+test("남는 감정 · 두 갈래: labeled lines round-trip, other lines kept", () => {
+	const r = parseLabeled("- 들어갈 때: 나도 회의에서 말 못 해\n- 나갈 때: 조금 해 볼 만하다\n  (여운)\n메모 한 줄", FEEL_LABELS);
+	assert.deepEqual(r.values, { "들어갈 때": "나도 회의에서 말 못 해", "나갈 때": "조금 해 볼 만하다\n(여운)" });
+	assert.equal(r.rest, "메모 한 줄");
+	assert.equal(formatLabeled(r.values, FEEL_LABELS, r.rest), "- 들어갈 때: 나도 회의에서 말 못 해\n- 나갈 때: 조금 해 볼 만하다\n  (여운)\n메모 한 줄");
+	assert.equal(formatLabeled({ 최선: "", 최악: "사흘 만에 그만둔다" }, WAY_LABELS), "- 최악: 사흘 만에 그만둔다");
+	assert.deepEqual(parseLabeled("- 최선：끝까지 간다", WAY_LABELS).values, { 최선: "끝까지 간다", 최악: "" });
+	assert.deepEqual([...PILLARS], ["증강 루틴", "시대 읽기"]);
 });
 
 test("기획 질문: own section after 던진 말, fixed question last", () => {
 	const t = setQuestionsText(OLD_NOTE, [{ text: "무엇이 바뀌면 달라졌다고 할까?", by: "AI", answer: "회의에서 먼저 말한 횟수" }]);
-	assert.match(t, /## 던진 말\n- 2026-01-02: .*\n\n## 기획 질문\n### 무엇이 바뀌면 달라졌다고 할까\? \(by:: AI\)\n\n회의에서 먼저 말한 횟수\n\n### 그래서 이게 30~40대 직장인 삶과 무슨 관계지\? \(by:: 고정\)\n\n## 가설/);
+	assert.match(t, /## 던진 말\n- 2026-01-02: .*\n\n## 기획 질문\n### 무엇이 바뀌면 달라졌다고 할까\? \(by:: AI\)\n\n회의에서 먼저 말한 횟수\n\n### 그래서 이게 30~40대 직장인 삶과 무슨 관계지\? \(by:: 고정\)\n\n## 한 줄/);
 	const v = parseVideo("x.md", t)!;
 	assert.equal(v.qa.length, 2);
 	assert.equal(v.qa[0].answer, "회의에서 먼저 말한 횟수");
@@ -309,7 +329,7 @@ test("summary, day number, today's shots, warnings", () => {
 
 test("라인업: bars, 하루 부담 (busiest day), 기둥 균형, 발행 자리", () => {
 	const a = mk({ path: "a", stage: "진행", start: "2026-12-01", dailyMin: 30, pillar: "증강 루틴", publish: "2027-01-11" });
-	const b = mk({ path: "b", stage: "기획", start: "2026-12-20", dailyMin: 60, pillar: "올바른 AI 사용", publish: "2027-01-22" });
+	const b = mk({ path: "b", stage: "기획", start: "2026-12-20", dailyMin: 60, pillar: "시대 읽기", publish: "2027-01-22" });
 	const c = mk({ path: "c", stage: "편집", start: "2026-12-10", dailyMin: 90, publish: "2027-01-13" });
 	const lu = lineup([a, b, c])!;
 	assert.deepEqual(lu.rows.map((r) => r.video.path), ["a", "c", "b"]);
@@ -317,7 +337,7 @@ test("라인업: bars, 하루 부담 (busiest day), 기둥 균형, 발행 자리
 	assert.equal(lu.to, "2027-01-22");
 	assert.equal(lu.rows.find((r) => r.video.path === "b")!.tight, true); // ends 01-18, publish 01-22
 	assert.deepEqual(dailyLoad([a, b, c]), { max: 90, day: "2026-12-20" }); // 편집 not counted
-	assert.deepEqual(pillarBalance([a, b, c], "2027-01"), [["증강 루틴", 1], ["올바른 AI 사용", 1], ["시대 읽기", 0], ["없음", 1]]);
+	assert.deepEqual(pillarBalance([a, b, c], "2027-01"), [["증강 루틴", 1], ["시대 읽기", 1], ["없음", 1]]);
 	const s = slotStatus([a, b, c, mk({ path: "d", publish: "2027-01-25" })], "2027-01", [1, 3, 5]);
 	assert.equal(s.slots, 13);
 	assert.equal(s.videos, 4);
@@ -326,18 +346,21 @@ test("라인업: bars, 하루 부담 (busiest day), 기둥 균형, 발행 자리
 	assert.equal(s.empty, 9);
 });
 
-test("기획 점검: required items gate 기획 완료", () => {
+test("기획 점검: only 한 줄 gates 기획 완료; the rest are shown, not required", () => {
 	const t0 = newVideoText(TEMPLATE, "exp", { id: "X-1", title: "독서", today: "2026-12-02", thrown: "책을 다시 읽으면 달라질까" });
-	assert.equal(planReady(parseVideo("x.md", t0)!), false);
-	let t = t0;
-	for (const [h, v] of [["가설", "아침 30분 독서를 한 달 하면 회의에서 먼저 말한다"], ["방법", "출근 전 30분, 종이책"], ["잴 것", "- 먼저 말한 횟수"], ["예상 결말", "- 맞으면: 30분이면 충분"]]) t = setSectionText(t, h, v, EXP_SECTIONS);
-	assert.equal(planReady(parseVideo("x.md", t)!), false, "daily_min missing");
-	t = setVideoFm(t, "exp", { daily_min: "30" }, "2026-12-02");
+	const v0 = parseVideo("x.md", t0)!;
+	assert.equal(planReady(v0), false);
+	assert.deepEqual(planChecks(v0).filter((c) => c.required).map((c) => c.label), ["한 줄 (A가 B를 한다)"]);
+	const t = setSectionText(t0, "한 줄", "- 말 못 하던 직장인이 한 달 동안 아침마다 책을 읽는다", EXP_SECTIONS);
 	const v = parseVideo("x.md", t)!;
-	assert.equal(planReady(v), true);
-	const sb = planChecks(v).find((c) => c.label === "스토리보드")!;
-	assert.equal(sb.note, "0/3");
-	assert.equal(sb.required, false);
+	assert.equal(planReady(v), true, "daily_min · 판 · 두 갈래 not needed");
+	const shots = planChecks(v).find((c) => c.label === "꼭 찍을 것")!;
+	assert.equal(shots.note, "3개");
+	assert.equal(planChecks(v).find((c) => c.label.startsWith("남는 감정"))!.ok, false);
+	const fv = parseVideo("x.md", setSectionText(t, "남는 감정", "- 들어갈 때: 나도 그래\n- 나갈 때: 해 볼 만하다", EXP_SECTIONS))!;
+	assert.equal(planChecks(fv).find((c) => c.label.startsWith("남는 감정"))!.ok, true);
+	const talk = parseVideo("y.md", newVideoText(null, "talk", { id: "T-1", title: "말", today: "2026-12-02", thrown: "메모 앱" }))!;
+	assert.deepEqual(planChecks(talk).map((c) => c.label.split(" ")[0]), ["한", "남는", "말할", "꼭", "약속"]);
 });
 
 test("제목·썸네일·첫 15초 parts round-trip; loose text stays as 제목 후보", () => {
@@ -347,10 +370,28 @@ test("제목·썸네일·첫 15초 parts round-trip; loose text stays as 제목 
 	assert.equal(parseTitleParts("그냥 적은 제목").titles, "그냥 적은 제목");
 });
 
-test("AI replies are guarded: questions, brief (only wanted sections), shots", () => {
+test("AI replies are guarded: questions, brief (only wanted, empty 칸), shots", () => {
 	assert.deepEqual(ytQuestionsReply({ questions: ["무엇이 바뀌면 달라졌다고 할까?", YT_Q3, "경험을 들려주세요"] }, [], 2), ["무엇이 바뀌면 달라졌다고 할까?"]);
-	const b = briefReply({ "한 문장": "직장인이 한 달 동안 책을 읽는다", "잴 것": ["- 먼저 말한 횟수", ""], "예상 결말": { 맞으면: "30분이면 충분", 틀리면: "준비 방식이 문제" }, 가설: "AI가 쓰면 안 됨" }, ["한 문장", "잴 것", "예상 결말"]);
-	assert.deepEqual(b, { "한 문장": "직장인이 한 달 동안 책을 읽는다", "잴 것": "- 먼저 말한 횟수", "예상 결말": "- 맞으면: 30분이면 충분\n- 틀리면: 준비 방식이 문제" });
+	const b = briefReply(
+		{
+			"한 줄": ["후보 1", "- 후보 2", "후보 3", "후보 4"],
+			"남는 감정": { "들어갈 때": "나도 그래", "나갈 때": "해 볼 만하다" },
+			"두 갈래": { 최선: "끝까지 간다", 최악: "" },
+			약속: { "제목 후보": ["아침 30분, 한 달"], "썸네일 구상": "책 펴는 손", "첫 15초": "" },
+			판: ["AI가 쓰면 안 됨"],
+		},
+		["한 줄", "남는 감정", "두 갈래", "약속"],
+	);
+	assert.deepEqual(b, {
+		"한 줄": "- 후보 1\n- 후보 2\n- 후보 3",
+		"남는 감정": "- 들어갈 때: 나도 그래\n- 나갈 때: 해 볼 만하다",
+		"두 갈래": "- 최선: 끝까지 간다",
+		약속: "### 제목 후보\n- 아침 30분, 한 달\n\n### 썸네일 구상\n책 펴는 손",
+	});
+	// only empty 칸 are offered; 약속 counts as empty without 제목 후보
+	const v = parseVideo("x.md", setSectionText(setSectionText(TEMPLATE, "한 줄", "- 있음", EXP_SECTIONS), "약속", "### 썸네일 구상\n손", EXP_SECTIONS))!;
+	assert.deepEqual(briefEmpty(v), ["남는 감정", "판", "두 갈래", "약속"]);
+	assert.match(promptBrief(v, ["약속"]), /감정이나 결론은 말하지 않는다/);
 	const shots = shotsReply({ shots: [{ title: "책갈피 문장", desc: "책갈피에 적은 문장 (클로즈업)", day: "5~7" }, { title: "시작 선언", desc: "", day: "1" }, { title: "복도", day: "언제" }] }, parseShots(TEMPLATE));
 	assert.deepEqual(shots, [
 		{ title: "책갈피 문장", desc: "책갈피에 적은 문장 클로즈업", day: "5-7" },

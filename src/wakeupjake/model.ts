@@ -3,9 +3,9 @@
  * Wake Up Jake 스튜디오 PRD.md` 「4」「5-2」「5-3」, 시안 `99 작업실/Wake Up Jake 스튜디오 설계.html`).
  * No Obsidian imports, so it is unit-tested.
  *
- * Clips (`## 클립 메모`, written by the Mac mini; the studio only edits `scene` · `pick`):
+ * Clips (`## 클립 메모`, written by the Mac mini; the studio only edits `pick` · `part` · `scene`):
  *   ### 2027-01-19
- *   - 07:42 IMG_0412 — 출근길, 장면 3번용 (clip:: 20270119-074210/IMG_0412) (len:: 1:42) (scene:: 03) (pick:: 1)
+ *   - 07:42 IMG_0412 — 출근길 (clip:: 20270119-074210/IMG_0412) (len:: 1:42) (pick:: 1) (part:: 시작) (scene:: 01)
  *     - 설명: "출근길, 장면 3번용."
  *     - 클립 소리: "…"
  * Older Drive lines (`- clips/2026-12-03/IMG.mov — 0:42`) are read as 「Drive 클립」 (no playback).
@@ -20,6 +20,7 @@ export const WJ_PREFIX = "wakeupjake";
 export const CLIP_SEC = "클립 메모";
 export const RETRO_SEC = "회고";
 export const SETTLE_SEC = "결산";
+export const EDIT_SEC = "편집";
 /** 「기록이 끊긴 실험」: no 회고 · 클립 for more than this many days. */
 export const STALE_DAYS = 3;
 
@@ -40,8 +41,11 @@ export interface Clip {
 	batch: string;
 	stem: string;
 	len: string;
+	/** 구간 안 순서 (`(scene:: NN)`, 편집 탭). */
 	scene: string;
 	pick: boolean;
+	/** 편집 구간: 시작 · 고비 · 결말 ("" = 아직 안 놓음). */
+	part: string;
 	/** 설명 받아쓰기 (the voice note of the batch). */
 	memo: string;
 	/** 클립 소리 받아쓰기. */
@@ -90,7 +94,7 @@ export function parseClipLine(line: string, day = ""): Clip | null {
 			return "";
 		})
 		.trim();
-	const base: Clip = { kind: "s3", day, time: "", name: "", title: "", clip: "", batch: "", stem: "", len: fields.len ?? "", scene: fields.scene ?? "", pick: !!fields.pick && fields.pick !== "0", memo: "", sound: "", path: "" };
+	const base: Clip = { kind: "s3", day, time: "", name: "", title: "", clip: "", batch: "", stem: "", len: fields.len ?? "", scene: fields.scene ?? "", pick: !!fields.pick && fields.pick !== "0", part: fields.part ?? "", memo: "", sound: "", path: "" };
 	if (fields.clip) {
 		const [batch, ...rest] = fields.clip.split("/");
 		const stem = rest.join("/");
@@ -141,17 +145,43 @@ export function setLineField(line: string, key: string, value: string): string {
 	return value ? `${line.replace(/\s+$/, "")} (${key}:: ${value})` : line;
 }
 
-/** `scene` (number, "" = none) and `pick` on the line of `clip`; the rest of the note is unchanged. */
-export function editClip(text: string, clip: string, change: { scene?: string; pick?: boolean }): string {
+export const PARTS = ["시작", "고비", "결말"] as const;
+export type ClipChange = { scene?: string; pick?: boolean; part?: string };
+
+/** `scene` (order, "" = none) · `pick` · `part` on the line of `clip`; the rest of the note is unchanged. */
+export function editClip(text: string, clip: string, change: ClipChange): string {
 	const { lines, rows } = sectionRows(text, CLIP_SEC);
 	const at = rows.find((i) => /^[-*+]\s/.test(lines[i]) && new RegExp(`\\(clip::\\s*${clip.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\)`).test(lines[i]));
 	if (at === undefined) throw new Error(`클립을 찾지 못했어요: ${clip}`);
 	let l = lines[at];
 	if (change.scene !== undefined) l = setLineField(l, "scene", normalizeScene(change.scene));
 	if (change.pick !== undefined) l = setLineField(l, "pick", change.pick ? "1" : "");
+	if (change.part !== undefined) l = setLineField(l, "part", (PARTS as readonly string[]).includes(change.part) ? change.part : "");
 	if (l === lines[at]) return text;
 	lines[at] = l;
 	return lines.join("\n");
+}
+
+/** Several clip edits in one write. */
+export function editClips(text: string, changes: { clip: string; change: ClipChange }[]): string {
+	return changes.reduce((t, c) => editClip(t, c.clip, c.change), text);
+}
+
+/** ★ clips of one 편집 구간 in order (`scene`, then day · time); `part` "" = ★ not placed yet. */
+export function partClips(clips: Clip[], part: string): Clip[] {
+	const n = (c: Clip) => (/^\d+$/.test(c.scene) ? Number(c.scene) : 9999);
+	return clips
+		.filter((c) => c.pick && (part ? c.part === part : !(PARTS as readonly string[]).includes(c.part)))
+		.sort((a, b) => n(a) - n(b) || `${a.day} ${a.time}`.localeCompare(`${b.day} ${b.time}`));
+}
+
+/** Renumber a 구간 after moving `clip` by `dir` (−1 up, +1 down): `scene` 01…n for every clip of the 구간. */
+export function reorderPart(clips: Clip[], part: string, clip: string, dir: -1 | 1): { clip: string; change: ClipChange }[] {
+	const xs = partClips(clips, part);
+	const i = xs.findIndex((c) => c.clip === clip);
+	const j = i + dir;
+	if (i >= 0 && j >= 0 && j < xs.length) [xs[i], xs[j]] = [xs[j], xs[i]];
+	return xs.map((c, k) => ({ clip: c.clip, change: { scene: String(k + 1).padStart(2, "0") } })).filter((x, k) => xs[k].scene !== x.change.scene);
 }
 
 /** `3` → `03`; "" stays "". */
@@ -289,3 +319,20 @@ export function migrateRhythm<T extends { publishDays: number[]; target: number;
 /** `archive.py` command for 「원본 정리」. */
 export const archiveCommand = (id: string) => `python3 ~/Documents/video/tools/wakeupjake-inbox/archive.py ${id} --nas`;
 export const canArchive = (v: Pick<Video, "stage">) => DONE_STAGES.includes(v.stage);
+
+// ───────────────────────── 기록 탭: 날짜별 회고 + 클립 ─────────────────────────
+
+export interface DayLog {
+	date: string;
+	retro: string[];
+	clips: Clip[];
+}
+
+/** 회고 and clips of the same day side by side, newest day first (no-date entries last). */
+export function dayLogs(retro: RetroEntry[], clips: Clip[]): DayLog[] {
+	const m = new Map<string, DayLog>();
+	const at = (d: string) => m.get(d) ?? (m.set(d, { date: d, retro: [], clips: [] }), m.get(d)!);
+	for (const r of retro) at(r.date).retro.push(...r.lines);
+	for (const c of clips) at(c.day).clips.push(c);
+	return [...m.values()].sort((a, b) => (b.date || "0").localeCompare(a.date || "0"));
+}

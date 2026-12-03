@@ -1,6 +1,6 @@
 /**
- * 콘텐츠 스튜디오 「유튜브」 tab — the pure part (`MyLogs Plugin 계획.md` 「10-0-1」, 시안
- * `12 Flywheel/99 작업실/유튜브 탭 설계.html`). No Obsidian imports, so it is unit-tested.
+ * Wake Up Jake 스튜디오 (유튜브) — the pure part (PRD `05 Project Folders/개인/실험 영상 제작 체계 만들기/01 초안/
+ * Wake Up Jake 스튜디오 PRD.md` 「9」). No Obsidian imports, so it is unit-tested.
  *
  * Notes are the source of truth; the screen only reads and writes them:
  *   실험 노트       <실험 폴더>/{YYYY-MM} {title}.md        `type: experiment`  (stage 아이디어 → 기획 → 진행 → 편집 → 공개 → 결산)
@@ -11,12 +11,12 @@
  *   - 기획 질문 (②): a `## 기획 질문` section right after `## 던진 말`. One `### 질문 (by:: AI|나|고정)` per
  *     question, the user's answer verbatim under it — the same format as the 원고's `## 질문` (draft.ts).
  *     The third question is fixed (`YT_Q3`).
- *   - 기획서 (③): the template's sections (한 문장 · 가설 · 방법 · 잴 것 · 회고 질문 · 예상 결말) and
- *     frontmatter `daily_min`. 가설 · 방법 are the user's words only; the AI never writes them.
- *   - 제목·썸네일·첫 15초 (⑤): that section, split into `### 제목 후보` · `### 썸네일 구상` · `### 첫 15초`.
- *   - 찍을 장면 (④): `## 찍을 장면` (older notes: `## 찍고 싶은 장면`, read both), one shot per line:
- *     `- [ ] 01 시작 선언 — 설명 (day:: 1) (need:: 필수) (sb:: https://…) (job:: <uuid>)`.
- *   - Images (storyboard frames, thumbnails) are never in the vault: S3 addresses only.
+ *   - 기획 한 장 (v2, PRD 「9-1」): 한 줄 (A가 B를 한다) · 남는 감정 (`- 들어갈 때:` / `- 나갈 때:`) · 판 ·
+ *     두 갈래 (`- 최선:` / `- 최악:`) · 꼭 찍을 것 · 약속 (`### 제목 후보` · `### 썸네일 구상` · `### 첫 15초`),
+ *     frontmatter `daily_min`. The AI drafts only empty 칸 from 던진 말 + 답.
+ *   - 꼭 찍을 것: `## 꼭 찍을 것`, one shot per line: `- [ ] 01 첫 책 고르기 — 설명 (day:: 1)`.
+ *     The 필수 장면 shared by every experiment live in one board file (`../wakeupjake/required.ts`).
+ *   - Images (required-shot frames, thumbnails) are never in the vault: S3 addresses only.
  *
  * HTML comments inside a section are template hints: ignored when reading, kept when writing.
  */
@@ -31,7 +31,8 @@ export const EXP_STAGES = ["아이디어", "기획", "진행", "편집", "공개
 export const TALK_STAGES = ["아이디어", "쓰는 중", "녹화", "편집", "공개"] as const;
 export const stagesOf = (k: VideoKind): readonly string[] => (k === "exp" ? EXP_STAGES : TALK_STAGES);
 export const KIND_LABEL: Record<VideoKind, string> = { exp: "실험", talk: "하고 싶은 말" };
-export const PILLARS = ["증강 루틴", "올바른 AI 사용", "시대 읽기"] as const;
+/** 2026-12-04: 「올바른 AI 사용」 뺌 (AI를 전면에 내세우지 않는다). */
+export const PILLARS = ["증강 루틴", "시대 읽기"] as const;
 export const NO_PILLAR = "없음";
 
 /** Experiments last 30 days (day 1 … 30). */
@@ -46,33 +47,32 @@ export const YT_Q3 = "그래서 이게 30~40대 직장인 삶과 무슨 관계�
 export const SEC = {
 	thrown: "던진 말",
 	qa: "기획 질문",
-	one: "한 문장",
-	hypo: "가설",
-	method: "방법",
-	measure: "잴 것",
-	retroQ: "회고 질문",
-	ending: "예상 결말",
-	title: "제목·썸네일·첫 15초",
-	shots: "찍을 장면",
-	shotsOld: "찍고 싶은 장면",
+	one: "한 줄",
+	feel: "남는 감정",
+	rules: "판",
+	ways: "두 갈래",
+	shots: "꼭 찍을 것",
+	/** 약속: 제목 후보 · 썸네일 구상 · 첫 15초 (A×B로 「어? 뭐지?」, 감정은 말하지 않는다). */
+	title: "약속",
 	retro: "회고",
 	written: "써 놓은 것",
-	say: "하고 싶은 말",
 	order: "말할 순서",
+	edit: "편집",
+	settle: "결산",
 	publish: "발행",
 } as const;
 
 /** Section order of each template (missing sections are inserted at their template place). */
-export const EXP_SECTIONS = ["던진 말", "기획 질문", "한 문장", "가설", "방법", "잴 것", "회고 질문", "예상 결말", "제목·썸네일·첫 15초", "찍을 장면", "찍고 싶은 장면", "회고", "클립 메모", "숫자 기록", "가편집 방향", "결산", "발행"];
-export const TALK_SECTIONS = ["던진 말", "써 놓은 것", "하고 싶은 말", "말할 순서", "찍을 장면", "제목·썸네일·첫 15초", "발행"];
+export const EXP_SECTIONS = ["던진 말", "기획 질문", "한 줄", "남는 감정", "판", "두 갈래", "꼭 찍을 것", "약속", "회고", "클립 메모", "편집", "결산", "발행"];
+export const TALK_SECTIONS = ["던진 말", "기획 질문", "써 놓은 것", "한 줄", "남는 감정", "말할 순서", "꼭 찍을 것", "약속", "클립 메모", "편집", "발행"];
 export const sectionsOf = (k: VideoKind) => (k === "exp" ? EXP_SECTIONS : TALK_SECTIONS);
 
-export const EXP_FM_ORDER = ["type", "id", "title", "series", "pillar", "stage", "plan_by", "start", "end", "publish", "clips", "daily_min", "thumbnail", "youtube", "sb_ref", "channels", "project", "updated"];
+export const EXP_FM_ORDER = ["type", "id", "title", "series", "pillar", "stage", "plan_by", "start", "end", "publish", "clips", "daily_min", "thumbnail", "youtube", "channels", "project", "updated"];
 export const TALK_FM_ORDER = ["type", "id", "title", "stage", "publish", "thumbnail", "youtube", "sources", "project", "updated"];
 export const fmOrderOf = (k: VideoKind) => (k === "exp" ? EXP_FM_ORDER : TALK_FM_ORDER);
 
 /** The frontmatter keys the screen and 루미 may set. */
-export type VideoField = "title" | "stage" | "publish" | "start" | "end" | "plan_by" | "daily_min" | "pillar" | "series" | "thumbnail" | "youtube" | "sb_ref";
+export type VideoField = "title" | "stage" | "publish" | "start" | "end" | "plan_by" | "daily_min" | "pillar" | "series" | "thumbnail" | "youtube";
 
 // ───────────────────────── dates (ISO, calendar days) ─────────────────────────
 
@@ -307,11 +307,11 @@ export function formatShot(s: Pick<Shot, "done" | "num" | "title" | "desc" | "da
 	return `${s.indent ?? ""}- [${s.done ? "x" : " "}] ${head}${desc ? ` — ${desc}` : ""}${f.length ? ` ${f.join(" ")}` : ""}`;
 }
 
-/** Shot lines of `## 찍을 장면` and `## 찍고 싶은 장면` (comments skipped). */
+/** Shot lines of `## 꼭 찍을 것` (comments skipped). */
 export function parseShots(text: string): Shot[] {
 	const s = scan(text);
 	const out: Shot[] = [];
-	for (const sp of s.spans.filter((x) => x.heading === SEC.shots || x.heading === SEC.shotsOld)) {
+	for (const sp of s.spans.filter((x) => x.heading === SEC.shots)) {
 		for (let i = sp.at + 1; i < sp.end; i++) {
 			if (s.comment[i]) continue;
 			const sh = parseShotLine(s.lines[i]);
@@ -322,7 +322,7 @@ export function parseShots(text: string): Shot[] {
 }
 
 function shotLineIndex(s: Scan, raw: string, num: string): number {
-	const spans = s.spans.filter((x) => x.heading === SEC.shots || x.heading === SEC.shotsOld);
+	const spans = s.spans.filter((x) => x.heading === SEC.shots);
 	const idx: number[] = [];
 	for (const sp of spans) for (let i = sp.at + 1; i < sp.end; i++) if (!s.comment[i] && parseShotLine(s.lines[i])) idx.push(i);
 	const exact = idx.find((i) => s.lines[i] === raw);
@@ -355,7 +355,7 @@ export function addShot(text: string, kind: VideoKind, shot: Omit<Shot, "raw" | 
 	const s = scan(text);
 	const num = shot.num ?? nextShotNum(parseShots(text));
 	const line = formatShot({ done: !!shot.done, num, title: shot.title, desc: shot.desc, day: shot.day, need: shot.need, sb: shot.sb, job: shot.job, extra: [] });
-	const sp = s.spans.find((x) => x.heading === SEC.shots) ?? s.spans.find((x) => x.heading === SEC.shotsOld);
+	const sp = s.spans.find((x) => x.heading === SEC.shots);
 	if (!sp) return setSectionText(text, SEC.shots, line, sectionsOf(kind));
 	const lines = [...s.lines];
 	let at = sp.at + 1;
@@ -429,7 +429,6 @@ export interface Video {
 	dailyMin: number | null;
 	thumbnail: string;
 	youtube: string;
-	sbRef: string;
 	clips: string;
 	sources: string[];
 	project: string;
@@ -494,13 +493,12 @@ export function parseVideo(path: string, text: string): Video | null {
 		dailyMin: str(fm.daily_min) && Number.isFinite(n) && n >= 0 ? n : null,
 		thumbnail: str(fm.thumbnail),
 		youtube: str(fm.youtube),
-		sbRef: str(fm.sb_ref),
 		clips: str(fm.clips),
 		sources: list(fm.sources),
 		project: str(fm.project),
 		updated: str(fm.updated),
 		thrown: parseThrown(sec[SEC.thrown] ?? ""),
-		qa: kind === "exp" ? normalizeYtQuestions(qaLines ? parseDraftQuestions(stripComments(qaLines.join("\n")).split("\n")) : []) : [],
+		qa: normalizeYtQuestions(qaLines ? parseDraftQuestions(stripComments(qaLines.join("\n")).split("\n")) : []),
 		sec,
 		shots: parseShots(text),
 	};
@@ -514,8 +512,43 @@ export function normalizeYtQuestions(qs: DraftQuestion[]): DraftQuestion[] {
 	return [...rest, { text: YT_Q3, by: "고정", answer: fixed?.answer ?? "" }];
 }
 
-export function setQuestionsText(text: string, qs: DraftQuestion[]): string {
-	return setSectionText(text, SEC.qa, formatDraftQuestions(normalizeYtQuestions(qs)).join("\n"), EXP_SECTIONS);
+export function setQuestionsText(text: string, qs: DraftQuestion[], kind: VideoKind = "exp"): string {
+	return setSectionText(text, SEC.qa, formatDraftQuestions(normalizeYtQuestions(qs)).join("\n"), sectionsOf(kind));
+}
+
+// ───────────────────────── 남는 감정 · 두 갈래 (labeled lines) ─────────────────────────
+
+export const FEEL_LABELS = ["들어갈 때", "나갈 때"] as const;
+export const WAY_LABELS = ["최선", "최악"] as const;
+
+/** `- 라벨: 값` lines → values by label (other lines → `rest`). */
+export function parseLabeled(sec: string, labels: readonly string[]): { values: Record<string, string>; rest: string } {
+	const values: Record<string, string> = Object.fromEntries(labels.map((l) => [l, ""]));
+	const rest: string[] = [];
+	let cur = "";
+	for (const l of sec.split("\n")) {
+		const m = /^\s*[-*+]\s+([^:：]+?)\s*[:：]\s*(.*)$/.exec(l);
+		if (m && labels.includes(m[1].trim())) {
+			cur = m[1].trim();
+			values[cur] = m[2].trim();
+		} else if (cur && /^\s+\S/.test(l)) values[cur] += `\n${l.trim()}`;
+		else {
+			cur = "";
+			if (l.trim()) rest.push(l);
+		}
+	}
+	return { values, rest: rest.join("\n") };
+}
+
+/** Values back to `- 라벨: 값` lines (empty ones dropped); `rest` (lines that were not labeled) kept after. */
+export function formatLabeled(values: Record<string, string>, labels: readonly string[], rest = ""): string {
+	const out: string[] = [];
+	for (const l of labels) {
+		const v = (values[l] ?? "").trim();
+		if (v) out.push(`- ${l}: ${v.split("\n").join("\n  ")}`);
+	}
+	if (rest.trim()) out.push(rest.trim());
+	return out.join("\n");
 }
 
 // ───────────────────────── frontmatter ─────────────────────────
@@ -569,8 +602,8 @@ export const fileStem = (kind: VideoKind, today: string, title: string) => `${ki
 export const thrownLine = (today: string, thrown: string) => `- ${today}: "${thrown.replace(/\r\n/g, "\n").trim().split("\n").join("\n  ")}"`;
 
 export const FALLBACK_TEMPLATE: Record<VideoKind, string> = {
-	exp: ["---", "type: experiment", "id:", "title:", "series: 한 달 실험", "pillar:", "stage: 아이디어", "plan_by:", "start:", "end:", "publish:", "daily_min:", "thumbnail:", "youtube:", "sb_ref:", "channels: [유튜브]", "updated:", "---", "", "# ", "", ...EXP_SECTIONS.filter((h) => h !== SEC.qa && h !== SEC.shotsOld).flatMap((h) => [`## ${h}`, ""])].join("\n"),
-	talk: ["---", "type: talk", "id:", "title:", "stage: 아이디어", "publish:", "thumbnail:", "youtube:", "sources: []", "updated:", "---", "", "# ", "", ...TALK_SECTIONS.filter((h) => h !== SEC.title).flatMap((h) => [`## ${h}`, ""])].join("\n"),
+	exp: ["---", "type: experiment", "id:", "title:", "series: 한 달 실험", "pillar:", "stage: 아이디어", "plan_by:", "start:", "end:", "publish:", "daily_min:", "thumbnail:", "youtube:", "channels: [유튜브]", "updated:", "---", "", "# ", "", ...EXP_SECTIONS.filter((h) => h !== SEC.qa).flatMap((h) => [`## ${h}`, ""])].join("\n"),
+	talk: ["---", "type: talk", "id:", "title:", "stage: 아이디어", "publish:", "thumbnail:", "youtube:", "sources: []", "updated:", "---", "", "# ", "", ...TALK_SECTIONS.filter((h) => h !== SEC.qa).flatMap((h) => [`## ${h}`, ""])].join("\n"),
 };
 
 /** A new note from the template (or the built-in one): id · title · updated, `# title`, the thrown line. */
@@ -590,7 +623,7 @@ export function newVideoText(template: string | null, kind: VideoKind, o: { id: 
 
 export const titleFromThrown = (thrown: string) => provisionalTitle(thrown);
 
-// ───────────────────────── 제목·썸네일·첫 15초 ─────────────────────────
+// ───────────────────────── 약속: 제목 · 썸네일 · 첫 15초 ─────────────────────────
 
 export interface TitleParts {
 	titles: string;
@@ -802,7 +835,7 @@ export function slotStatus(videos: Video[], ym: string, publishDays: number[]): 
 	for (const v of inMonth) {
 		const st = stagesOf(v.kind).indexOf(v.stage);
 		if (v.kind === "exp" ? st >= 1 : st >= 2) ready++;
-		else if (v.kind === "exp" ? !!(v.sec[SEC.hypo] || v.sec[SEC.one] || v.qa.some((q) => q.answer.trim())) : st === 1) planning++;
+		else if (v.kind === "exp" ? !!(v.sec[SEC.one] || v.qa.some((q) => q.answer.trim())) : st === 1) planning++;
 		else idea++;
 	}
 	return { slots, videos: inMonth.length, ready, planning, idea, empty: Math.max(0, slots - inMonth.length) };
@@ -819,39 +852,42 @@ export interface Check {
 }
 
 export function planChecks(v: Video): Check[] {
-	const lines = (s: string | undefined) => (s ?? "").split("\n").filter((l) => l.replace(/^\s*[-*+]\s*/, "").trim()).length;
-	const sb = v.shots.filter((s) => s.sb).length;
+	const feel = parseLabeled(v.sec[SEC.feel] ?? "", FEEL_LABELS).values;
+	const ways = parseLabeled(v.sec[SEC.ways] ?? "", WAY_LABELS).values;
 	const titles = titleCandidates(v.sec[SEC.title] ?? "").length;
+	const one = { label: "한 줄 (A가 B를 한다)", ok: !!v.sec[SEC.one], required: true };
+	const feelC = { label: "남는 감정 (들어갈 때 · 나갈 때)", ok: !!(feel["들어갈 때"] && feel["나갈 때"]), required: false };
+	const shots = { label: "꼭 찍을 것", ok: v.shots.length > 0, required: false, note: v.shots.length ? `${v.shots.length}개` : "" };
+	const promise = { label: "약속 — 제목 후보", ok: titles > 0, required: false, note: titles ? `${titles}개` : "" };
 	if (v.kind === "exp")
 		return [
-			{ label: "던진 말 원문", ok: v.thrown.length > 0, required: true },
-			{ label: "가설 · 방법 (내 말)", ok: !!(v.sec[SEC.hypo] && v.sec[SEC.method]), required: true },
-			{ label: "잴 것 하나 이상", ok: lines(v.sec[SEC.measure]) >= 1, required: true },
-			{ label: "매일 드는 시간", ok: v.dailyMin !== null && v.dailyMin > 0, required: true },
-			{ label: "예상 결말", ok: !!v.sec[SEC.ending], required: true },
-			{ label: "필수 장면", ok: v.shots.some((s) => s.need === "필수"), required: true },
-			{ label: "스토리보드", ok: v.shots.length > 0 && sb === v.shots.length, required: false, note: `${sb}/${v.shots.length}` },
-			{ label: "제목 후보", ok: titles > 0, required: false, note: titles ? `${titles}개` : "" },
+			one,
+			feelC,
+			{ label: "판 (언제 · 얼마나 · 무엇은 안 하는지)", ok: !!v.sec[SEC.rules], required: false },
+			{ label: "두 갈래 (최선 · 최악)", ok: !!(ways["최선"] && ways["최악"]), required: false },
+			shots,
+			promise,
 		];
-	return [
-		{ label: "던진 말 원문", ok: v.thrown.length > 0, required: true },
-		{ label: "하고 싶은 말 (한 문장)", ok: !!v.sec[SEC.say], required: true },
-		{ label: "말할 순서", ok: !!v.sec[SEC.order], required: true },
-		{ label: "써 놓은 것", ok: !!v.sec[SEC.written] || v.sources.length > 0, required: false },
-		{ label: "스토리보드", ok: v.shots.length > 0 && sb === v.shots.length, required: false, note: `${sb}/${v.shots.length}` },
-		{ label: "제목 후보", ok: titles > 0, required: false, note: titles ? `${titles}개` : "" },
-	];
+	return [one, feelC, { label: "말할 순서", ok: !!v.sec[SEC.order], required: false }, shots, promise];
 }
 
+/** 「기획 완료」 needs only 한 줄 (2026-12-04: 칸 채우기를 강제하지 않는다). */
 export const planReady = (v: Video) => planChecks(v).every((c) => c.ok || !c.required);
+
+/** The user's two checks under the 기획 한 장 (판단은 사용자). */
+export const PLAN_HINTS = [
+	"약속(제목 · 썸네일 · 첫 15초)은 A가 B를 한다로 「어? 뭐지?」만 — 감정은 말하지 않고, AI가 앞에 나오지 않는다",
+	"두 갈래 어느 쪽으로 끝나도 「남는 감정」이 남는다",
+] as const;
 
 // ───────────────────────── AI prompts (desktop, through 루미's engine) ─────────────────────────
 
 export const YT_SYSTEM = [
-	"너는 MyLogs 콘텐츠 스튜디오의 유튜브 기획 조수다.",
-	'채널: Wake Up Jake — "AI로 스스로를 증강하는 사람". 대상은 30~40대 직장인. 영상 하나 = 한 달 실험의 결과(10~15분), 또는 실험 사이의 「하고 싶은 말」.',
-	"소재로 쓰지 않는 것: 가족, 사생활, 회사 내부 일, 커머스, 확인 안 된 사실.",
-	"사실·숫자·사례·인물·기간·결과를 지어내지 않는다. 주어진 입력에 없는 것은 쓰지 않는다. 가설과 방법은 사용자의 말이므로 네가 쓰지 않는다.",
+	"너는 MyLogs Wake Up Jake 스튜디오의 유튜브 기획 조수다.",
+	"채널: Wake Up Jake — 30~40대 직장인의 한 달 실험과 삶. AI를 팔지 않고 라이프 스타일을 판다: 제목 · 썸네일 · 첫 15초에 AI를 앞세우지 않는다. 영상 하나 = 한 달 실험의 결과(10~15분), 또는 실험 사이의 자유 주제.",
+	"기획은 「기획 한 장」 여섯 칸: 한 줄(A가 B를 한다) · 남는 감정(시청자가 들어갈 때 공감 / 다 보고 나갈 때 남는 감정) · 판(언제 · 얼마나 · 무엇은 안 하는지) · 두 갈래(최선 / 최악, 결말은 미룬다) · 꼭 찍을 것 · 약속(제목 · 썸네일 · 첫 15초).",
+	"소재로 쓰지 않는 것: 가족 사생활의 세부, 회사 내부 일, 커머스, 확인 안 된 사실.",
+	"사실·숫자·사례·인물·기간·결과를 지어내지 않는다. 주어진 입력에 없는 것은 쓰지 않는다. 사용자의 말을 옮길 때는 따옴표로.",
 	"볼트를 뒤지거나 파일을 읽고 쓰지 않는다. 이 메시지에 주어진 입력만 쓴다.",
 	"출력은 요청한 JSON 하나만. 코드 블록이나 설명 없이.",
 ].join("\n");
@@ -862,11 +898,11 @@ const thrownText = (v: Pick<Video, "thrown">) => v.thrown.map((t) => t.text).joi
 
 export function promptYtQuestions(v: Pick<Video, "title" | "thrown">, avoid: string[], count: 1 | 2): string {
 	return [
-		`실험 제목: ${v.title}`,
+		`영상 제목: ${v.title}`,
 		`던진 말:\n${fence(thrownText(v))}`,
 		"",
-		`이 던진 말을 한 달 실험 영상으로 기획하려고 한다. 사용자에게 물을 질문 ${count === 1 ? "하나" : "두 개"}를 만들어.`,
-		"- 기획에 꼭 필요한 구체적인 질문: 무엇이 바뀌면 「달라졌다」고 할지, 한 달 동안 매일 무엇을 얼마나 할지, 무엇으로 재고 기록할지 같은 것.",
+		`이 던진 말로 「기획 한 장」을 채우려고 한다. 던진 말에 빠진 것만 묻는 질문 ${count === 1 ? "하나" : "두 개"}를 만들어.`,
+		"- 빠지기 쉬운 것: 판(하루 언제 · 얼마나 · 무엇은 안 하는지), 두 갈래 중 최악(중간에 그만두거나 아무것도 안 바뀌면?), 시작 장면.",
 		"- 짧은 한 문장, 반말 구어 좋음. 던진 말에 이미 답이 있는 것은 묻지 않는다.",
 		"- 하지 않는 것: 추상 질문(\"어떤 의미가 있나요?\"), 사례·경험·예시를 청하는 질문, 독자 유형 라벨.",
 		`- "${YT_Q3}"는 따로 붙으니 만들지 않는다.`,
@@ -881,51 +917,69 @@ export function ytQuestionsReply(r: { questions?: unknown }, avoid: string[], co
 	return pickQuestions(r.questions, [...avoid, YT_Q3], count).filter((q) => q.replace(/\s/g, "") !== YT_Q3.replace(/\s/g, ""));
 }
 
-/** The 기획서 sections the AI may draft (only when empty). */
-export const AI_BRIEF = [SEC.one, SEC.measure, SEC.retroQ, SEC.ending] as const;
+/** The 칸 the AI may draft (only when empty). 꼭 찍을 것 has its own 「제안」. */
+export const AI_BRIEF_OF: Record<VideoKind, readonly string[]> = {
+	exp: [SEC.one, SEC.feel, SEC.rules, SEC.ways, SEC.title],
+	talk: [SEC.one, SEC.feel, SEC.order, SEC.title],
+};
+/** Empty 칸 the AI may draft for `v` (약속 counts as empty when it has no 제목 후보). */
+export const briefEmpty = (v: Video) => AI_BRIEF_OF[v.kind].filter((h) => (h === SEC.title ? !parseTitleParts(v.sec[h] ?? "").titles.trim() : !v.sec[h]));
 
 export function promptBrief(v: Video, want: string[]): string {
+	const known = sectionsOf(v.kind)
+		.filter((h) => ![SEC.thrown, SEC.qa, "회고", "클립 메모", SEC.edit, SEC.settle, SEC.publish].includes(h) && !want.includes(h) && v.sec[h])
+		.map((h) => `${h}:\n${fence(v.sec[h])}`);
+	const J: Record<string, string> = {
+		[SEC.one]: `"${SEC.one}": ["후보 1", "후보 2", "후보 3"]`,
+		[SEC.feel]: `"${SEC.feel}": {"들어갈 때": "…", "나갈 때": "…"}`,
+		[SEC.rules]: `"${SEC.rules}": ["…"]`,
+		[SEC.ways]: `"${SEC.ways}": {"최선": "…", "최악": "…"}`,
+		[SEC.order]: `"${SEC.order}": ["…"]`,
+		[SEC.title]: `"${SEC.title}": {"제목 후보": ["…"], "썸네일 구상": "…", "첫 15초": "…"}`,
+	};
 	return [
-		`실험 제목: ${v.title}`,
+		`영상 제목: ${v.title} (${v.kind === "exp" ? "한 달 실험" : "자유 주제"})`,
 		`던진 말:\n${fence(thrownText(v))}`,
 		`기획 질문과 사용자의 답:\n${qaText(v.qa)}`,
-		`가설(사용자의 말): ${v.sec[SEC.hypo] || "(비어 있음)"}`,
-		`방법(사용자의 말): ${v.sec[SEC.method] || "(비어 있음)"}`,
+		...known,
 		v.dailyMin ? `매일 드는 시간: ${v.dailyMin}분` : "",
 		"",
-		`기획서의 빈 칸만 초안으로 채워: ${want.join(", ")}.`,
-		"- 재료는 위 입력뿐. 입력에 없는 사실·숫자·사례·결과를 만들지 않는다. 사용자의 표현을 그대로 살린다.",
-		want.includes(SEC.one) ? `- "${SEC.one}": 「누가 · 무엇을 한다」 한 문장. 영상의 목적지 하나만.` : "",
-		want.includes(SEC.measure) ? `- "${SEC.measure}": 무엇이 바뀌면 달라졌다고 할지, 1~3개. 숫자 목표를 지어내지 않는다.` : "",
-		want.includes(SEC.retroQ) ? `- "${SEC.retroQ}": 실험 중 음성 메모를 남길 때 답할 질문 3~4개. 앞에 시점(1주 · 2주 · 4주 등)을 붙인다.` : "",
-		want.includes(SEC.ending) ? `- "${SEC.ending}": 가설이 맞으면 / 틀리면 각각 영상의 마지막 메시지 한 줄. 어느 쪽이든 영상이 되게.` : "",
-		`JSON: {${want.map((h) => (h === SEC.ending ? `"${h}": {"맞으면": "…", "틀리면": "…"}` : h === SEC.one ? `"${h}": "…"` : `"${h}": ["…"]`)).join(", ")}}`,
+		`기획 한 장의 빈 칸만 초안으로 채워: ${want.join(", ")}.`,
+		"- 재료는 위 입력뿐. 입력에 없는 사실·숫자·사례·결과를 만들지 않는다. 사용자의 표현을 그대로 살리고, 옮길 때는 따옴표로.",
+		want.includes(SEC.one) ? `- "${SEC.one}": 「A가 B를 한다」 후보 3개. A와 B가 어긋날수록 "왜?"가 떠오른다. AI를 앞세우지 않는다.` : "",
+		want.includes(SEC.feel) ? `- "${SEC.feel}": 들어갈 때 = 시청자가 "나도 그래" 하는 지점, 나갈 때 = 다 보고 남는 감정(교훈 말고 감정). 각 한 문장.` : "",
+		want.includes(SEC.rules) ? `- "${SEC.rules}": 규칙·제약 1~4개(언제 · 얼마나 · 무엇은 안 하는지). 숫자는 입력에 있을 때만.` : "",
+		want.includes(SEC.ways) ? `- "${SEC.ways}": 최선 / 최악으로 끝나는 모습 각 한 줄. 결말을 정하지 않는다. 어느 쪽이어도 남는 감정이 남게.` : "",
+		want.includes(SEC.order) ? `- "${SEC.order}": 말할 순서 세 덩어리.` : "",
+		want.includes(SEC.title) ? `- "${SEC.title}": 제목 후보 3개 · 썸네일 구상 한 줄 · 첫 15초 대사. 한 줄의 A×B로 「어? 뭐지?」만 만든다. 감정이나 결론은 말하지 않는다. AI를 앞세우지 않는다.` : "",
+		`JSON: {${want.map((h) => J[h] ?? `"${h}": ["…"]`).join(", ")}}`,
 	]
 		.filter((x) => x !== "")
 		.join("\n");
 }
 
 const textOf = (x: unknown) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim() : "");
+const itemsOf = (x: unknown, max = 6) => (Array.isArray(x) ? x : typeof x === "string" ? x.split("\n") : []).map(textOf).map((t) => t.replace(/^[-*·•]\s*/, "")).filter(Boolean).slice(0, max);
+const objOf = (x: unknown) => (x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {});
 
-/** The AI's 기획서 draft → section text for the wanted (empty) sections only. */
+/** The AI's draft → section text for the wanted (empty) 칸 only. */
 export function briefReply(r: Record<string, unknown>, want: string[]): Record<string, string> {
 	const out: Record<string, string> = {};
 	for (const h of want) {
 		const x = r[h];
-		if (h === SEC.one) {
-			const t = textOf(Array.isArray(x) ? x[0] : x);
-			if (t) out[h] = t;
-		} else if (h === SEC.ending) {
-			const o = (x && typeof x === "object" && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
-			const yes = textOf(o["맞으면"]);
-			const no = textOf(o["틀리면"]);
-			const lines = [yes && `- 맞으면: ${yes}`, no && `- 틀리면: ${no}`].filter(Boolean);
-			if (lines.length) out[h] = lines.join("\n");
-			else if (textOf(x)) out[h] = textOf(x);
+		let t = "";
+		if (h === SEC.feel || h === SEC.ways) {
+			const labels = h === SEC.feel ? FEEL_LABELS : WAY_LABELS;
+			const o = objOf(x);
+			t = formatLabeled(Object.fromEntries(labels.map((l) => [l, textOf(o[l])])), labels);
+		} else if (h === SEC.title) {
+			const o = objOf(x);
+			t = formatTitleParts({ titles: itemsOf(o["제목 후보"], 5).map((s) => `- ${s}`).join("\n"), thumb: textOf(o["썸네일 구상"]), hook: textOf(o["첫 15초"]) });
 		} else {
-			const items = (Array.isArray(x) ? x : typeof x === "string" ? x.split("\n") : []).map(textOf).map((t) => t.replace(/^[-*·•]\s*/, "")).filter(Boolean).slice(0, 6);
-			if (items.length) out[h] = items.map((t) => `- ${t}`).join("\n");
+			const items = itemsOf(x, h === SEC.one ? 3 : 6);
+			t = items.map((s) => `- ${s}`).join("\n");
 		}
+		if (t) out[h] = t;
 	}
 	return out;
 }
@@ -936,20 +990,23 @@ export interface ShotIdea {
 	day: string;
 }
 
-export function promptShots(v: Video): string {
+export function promptShots(v: Video, required: string[] = []): string {
 	return [
 		`실험 제목: ${v.title}`,
-		`한 문장: ${v.sec[SEC.one] || "(비어 있음)"}`,
-		`가설: ${v.sec[SEC.hypo] || "(비어 있음)"}`,
-		`방법: ${v.sec[SEC.method] || "(비어 있음)"}`,
-		`잴 것: ${v.sec[SEC.measure] || "(비어 있음)"}`,
-		`이미 있는 장면:\n${v.shots.map((s) => `- ${s.num} ${s.title}${s.desc ? ` — ${s.desc}` : ""}${s.day ? ` (day ${s.day})` : ""}`).join("\n") || "(없음)"}`,
+		`한 줄: ${v.sec[SEC.one] || "(비어 있음)"}`,
+		`판: ${v.sec[SEC.rules] || "(비어 있음)"}`,
+		`두 갈래: ${v.sec[SEC.ways] || "(비어 있음)"}`,
+		`던진 말:\n${fence(thrownText(v))}`,
+		`이미 있는 꼭 찍을 것:\n${v.shots.map((s) => `- ${s.num} ${s.title}${s.desc ? ` — ${s.desc}` : ""}${s.day ? ` (day ${s.day})` : ""}`).join("\n") || "(없음)"}`,
+		required.length ? `모든 실험에 늘 찍는 필수 장면(겹치지 않게):\n${required.map((t) => `- ${t}`).join("\n")}` : "",
 		"",
-		"이 실험에만 있는 장면 3~5개를 제안해. 이미 있는 장면(모든 실험에 들어가는 필수 장면 포함)과 겹치지 않게.",
+		"이 실험에서만 필요한 「꼭 찍을 것」 3~5개를 제안해. 이게 없으면 영상이 안 되는 장면만. 이미 있는 것 · 필수 장면과 겹치지 않게.",
 		"- 혼자 휴대폰으로 찍을 수 있는 한 컷. 무엇이 화면에 보이는지 구체적으로. 사람·장소·결과를 지어내지 않는다.",
 		`- title: 짧은 이름(15자 안팎). desc: 화면에 보이는 것 한 문장. day: 찍을 날 — 1~${EXP_DAYS} 사이 숫자, 범위("5-7"), "매주", "아무 때나" 중 하나.`,
 		'JSON: {"shots": [{"title": "…", "desc": "…", "day": "1"}]}',
-	].join("\n");
+	]
+		.filter((x) => x !== "")
+		.join("\n");
 }
 
 export function shotsReply(r: { shots?: unknown }, existing: Shot[]): ShotIdea[] {
@@ -967,7 +1024,7 @@ export function shotsReply(r: { shots?: unknown }, existing: Shot[]): ShotIdea[]
 	return out;
 }
 
-// ───────────────────────── storyboard (Higgsfield) ─────────────────────────
+// ───────────────────────── 필수 장면 그림 (Higgsfield) ─────────────────────────
 
 export const SB_MODEL = "nano_banana_flash";
 export const SB_COST_HINT = "약 1.5크레딧/장";
@@ -1019,7 +1076,7 @@ export function parseHiggsOutput(out: string): { url: string; job: string } | nu
 	return found;
 }
 
-/** S3 key of a storyboard frame or thumbnail: `{prefix}/youtube/{id}/{what}-{stamp}.{ext}`. */
+/** S3 key of a 필수 장면 frame or thumbnail: `{prefix}/youtube/{id}/{what}-{stamp}.{ext}`. */
 export function youtubeKey(prefix: string, videoId: string, what: string, ext: string, now = new Date()): string {
 	const k = new Date(now.getTime() + 9 * 3600_000).toISOString(); // Asia/Seoul
 	const stamp = `${k.slice(0, 10).replace(/-/g, "")}-${k.slice(11, 19).replace(/:/g, "")}`;

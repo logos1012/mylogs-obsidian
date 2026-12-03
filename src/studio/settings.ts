@@ -97,12 +97,12 @@ export function renderStudioSettings(el: HTMLElement, plugin: MyLogsPlugin): voi
 	text("인스타그램 웹훅", "API Gateway → Lambda", () => sec.webhook.ig, (v) => ((sec.webhook.ig = v), saveSec()), true, "https://….execute-api.….amazonaws.com/…");
 }
 
-/** 「유튜브」 tab settings (vault paths, the 발행 요일 hint, plan lengths, Higgsfield CLI). */
+/** Wake Up Jake 스튜디오 (유튜브) settings (vault paths, the 발행 요일 hint, plan lengths, Higgsfield CLI). */
 export function renderYoutubeSettings(el: HTMLElement, plugin: MyLogsPlugin): void {
 	const y = plugin.settings.youtube;
-	new Setting(el).setName("콘텐츠 스튜디오 · 유튜브").setHeading();
-	el.createEl("p", { cls: "setting-item-description", text: "유튜브 탭이 읽고 쓰는 노트 자리와 달력 계산. 스토리보드·썸네일 이미지는 볼트에 넣지 않고 위 S3 폴더 아래 youtube/에 올려요." });
-	const path = (name: string, desc: string, key: "expFolder" | "talkFolder" | "expTemplate" | "talkTemplate") =>
+	new Setting(el).setName("Wake Up Jake 스튜디오 · 유튜브").setHeading();
+	el.createEl("p", { cls: "setting-item-description", text: "Wake Up Jake 스튜디오가 읽고 쓰는 노트 자리와 달력 계산. 필수 장면 그림 · 썸네일 이미지는 볼트에 넣지 않고 위 S3 폴더 아래 youtube/에 올려요." });
+	const path = (name: string, desc: string, key: "expFolder" | "talkFolder" | "expTemplate" | "talkTemplate" | "requiredShots") =>
 		new Setting(el)
 			.setName(name)
 			.setDesc(desc)
@@ -116,6 +116,7 @@ export function renderYoutubeSettings(el: HTMLElement, plugin: MyLogsPlugin): vo
 	path("하고 싶은 말 노트 폴더", "type: talk 노트", "talkFolder");
 	path("실험 노트 템플릿", "새 실험 노트를 만들 때 쓰는 틀 (.md)", "expTemplate");
 	path("하고 싶은 말 템플릿", "새 하고 싶은 말 노트의 틀 (.md)", "talkTemplate");
+	path("필수 장면 보드", "모든 한 달 실험에 늘 찍는 장면 (.md, 리마인드용 · Higgsfield 그림)", "requiredShots");
 	const num = (name: string, desc: string, key: "spanDays" | "planLeadDays" | "target") =>
 		new Setting(el)
 			.setName(name)
@@ -132,7 +133,7 @@ export function renderYoutubeSettings(el: HTMLElement, plugin: MyLogsPlugin): vo
 			});
 	num("실험 기간 (일)", "달력에 놓으면 시작일 = 발행일 − 이 날수 (한 달 + 편집). 기본 35", "spanDays");
 	num("기획 마감 (시작 며칠 전)", "기획 마감 = 시작일 − 이 날수. 기본 7", "planLeadDays");
-	num("동시 진행 실험 목표", "요약 줄의 n/목표. 기본 12", "target");
+	num("동시 진행 실험 목표", "요약 줄의 n/목표. 기본 8", "target");
 	const DOW = ["일", "월", "화", "수", "목", "금", "토"];
 	const days = new Setting(el).setName("발행 요일 (힌트)").setDesc("달력에 「발행 요일」로 흐리게 보여 줄 뿐, 아무 날에나 놓을 수 있어요.");
 	DOW.forEach((label, i) =>
@@ -149,7 +150,7 @@ export function renderYoutubeSettings(el: HTMLElement, plugin: MyLogsPlugin): vo
 	);
 	new Setting(el)
 		.setName("Higgsfield CLI 경로")
-		.setDesc("스토리보드 그리기(데스크톱). nano_banana_flash, 약 1.5크레딧/장. 기본 /opt/homebrew/bin/higgsfield")
+		.setDesc("필수 장면 그림 그리기(데스크톱). nano_banana_flash, 약 1.5크레딧/장. 기본 /opt/homebrew/bin/higgsfield")
 		.addText((t) =>
 			t.setValue(y.higgsfieldPath).onChange(async (v) => {
 				y.higgsfieldPath = v.trim();

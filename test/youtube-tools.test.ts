@@ -6,7 +6,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-// 루미 youtube_* tools with the real store and model; only the Obsidian vault is simulated. 예시: 김하루.
+// 루미 youtube_* tools with the real store and model; only the Obsidian vault is simulated. 예시는 가상의 것.
 const temp = mkdtempSync(join(tmpdir(), "mylogs-youtube-test-"));
 after(() => rmSync(temp, { recursive: true, force: true }));
 const stub = `export class Modal{};export class Setting{};export class PluginSettingTab{};export class App{};export class SuggestModal{};export function setTooltip(){};export class FileSystemAdapter{};export class ItemView{};export class Menu{};export function debounce(f){return f};export class Notice{};export function setIcon(){};export const Platform={isMobile:false,isDesktopApp:false};export const requestUrl=async()=>({status:0,text:""});
@@ -27,7 +27,7 @@ const bundle = join(temp, "yt.cjs");
 writeFileSync(bundle, result.outputFiles[0].text);
 const api = createRequire(import.meta.url)(bundle);
 
-const TEMPLATE = `---\ntype: experiment\nid: X-YYYYMM-NN\ntitle:\nstage: 아이디어\nplan_by:\nstart:\npublish:\ndaily_min:\nthumbnail:\nupdated:\n---\n# \n\n## 던진 말\n<!-- 원문 그대로 -->\n\n## 한 문장\n\n## 가설\n\n## 방법\n\n## 잴 것\n\n## 예상 결말\n\n## 찍을 장면\n- [ ] 01 시작 선언 — 가설을 말하기 (day:: 1) (need:: 필수)\n\n## 발행\n`;
+const TEMPLATE = `---\ntype: experiment\nid: X-YYYYMM-NN\ntitle:\nstage: 아이디어\nplan_by:\nstart:\npublish:\ndaily_min:\nthumbnail:\nupdated:\n---\n# \n\n## 던진 말\n<!-- 원문 그대로 -->\n\n## 한 줄\n\n## 남는 감정\n\n## 판\n\n## 두 갈래\n\n## 꼭 찍을 것\n- [ ] 01 시작 선언 — 판을 말하기 (day:: 1)\n\n## 약속\n\n## 발행\n`;
 
 function vault() {
 	const data = new Map<string, string>();
@@ -92,13 +92,19 @@ test("youtube tools: create → set publish (dates planned) → plan → shots �
 	assert.match(v.data.get(path)!, /start: 2026-12-07\npublish: 2027-01-13/);
 	await assert.rejects(tool("youtube_set").run(ctx, { video: "X-202612-01", stage: "녹화" }), /단계는/);
 
-	await tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "가설", text: "아침 30분 독서를 한 달 하면 회의에서 먼저 말한다", mode: "fill" });
-	await assert.rejects(tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "가설", text: "다른 말", mode: "fill" }), /이미 글이 있어요/);
+	await assert.rejects(tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "가설", text: "옛 칸", mode: "fill" }), /칸은 한 줄/);
+	await tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "판", text: "- 출근 전 30분, 종이책", mode: "fill" });
+	await assert.rejects(tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "판", text: "다른 말", mode: "fill" }), /이미 글이 있어요/);
+	await tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "남는 감정", text: "- 들어갈 때: 나도 회의에서 말 못 해\n- 나갈 때: 해 볼 만하다", mode: "fill" });
+	assert.match(v.data.get(path)!, /## 남는 감정\n- 들어갈 때: 나도 회의에서 말 못 해\n- 나갈 때: 해 볼 만하다\n\n## 판\n- 출근 전 30분, 종이책/);
 	assert.equal(tool("youtube_plan").big({ action: "section", mode: "replace" }), true);
 	await tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "answer", n: 3, answer: "다들 바빠서 책을 놓았으니까" });
 	text = v.data.get(path)!;
 	assert.match(text, /## 기획 질문\n### 그래서 이게 30~40대 직장인 삶과 무슨 관계지\? \(by:: 고정\)\n\n다들 바빠서 책을 놓았으니까/);
-	await assert.rejects(tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "finish" }), /기획 점검이 아직/);
+	await assert.rejects(tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "finish" }), /아직이에요: 한 줄/);
+	await tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "section", section: "한 줄", text: "- 말 못 하던 직장인이 한 달 동안 아침마다 책을 읽는다", mode: "fill" });
+	await tool("youtube_plan").run(ctx, { video: "X-202612-01", action: "finish" });
+	assert.match(v.data.get(path)!, /stage: 기획/);
 
 	await tool("youtube_shot").run(ctx, { video: "X-202612-01", action: "add", shot: "", title: "책갈피 문장", desc: "책갈피에 적은 문장", day: "5~7" });
 	assert.match(v.data.get(path)!, /- \[ \] 02 책갈피 문장 — 책갈피에 적은 문장 \(day:: 5-7\)/);
@@ -109,11 +115,11 @@ test("youtube tools: create → set publish (dates planned) → plan → shots �
 	assert.ok(!v.data.get(path)!.includes("책갈피 문장"));
 
 	const list = await tool("youtube_list").run(ctx, { kind: "all", month: "" });
-	assert.match(list, /X-202612-01 \[실험 · 아이디어\] 아침 독서 · 발행 2027-01-13 · 시작 2026-12-07/);
-	await assert.rejects(tool("youtube_storyboard").run(ctx, { video: "X-202612-01", shot: "01", all: false }), /데스크톱/);
+	assert.match(list, /X-202612-01 \[실험 · 기획\] 아침 독서 · 발행 2027-01-13 · 시작 2026-12-07/);
+	assert.equal(tool("youtube_storyboard"), undefined);
 });
 
-test("youtube_clip: list clips, set scene · ★ on one line", async () => {
+test("youtube_clip: list clips, set ★ · 편집 구간 · 순서 on one line", async () => {
 	const v = vault();
 	const ctx = { host: v.host, today: "2026-12-02" };
 	const path = `${v.host.settings.youtube.expFolder}/2027-01 만보 걷기.md`;
@@ -125,8 +131,12 @@ test("youtube_clip: list clips, set scene · ★ on one line", async () => {
 	v.host.app.vault.getAbstractFileByPath = (p: string) => (p === path ? f : nodes(p));
 	const list = await tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "" });
 	assert.match(list, /20270119-074210\/IMG_0412 · 2027-01-19 07:42 · 1:42 · 설명 "출근길, 장면 3번용\."/);
-	const r = await tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "IMG_0412", scene: "3", pick: true });
-	assert.match(r, /장면 03 · ★ 편집에 씀/);
-	assert.match(v.data.get(path)!, /\(len:: 1:42\) \(scene:: 03\) \(pick:: 1\)\n  - 설명: "출근길, 장면 3번용\."/);
+	const r = await tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "IMG_0412", pick: true, part: "고비", scene: "3" });
+	assert.match(r, /★ 편집에 씀 · 구간 고비 · 순서 03/);
+	assert.match(v.data.get(path)!, /\(len:: 1:42\).*\(pick:: 1\).*\n  - 설명: "출근길, 장면 3번용\."/);
+	assert.match(v.data.get(path)!, /\(part:: 고비\)/);
+	assert.match(v.data.get(path)!, /\(scene:: 03\)/);
+	assert.match(await tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "" }), /· ★ · 고비 · 순서 03/);
+	await assert.rejects(() => tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "IMG_0412", part: "중간" }), /part는/);
 	await assert.rejects(() => tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "IMG_9999", pick: true }));
 });

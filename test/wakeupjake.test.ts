@@ -2,19 +2,24 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { presignGet } from "../src/studio/s3.ts";
 import { parseVideo } from "../src/studio/youtube-model.ts";
+import { dueRequired, editRequired, parseReqLine, parseRequired } from "../src/wakeupjake/required.ts";
 import {
 	archiveCommand,
 	canArchive,
 	clipKeys,
 	clipsByDay,
+	dayLogs,
 	editClip,
+	editClips,
 	isStale,
 	lastLog,
 	nextEmptySlot,
 	parseClipLine,
 	parseClips,
+	partClips,
 	pendingClips,
 	placeholder,
+	reorderPart,
 	retroEntries,
 	setLineField,
 	weekSlots,
@@ -165,4 +170,60 @@ test("youtube rhythm: 화·목 · 8, old defaults moved once", () => {
 	assert.equal(custom.target, 5);
 	const again = migrateRhythm({ publishDays: [1, 3, 5], target: 12, rhythm: 2 }, old);
 	assert.deepEqual(again.publishDays, [1, 3, 5]);
+});
+
+test("편집 구간: part on the line, ★ clips by 구간 in order, move up renumbers 01…n", () => {
+	let t = editClip(NOTE, "20270119-074210/IMG_0412", { pick: true, part: "고비" });
+	assert.match(t, /\(len:: 1:42\) \(pick:: 1\) \(part:: 고비\)\n/);
+	assert.equal(editClip(t, "20270119-074210/IMG_0412", { part: "중간" }).includes("(part::"), false, "unknown part removes it");
+	t = editClips(t, [{ clip: "20270119-074210/IMG_0413", change: { part: "고비" } }]);
+	const cs = parseClips(t);
+	assert.deepEqual(partClips(cs, "고비").map((c) => c.stem), ["IMG_0413", "IMG_0412"], "scene 05 first, then no scene");
+	assert.deepEqual(partClips(cs, "").map((c) => c.stem), [], "unplaced ★ only");
+	assert.deepEqual(partClips(parseClips(NOTE), "").map((c) => c.stem), ["IMG_0413"]);
+	const moves = reorderPart(cs, "고비", "20270119-074210/IMG_0412", -1);
+	assert.deepEqual(moves, [
+		{ clip: "20270119-074210/IMG_0412", change: { scene: "01" } },
+		{ clip: "20270119-074210/IMG_0413", change: { scene: "02" } },
+	]);
+	const t2 = editClips(t, moves);
+	assert.deepEqual(partClips(parseClips(t2), "고비").map((c) => `${c.stem}:${c.scene}`), ["IMG_0412:01", "IMG_0413:02"]);
+	assert.deepEqual(reorderPart(parseClips(t2), "고비", "20270119-074210/IMG_0412", -1), [], "top stays");
+});
+
+test("기록 탭: 회고 and clips by date, newest first", () => {
+	const v = parseVideo("x.md", NOTE)!;
+	const logs = dayLogs(retroEntries(v.sec["회고"]), parseClips(NOTE));
+	assert.deepEqual(logs.map((d) => [d.date, d.retro.length, d.clips.length]), [["2027-01-19", 0, 2], ["2027-01-17", 1, 0], ["2026-12-03", 0, 1]]);
+});
+
+test("필수 장면 보드: parse (comments · frontmatter skipped), write sb/job back, due by 일차", () => {
+	const B = `---
+type: wj-required-shots
+sb_ref: ref-1
+---
+# 필수 장면
+<!-- 예:
+- 09 주석 안 줄 -->
+- 1 시작 선언 — 판을 말하기(셀프캠) (day:: 1)
+- [ ] 02 주간 회고 — 걸으면서 (day:: 매주) (mood:: 차분)
+- 03 반복 장면 (day:: 아무 때나) (sb:: https://b.s3/old.png) (job:: j0)
+- 그냥 메모
+`;
+	const { shots, ref } = parseRequired(B);
+	assert.equal(ref, "ref-1");
+	assert.deepEqual(shots.map((s) => [s.num, s.title, s.desc, s.day]), [["01", "시작 선언", "판을 말하기(셀프캠)", "1"], ["02", "주간 회고", "걸으면서", "매주"], ["03", "반복 장면", "", "아무 때나"]]);
+	assert.equal(parseReqLine("- 그냥 메모"), null);
+	let t = editRequired(B, shots[1], { sb: "https://b.s3/sb-02.png", job: "j2" });
+	assert.match(t, /- \[ \] 02 주간 회고 — 걸으면서 \(day:: 매주\) \(mood:: 차분\) \(sb:: https:\/\/b\.s3\/sb-02\.png\) \(job:: j2\)\n/);
+	t = editRequired(t, shots[2], { sb: "https://b.s3/new.png", job: "j3" });
+	assert.match(t, /- 03 반복 장면 \(day:: 아무 때나\) \(sb:: https:\/\/b\.s3\/new\.png\) \(job:: j3\)\n/);
+	assert.equal(t.split("\n").length, B.split("\n").length);
+	// found by number when the raw line changed
+	const t2 = editRequired(B.replace("(day:: 1)", "(day:: 1-2)"), shots[0], { sb: "https://b.s3/1.png" });
+	assert.match(t2, /- 1 시작 선언 — 판을 말하기\(셀프캠\) \(day:: 1-2\) \(sb:: https:\/\/b\.s3\/1\.png\)/);
+	assert.throws(() => editRequired(B, { raw: "x", num: "99" }, { sb: "y" }));
+	assert.deepEqual([...dueRequired(shots, [1])], ["01"]);
+	assert.deepEqual([...dueRequired(shots, [14, 3])], ["02"]);
+	assert.deepEqual([...dueRequired(shots, [])], []);
 });

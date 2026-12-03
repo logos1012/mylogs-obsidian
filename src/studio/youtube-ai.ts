@@ -1,6 +1,6 @@
 /**
- * 「유튜브」 기획실 AI calls — the 원고's path (`ampAsk`: 루미's engine, one prompt → one JSON reply, no
- * tools, nothing written by the AI). Desktop only. 가설 · 방법 are never asked of the AI.
+ * Wake Up Jake 기획실 AI calls — the 원고's path (`ampAsk`: 루미's engine, one prompt → one JSON reply, no
+ * tools, nothing written by the AI). Desktop only. The AI drafts only empty 칸.
  */
 
 import type MyLogsPlugin from "../main.ts";
@@ -17,6 +17,6 @@ export async function aiBrief(plugin: MyLogsPlugin, v: Video, want: string[], si
 	return briefReply(await ask<Record<string, unknown>>(plugin, promptBrief(v, want), signal), want);
 }
 
-export async function aiShots(plugin: MyLogsPlugin, v: Video, signal: AbortSignal): Promise<ShotIdea[]> {
-	return shotsReply(await ask<{ shots?: unknown }>(plugin, promptShots(v), signal), v.shots);
+export async function aiShots(plugin: MyLogsPlugin, v: Video, required: string[], signal: AbortSignal): Promise<ShotIdea[]> {
+	return shotsReply(await ask<{ shots?: unknown }>(plugin, promptShots(v, required), signal), v.shots);
 }

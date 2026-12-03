@@ -1,13 +1,12 @@
 /**
- * 콘텐츠 스튜디오 「유튜브」 tab (시안 `12 Flywheel/99 작업실/유튜브 탭 설계.html`, 계획 「10-0-1」).
+ * Wake Up Jake 스튜디오의 유튜브 화면 조각 (PRD `05 Project Folders/개인/실험 영상 제작 체계 만들기/01 초안/
+ * Wake Up Jake 스튜디오 PRD.md` 「9」). 콘텐츠 스튜디오의 「유튜브」 탭은 2026-12-04에 없앴다; 이 코드는 Wake Up Jake
+ * 스튜디오(`../wakeupjake/view.ts`)가 쓴다.
  *
- *   오늘 찍을 것   (진행 중 실험의 오늘 장면, 누르면 체크)
- *   기획실        아이디어 풀 + 던지기 · ① 던진 말 ② 질문 ③ 기획서 ④ 찍을 장면·스토리보드 ⑤ 제목·썸네일·첫 15초 ⑥ 기획 점검
- *   라인업        기간 겹침(간트) · 하루 부담 · 기둥 균형 · 그달 발행 자리
+ *   기획실        아이디어 풀 + 던지기 · 고른 영상의 「기획 한 장」
+ *   기획 한 장    던진 말 · 기획 질문(접힘) · 한 줄 · 남는 감정 · 판 · 두 갈래 · 꼭 찍을 것 · 약속 · 점검 두 줄
  *   발행 달력     월 달력(일~토), 카드를 날짜로 끌면 `publish` (실험은 시작·기획 마감도)
- *   보드          실험 6칸 · 하고 싶은 말 5칸, 끌어서 `stage`
- * A video anywhere opens its 상세 (③) in a modal. Phones: everything but AI and Higgsfield (those say
- * 「데스크톱에서 이어서」); drag-and-drop has the 상세's date and stage fields as the touch path.
+ * Phones: everything but AI (「데스크톱에서 이어서」); drag-and-drop has the 상세's date field as the touch path.
  */
 
 import { type App, Menu, Modal, moment, Notice, Platform, setIcon, Setting } from "obsidian";
@@ -22,16 +21,14 @@ import type { DraftQuestion } from "./draft.ts";
 import { aiBrief, aiShots, aiYtQuestions } from "./youtube-ai.ts";
 import {
 	addMonths,
-	AI_BRIEF,
+	briefEmpty,
 	dailyLoad,
 	dayLabel,
 	dayNumber,
-	diffDays,
-	EXP_DAYS,
-	EXP_STAGES,
+	FEEL_LABELS,
+	formatLabeled,
 	formatTitleParts,
 	KIND_LABEL,
-	lineup,
 	LOAD_WARN_MIN,
 	md,
 	mdw,
@@ -39,47 +36,26 @@ import {
 	monthSummary,
 	normalizeDay,
 	normalizeYtQuestions,
+	parseLabeled,
 	parseTitleParts,
-	pillarBalance,
 	PILLARS,
+	PLAN_HINTS,
 	planChecks,
 	planReady,
 	publishPlan,
-	SB_COST_HINT,
 	SEC,
+	sectionsOf,
+	setSectionText,
 	type Shot,
 	type ShotIdea,
-	slotStatus,
-	stagesOf,
-	TALK_STAGES,
-	todayShots,
 	type Video,
 	type VideoKind,
-	warnings,
+	WAY_LABELS,
 	weekdayOf,
 	ymOf,
 	YT_Q3,
-	addDays,
 } from "./youtube-model.ts";
-import {
-	createVideo,
-	DESKTOP_ONLY,
-	drawEmpty,
-	drawShot,
-	higgsAvailable,
-	loadVideos,
-	readVideo,
-	renameVideo,
-	setFields,
-	setPublish,
-	setQuestions,
-	setSection,
-	shotAdd,
-	shotEdit,
-	uploadThumbnail,
-	editVideo,
-} from "./youtube-store.ts";
-import { setSectionText, sectionsOf } from "./youtube-model.ts";
+import { createVideo, DESKTOP_ONLY, editVideo, loadVideos, readVideo, renameVideo, setFields, setPublish, setQuestions, setSection, shotAdd, shotEdit, uploadThumbnail } from "./youtube-store.ts";
 
 export interface YtScreenHost {
 	plugin: MyLogsPlugin;
@@ -87,21 +63,17 @@ export interface YtScreenHost {
 	hush(ms?: number): void;
 	rerender(): void;
 	refresh(): Promise<void>;
-	/** The Wake Up Jake 스튜디오 opens videos in its own 상세 screen instead of the modal. */
-	open?(v: Video): void;
-	/** Rendered inside the Wake Up Jake 스튜디오 (no 「스튜디오로」 link). */
-	embedded?: boolean;
+	/** Open a video's 상세 (the Wake Up Jake 스튜디오's own screen). */
+	open(v: Video): void;
+	/** Titles of the 필수 장면 board (for the 꼭 찍을 것 제안, so it does not repeat them). */
+	requiredTitles?(): string[];
 }
 
-type Sub = "plan" | "lineup" | "cal" | "board";
-const SUBS: [Sub, string][] = [["plan", "기획실"], ["lineup", "라인업"], ["cal", "발행 달력"], ["board", "보드"]];
 const DRAG = "text/x-yt";
 const err = (e: unknown) => new Notice(`MyLogs: ${e instanceof Error ? e.message : String(e)}`, 10000);
 const today = () => moment().format("YYYY-MM-DD");
 const ymLabel = (ym: string) => `${ym.slice(0, 4)}년 ${Number(ym.slice(5, 7))}월`;
 const PLAN_STAGES: Record<VideoKind, string[]> = { exp: ["아이디어", "기획"], talk: ["아이디어", "쓰는 중"] };
-const EXP_STEPS = ["① 던진 말", "② 질문", "③ 기획서", "④ 찍을 장면", "⑤ 제목·썸네일", "⑥ 기획 점검"];
-const TALK_STEPS = ["① 던진 말", "② 써 놓은 것", "③ 하고 싶은 말", "④ 찍을 장면", "⑤ 제목·썸네일", "⑥ 점검"];
 
 interface Busy {
 	label: string;
@@ -110,21 +82,16 @@ interface Busy {
 }
 
 export class YoutubeScreen {
-	sub: Sub = "plan";
 	videos: Video[] = [];
 	private month = ymOf(today());
-	private luMonth = ymOf(today());
 	private sel = "";
-	private step = 0;
 	private throwText = "";
 	private throwKind: VideoKind = "exp";
 	private busy: Busy | null = null;
 	private timer = 0;
 	private ideas: ShotIdea[] = [];
 	private ideasFor = "";
-	private drawing = new Set<string>();
-	private showAnytime = false;
-	private modal: VideoModal | null = null;
+	private openQa = new Set<string>();
 
 	constructor(readonly host: YtScreenHost) {}
 
@@ -135,21 +102,15 @@ export class YoutubeScreen {
 	async load(): Promise<void> {
 		this.videos = await loadVideos(this.plugin);
 		if (this.sel && !this.videos.some((v) => v.path === this.sel)) this.sel = "";
-		this.modal?.sync(this.videos);
 	}
 
 	selected(): Video | null {
 		return this.videos.find((v) => v.path === this.sel) ?? null;
 	}
 
-	lumiItem(): string {
-		const v = this.sub === "plan" ? this.selected() : null;
-		return v ? `유튜브 ${KIND_LABEL[v.kind]} 「${v.title}」 (${v.path})` : `유튜브 탭 — ${SUBS.find((s) => s[0] === this.sub)?.[1]}`;
-	}
-
-	/** Shots due today (the tab's number). */
-	dueCount(): number {
-		return todayShots(this.videos, today()).due.length;
+	/** An AI call is running (the 상세 shows the banner). */
+	busyLabel(): string {
+		return this.busy ? `${this.busy.label} ${Math.round((Date.now() - this.busy.start) / 1000)}초` : "";
 	}
 
 	stop(): void {
@@ -189,69 +150,6 @@ export class YoutubeScreen {
 			window.clearInterval(this.timer);
 			this.busy = null;
 			this.host.rerender();
-		}
-	}
-
-	// ───────────────────────── render ─────────────────────────
-
-	render(root: HTMLElement): void {
-		const wrap = root.createDiv({ cls: "st-yt" });
-		this.renderToday(wrap);
-		const nav = wrap.createDiv({ cls: "st-row st-wrap st-yt-nav" });
-		const seg = nav.createDiv({ cls: "st-seg" });
-		for (const [k, label] of SUBS) {
-			const b = seg.createEl("button", { cls: k === this.sub ? "is-on" : "", text: label, attr: { type: "button" } });
-			b.addEventListener("click", () => {
-				this.sub = k;
-				this.host.rerender();
-			});
-		}
-		nav.createDiv({ cls: "st-grow" });
-		if (!this.host.embedded) {
-			const wj = nav.createEl("button", { cls: "st-btn is-sm", text: "Wake Up Jake 스튜디오 →", attr: { type: "button" } });
-			tip(wj, "한 달 실험 카드 · 찍은 소스 · 화·목 발행 달력 (Flywheel F-12)");
-			wj.addEventListener("click", () => void import("../wakeupjake/view.ts").then((m) => m.activateWakeUpJake(this.plugin)));
-		}
-		nav.createSpan({ cls: "st-chip-k is-exp", text: "● 실험" });
-		nav.createSpan({ cls: "st-chip-k is-talk", text: "● 하고 싶은 말" });
-		if (this.busy) {
-			const b = wrap.createDiv({ cls: "st-banner st-row" });
-			b.createSpan({ cls: "st-grow st-yt-busy-t", text: `${this.busy.label} ${Math.round((Date.now() - this.busy.start) / 1000)}초` });
-			const stop = b.createEl("button", { cls: "st-btn is-sm", text: "멈추기", attr: { type: "button" } });
-			stop.addEventListener("click", () => this.busy?.abort.abort());
-		}
-		if (this.sub === "plan") this.renderPlan(wrap);
-		else if (this.sub === "lineup") this.renderLineup(wrap);
-		else if (this.sub === "cal") this.renderCalendar(wrap);
-		else this.renderBoard(wrap);
-	}
-
-	// ── 오늘 찍을 것 ──
-
-	private renderToday(wrap: HTMLElement): void {
-		const { due, anytime } = todayShots(this.videos, today());
-		if (!due.length && !anytime.length) return;
-		const box = wrap.createDiv({ cls: "st-yt-today" });
-		const h = box.createDiv({ cls: "st-row st-wrap" });
-		h.createEl("h3", { text: "오늘 찍을 것" });
-		h.createSpan({ cls: "st-faint st-small", text: "누르면 찍음으로 체크돼요" });
-		h.createDiv({ cls: "st-grow" });
-		if (anytime.length) {
-			const any = h.createEl("button", { cls: `st-btn is-sm is-ghost${this.showAnytime ? " is-on" : ""}`, text: `언제든 ${anytime.length}`, attr: { type: "button" } });
-			tip(any, "찍을 날이 「아무 때나」인 장면");
-			any.addEventListener("click", () => {
-				this.showAnytime = !this.showAnytime;
-				this.host.rerender();
-			});
-		}
-		const row = box.createDiv({ cls: "st-yt-shots" });
-		for (const d of [...due, ...(this.showAnytime ? anytime : [])]) {
-			const b = row.createEl("button", { cls: "st-yt-due", attr: { type: "button" } });
-			setIcon(b.createSpan({ cls: "st-yt-box" }), "square");
-			b.createSpan({ cls: "st-yt-due-t", text: `${d.shot.num ? `${d.shot.num} ` : ""}${d.shot.title}` });
-			b.createSpan({ cls: "st-faint st-tiny", text: `${d.video.title} · ${d.day}일차` });
-			if (d.shot.need === "필수") b.createSpan({ cls: "st-yt-need", text: "필수" });
-			b.addEventListener("click", () => void this.act(() => shotEdit(this.plugin, d.video.path, d.shot, { done: true })));
 		}
 	}
 
@@ -297,24 +195,12 @@ export class YoutubeScreen {
 	}
 
 	openDetail(v: Video): void {
-		if (this.host.open) return this.host.open(v);
-		this.modal = new VideoModal(this.plugin.app, this, v);
-		this.modal.onClosed = () => (this.modal = null);
-		this.modal.open();
+		this.host.open(v);
 	}
 
-	/** Show `v` in the 기획 flow (the Wake Up Jake 상세 「기획」 tab sets this before `renderFlow`). */
-	select(v: Video, step?: number): void {
-		if (this.sel !== v.path) this.step = 0;
+	/** Show `v` in the 기획실 (the 상세 「기획」 tab sets this before `renderFlow`). */
+	select(v: Video): void {
 		this.sel = v.path;
-		if (step !== undefined) this.step = step;
-	}
-
-	openPlan(v: Video): void {
-		this.sub = "plan";
-		this.sel = v.path;
-		this.step = 0;
-		this.host.rerender();
 	}
 
 	/** 발행일 (drop, 상세, 루미 uses the store directly): for experiments not yet 진행, ask before overwriting start/plan_by. */
@@ -353,10 +239,9 @@ export class YoutubeScreen {
 			if (said) c.createDiv({ cls: "st-tiny st-faint st-ellipsis", text: v.title });
 			const m = c.createDiv({ cls: "st-yt-meta" });
 			this.stageChip(m, v, true);
-			const done = this.stepDone(v).filter(Boolean).length;
-			m.createSpan({ cls: "st-tiny st-faint", text: `${done}/6` });
+			const cs = planChecks(v);
+			m.createSpan({ cls: "st-tiny st-faint", text: `${cs.filter((c) => c.ok).length}/${cs.length}` });
 			c.addEventListener("click", () => {
-				if (this.sel !== v.path) this.step = 0;
 				this.sel = v.path;
 				this.host.rerender();
 			});
@@ -371,7 +256,6 @@ export class YoutubeScreen {
 				this.stageChip(a, v);
 				a.addEventListener("click", () => {
 					this.sel = v.path;
-					this.step = 0;
 					this.host.rerender();
 				});
 			}
@@ -379,7 +263,7 @@ export class YoutubeScreen {
 		const main = grid.createDiv({ cls: "st-yt-flow" });
 		const v = this.selected();
 		if (!v) {
-			main.createDiv({ cls: "st-empty", text: "왼쪽에서 아이디어를 고르거나, 한 줄을 던져 보세요." });
+			main.createDiv({ cls: "st-empty", text: "왼쪽에서 아이디어를 고르거나, 말로 던져 보세요. 던진 말로 기획 한 장의 초안을 만들어요." });
 			return;
 		}
 		this.renderFlow(main, v);
@@ -426,73 +310,243 @@ export class YoutubeScreen {
 		await this.host.refresh();
 		if (!v) return;
 		this.sel = v.path;
-		this.step = v.kind === "exp" ? 1 : 0;
+		this.openQa.add(v.path);
 		this.host.rerender();
-		if (v.kind === "exp" && ampAvailable(this.plugin)) await this.askQuestions(v);
+		if (ampAvailable(this.plugin)) await this.askQuestions(v);
 	}
 
-	private stepDone(v: Video): boolean[] {
-		const tp = parseTitleParts(v.sec[SEC.title] ?? "");
-		if (v.kind === "exp")
-			return [
-				v.thrown.length > 0,
-				v.qa.length > 1 && v.qa.every((q) => q.answer.trim()),
-				!!(v.sec[SEC.hypo] && v.sec[SEC.method]),
-				v.shots.some((s) => s.need === "필수"),
-				!!tp.titles.trim(),
-				planReady(v) && v.stage !== "아이디어",
-			];
-		return [v.thrown.length > 0, !!v.sec[SEC.written] || v.sources.length > 0, !!(v.sec[SEC.say] && v.sec[SEC.order]), v.shots.length > 0, !!tp.titles.trim(), planReady(v)];
+
+	// ───────────────────────── 기획 한 장 ─────────────────────────
+
+	/**
+	 * One page, no steps (PRD 「9-1」): 던진 말 → (AI 초안) → 고르고 고치기. `head` = title input · stage · 노트 열기
+	 * (the 기획실; the 상세 has its own header).
+	 */
+	renderFlow(main: HTMLElement, v: Video, o: { head?: boolean } = {}): void {
+		if (o.head !== false) {
+			const head = main.createDiv({ cls: "st-row st-wrap st-yt-fhead" });
+			const title = head.createEl("input", { cls: "st-yt-title st-grow", attr: { type: "text", "aria-label": "제목" } });
+			title.value = v.title;
+			title.addEventListener("change", () => {
+				const t = title.value.trim();
+				if (!t || t === v.title) return;
+				void this.act(async () => {
+					const nv = await renameVideo(this.plugin, v.path, t);
+					this.sel = nv.path;
+				});
+			});
+			this.stageChip(head, v, true);
+			if (v.id) head.createSpan({ cls: "st-tiny st-faint", text: v.id });
+			const open = head.createEl("button", { cls: "st-btn is-sm is-ghost", text: "노트 열기", attr: { type: "button" } });
+			open.addEventListener("click", () => void openPath(this.plugin, v.path));
+			const det = head.createEl("button", { cls: "st-btn is-sm is-ghost", text: "상세", attr: { type: "button" } });
+			det.addEventListener("click", () => this.openDetail(v));
+		}
+		if (this.busy) {
+			const b = main.createDiv({ cls: "st-banner st-row" });
+			b.createSpan({ cls: "st-grow st-yt-busy-t", text: this.busyLabel() });
+			const stop = b.createEl("button", { cls: "st-btn is-sm", text: "멈추기", attr: { type: "button" } });
+			stop.addEventListener("click", () => this.busy?.abort.abort());
+		}
+
+		// 던진 말 · 기획 질문
+		const said = this.sec(main, "던진 말", ["is-me", "원문"]);
+		if (!v.thrown.length) said.createDiv({ cls: "st-faint", text: "던진 말이 없어요." });
+		for (const t of v.thrown) {
+			const r = said.createDiv({ cls: "st-yt-thrown" });
+			r.createSpan({ text: `"${t.text}"` });
+			if (t.date) r.createSpan({ cls: "st-tiny st-faint", text: ` — ${t.date}` });
+		}
+		const qa = main.createEl("details", { cls: "st-yt-more st-yt-qa-box" });
+		if (this.openQa.has(v.path)) qa.open = true;
+		qa.addEventListener("toggle", () => (qa.open ? this.openQa.add(v.path) : this.openQa.delete(v.path)));
+		const answered = v.qa.filter((q) => q.answer.trim()).length;
+		qa.createEl("summary", { cls: "st-small st-muted", text: `기획 질문 · 답 ${answered}/${v.qa.length} — 던진 말에 빠진 것만 (선택)` });
+		this.questions(qa, v);
+
+		// AI 초안
+		const empty = briefEmpty(v);
+		const top = main.createDiv({ cls: "st-row st-wrap wj-brief-top" });
+		const b = top.createEl("button", { cls: "st-btn is-sm mod-cta", text: "✦ 던진 말로 초안 (빈 칸만)", attr: { type: "button" } });
+		b.disabled = !!this.busy || !empty.length || !ampAvailable(this.plugin);
+		tip(b, !ampAvailable(this.plugin) ? DESKTOP_ONLY : empty.length ? `${empty.join(" · ")}을(를) 던진 말과 답으로 채워요. 사실·숫자는 지어내지 않아요.` : "AI가 채울 빈 칸이 없어요.");
+		b.addEventListener("click", () => void this.draftBrief(v));
+		top.createSpan({ cls: "st-tiny st-faint", text: "말로 던지면 칸은 초안이 맞춰요. 고르고 고치기만 하면 돼요." });
+
+		const g = main.createDiv({ cls: "st-yt-brief wj-onepage" });
+		this.sectionField(g, v, SEC.one, { label: "① 한 줄", hint: "A가 B를 한다. 후보가 여럿이면 하나만 남겨요.", rows: 3, full: true });
+		this.labeledField(g, v, SEC.feel, FEEL_LABELS, "② 남는 감정", "들어갈 때 = 시청자가 「나도 그래」 하는 지점 · 나갈 때 = 다 보고 남는 감정 (깨달음은 그 뒤에)");
+		if (v.kind === "exp") {
+			const rules = this.sec(g, "③ 판");
+			rules.createDiv({ cls: "st-tiny st-muted", text: "언제 · 얼마나 · 무엇은 안 하는지 (규칙 · 제약)" });
+			const ta = rules.createEl("textarea", { cls: "st-yt-ta", attr: { rows: "3", spellcheck: "false" } });
+			ta.value = v.sec[SEC.rules] ?? "";
+			ta.addEventListener("change", () => void this.act(() => setSection(this.plugin, v.path, SEC.rules, ta.value)));
+			const row = rules.createDiv({ cls: "st-row st-wrap" });
+			const n = row.createEl("input", { cls: "st-yt-num", attr: { type: "number", min: "0", step: "5", placeholder: "30" } });
+			n.value = v.dailyMin === null ? "" : String(v.dailyMin);
+			row.createSpan({ text: "분 / 매일" });
+			n.addEventListener("change", () => {
+				const x = n.value.trim();
+				if (x && !(Number(x) >= 0)) return void new Notice("분은 0 이상의 숫자로 적어 주세요.");
+				void this.act(() => setFields(this.plugin, v.path, { daily_min: x ? String(Math.round(Number(x))) : "" }));
+			});
+			const sel = row.createEl("select", { cls: "dropdown" });
+			for (const p of ["", ...PILLARS]) sel.createEl("option", { value: p, text: p ? `기둥: ${p}` : "기둥 (고르지 않음)" });
+			if (v.pillar && !(PILLARS as readonly string[]).includes(v.pillar)) sel.createEl("option", { value: v.pillar, text: `기둥: ${v.pillar}` });
+			sel.value = v.pillar;
+			sel.addEventListener("change", () => void this.act(() => setFields(this.plugin, v.path, { pillar: sel.value })));
+			this.labeledField(g, v, SEC.ways, WAY_LABELS, "④ 두 갈래", "최선 / 최악으로 끝나는 모습. 결말은 끝까지 미뤄요 — 어느 쪽이어도 ② 감정이 남나요?");
+		} else {
+			this.sectionField(g, v, SEC.written, { label: "써 놓은 것", hint: "2~3일 써 놓은 글 링크와 한 줄", rows: 3, placeholder: "- [[2026-12-05]] 메모 앱 바꾼 이야기" });
+			this.sectionField(g, v, SEC.order, { label: "③ 말할 순서", hint: "세 덩어리 정도", rows: 4 });
+		}
+		this.shotList(g, v, v.kind === "exp" ? "⑤ 꼭 찍을 것" : "④ 꼭 찍을 것");
+		this.promise(g, v, v.kind === "exp" ? "⑥ 약속" : "⑤ 약속");
+
+		// 점검 (판단은 사용자)
+		const chk = main.createDiv({ cls: "st-yt-sec wj-check" });
+		chk.createEl("h4", { text: "점검 (내가 판단)" });
+		for (const h of PLAN_HINTS) chk.createDiv({ text: `· ${h}` });
+		const chips = chk.createDiv({ cls: "st-row st-wrap st-yt-gate" });
+		for (const c of planChecks(v)) chips.createSpan({ cls: c.ok ? "is-ok" : c.required ? "is-bad" : "is-warn", text: `${c.ok ? "✓" : c.required ? "✕" : "·"} ${c.label}${c.note ? ` ${c.note}` : ""}` });
+		if (v.kind === "exp") {
+			const load = dailyLoad(this.videos);
+			if (load.max > LOAD_WARN_MIN) chk.createDiv({ cls: "is-warn st-small", text: `! 하루 부담 ${Math.floor(load.max / 60)}시간 ${load.max % 60}분 (${md(load.day)}) — 시작일을 미루거나 서랍으로` });
+			if (v.stage === "아이디어") {
+				const row = chk.createDiv({ cls: "st-row" });
+				const fin = row.createEl("button", { cls: "st-btn mod-cta", text: "기획 완료", attr: { type: "button" } });
+				fin.disabled = !planReady(v);
+				tip(fin, planReady(v) ? "단계를 「기획」으로 바꿔요. 달력에 놓을 수 있어요." : "한 줄을 먼저 정해 주세요.");
+				fin.addEventListener("click", () => void this.act(() => setFields(this.plugin, v.path, { stage: "기획" })));
+			}
+		}
 	}
 
-	renderFlow(main: HTMLElement, v: Video): void {
-		const head = main.createDiv({ cls: "st-row st-wrap st-yt-fhead" });
-		const title = head.createEl("input", { cls: "st-yt-title st-grow", attr: { type: "text", "aria-label": "제목" } });
-		title.value = v.title;
-		title.addEventListener("change", () => {
-			const t = title.value.trim();
-			if (!t || t === v.title) return;
-			void this.act(async () => {
-				const nv = await renameVideo(this.plugin, v.path, t);
-				this.sel = nv.path;
+	/** `- 라벨: 값` 칸 (남는 감정 · 두 갈래): one input per label, unlabeled lines kept. */
+	private labeledField(parent: HTMLElement, v: Video, heading: string, labels: readonly string[], title: string, hint: string): void {
+		const s = this.sec(parent, title);
+		s.addClass("is-full");
+		s.createDiv({ cls: "st-tiny st-muted", text: hint });
+		const cur = parseLabeled(v.sec[heading] ?? "", labels);
+		for (const l of labels) {
+			const row = s.createDiv({ cls: "st-row wj-lab" });
+			row.createSpan({ cls: "st-small st-muted wj-lab-k", text: l });
+			const i = row.createEl("textarea", { cls: "st-yt-ta st-grow", attr: { rows: "2", spellcheck: "false" } });
+			i.value = cur.values[l];
+			i.addEventListener("change", () => {
+				const now = parseLabeled(this.videos.find((x) => x.path === v.path)?.sec[heading] ?? "", labels);
+				now.values[l] = i.value.replace(/\s*\n\s*/g, " ").trim();
+				void this.act(() => setSection(this.plugin, v.path, heading, formatLabeled(now.values, labels, now.rest)));
 			});
-		});
-		this.stageChip(head, v, true);
-		if (v.id) head.createSpan({ cls: "st-tiny st-faint", text: v.id });
-		const open = head.createEl("button", { cls: "st-btn is-sm is-ghost", text: "노트 열기", attr: { type: "button" } });
-		open.addEventListener("click", () => void openPath(this.plugin, v.path));
-		const det = head.createEl("button", { cls: "st-btn is-sm is-ghost", text: "상세", attr: { type: "button" } });
-		det.addEventListener("click", () => this.openDetail(v));
+		}
+		if (cur.rest.trim()) s.createDiv({ cls: "st-tiny st-faint", text: cur.rest });
+	}
 
-		const names = v.kind === "exp" ? EXP_STEPS : TALK_STEPS;
-		const done = this.stepDone(v);
-		const steps = main.createDiv({ cls: "st-yt-steps" });
-		names.forEach((n, i) => {
-			const b = steps.createEl("button", { cls: `${i === this.step ? "is-now" : done[i] ? "is-done" : ""}`, text: n, attr: { type: "button" } });
-			b.addEventListener("click", () => {
-				this.step = i;
-				this.host.rerender();
-			});
-		});
-		const body = main.createDiv({ cls: "st-yt-step" });
-		if (v.kind === "exp") [() => this.stepThrown(body, v), () => this.stepQuestions(body, v), () => this.stepBrief(body, v), () => this.stepShots(body, v), () => this.stepTitle(body, v), () => this.stepCheck(body, v)][this.step]?.();
-		else [() => this.stepThrown(body, v), () => this.stepWritten(body, v), () => this.stepSay(body, v), () => this.stepShots(body, v), () => this.stepTitle(body, v), () => this.stepCheck(body, v)][this.step]?.();
-		const nav = main.createDiv({ cls: "st-row st-yt-stepnav" });
-		if (this.step > 0) {
-			const p = nav.createEl("button", { cls: "st-btn is-sm is-ghost", text: "‹ 이전", attr: { type: "button" } });
-			p.addEventListener("click", () => {
-				this.step--;
-				this.host.rerender();
+	/** 꼭 찍을 것: this video's own 3~5 shots (checkbox = 찍음). */
+	private shotList(parent: HTMLElement, v: Video, title: string): void {
+		const s = this.sec(parent, title);
+		s.addClass("is-full");
+		const top = s.createDiv({ cls: "st-row st-wrap" });
+		top.createSpan({ cls: "st-tiny st-muted st-grow", text: "이게 없으면 영상이 안 되는 장면만 3~5개. 모든 실험에 늘 찍는 장면은 「필수 장면」 보드에 있어요." });
+		const sug = top.createEl("button", { cls: "st-btn is-sm", text: "✦ 제안", attr: { type: "button" } });
+		sug.disabled = !!this.busy || !ampAvailable(this.plugin);
+		if (!ampAvailable(this.plugin)) tip(sug, DESKTOP_ONLY);
+		sug.addEventListener("click", () => void this.suggestShots(v));
+		if (this.ideasFor === v.path && this.ideas.length) {
+			const box = s.createDiv({ cls: "st-yt-ideas" });
+			box.createEl("h4", { text: "제안 — 넣을 것만 고르세요" });
+			for (const idea of this.ideas) {
+				const r = box.createDiv({ cls: "st-row" });
+				r.createSpan({ cls: "st-grow", text: `${idea.title}${idea.desc ? ` — ${idea.desc}` : ""}` });
+				r.createSpan({ cls: "st-yt-day", text: dayLabel(idea.day) });
+				const ok = r.createEl("button", { cls: "st-btn is-sm mod-cta", text: "넣기", attr: { type: "button" } });
+				ok.addEventListener("click", () => {
+					this.ideas = this.ideas.filter((x) => x !== idea);
+					void this.act(() => shotAdd(this.plugin, v.path, idea));
+				});
+				const no = r.createEl("button", { cls: "st-btn is-sm is-ghost", text: "버리기", attr: { type: "button" } });
+				no.addEventListener("click", () => {
+					this.ideas = this.ideas.filter((x) => x !== idea);
+					this.host.rerender();
+				});
+			}
+		}
+		const list = s.createDiv({ cls: "wj-shots" });
+		if (!v.shots.length) list.createDiv({ cls: "st-faint st-small", text: "아직 없어요." });
+		for (const sh of v.shots) {
+			const r = list.createDiv({ cls: `st-row wj-shot${sh.done ? " is-done" : ""}` });
+			const cb = r.createEl("input", { attr: { type: "checkbox", "aria-label": "찍음" } });
+			cb.checked = sh.done;
+			cb.addEventListener("change", () => void this.act(() => shotEdit(this.plugin, v.path, sh, { done: cb.checked })));
+			if (sh.num) r.createSpan({ cls: "st-yt-fn", text: sh.num });
+			const t = r.createDiv({ cls: "st-grow" });
+			t.createSpan({ text: sh.title });
+			if (sh.desc) t.createSpan({ cls: "st-tiny st-muted", text: ` — ${sh.desc}` });
+			if (sh.day) r.createSpan({ cls: "st-yt-day", text: dayLabel(sh.day) });
+			const more = r.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "메뉴" } });
+			setIcon(more, "more-horizontal");
+			more.addEventListener("click", (ev) => {
+				const m = new Menu();
+				m.addItem((i) => i.setTitle("고치기").setIcon("pencil").onClick(() => void this.editShotForm(v, sh)));
+				m.addSeparator();
+				m.addItem((i) => i.setTitle("지우기").setIcon("trash").onClick(() => void this.deleteShot(v, sh)));
+				m.showAtMouseEvent(ev);
 			});
 		}
-		nav.createDiv({ cls: "st-grow" });
-		if (this.step < names.length - 1) {
-			const n = nav.createEl("button", { cls: "st-btn is-sm mod-cta", text: `다음: ${names[this.step + 1].slice(2)} ›`, attr: { type: "button" } });
-			n.addEventListener("click", () => {
-				this.step++;
-				this.host.rerender();
-			});
+		this.shotForm(s, v);
+	}
+
+	/** 약속: 제목 후보 · 썸네일 구상 · 첫 15초, 썸네일 이미지. */
+	private promise(parent: HTMLElement, v: Video, title: string): void {
+		const s = this.sec(parent, title);
+		s.addClass("is-full");
+		s.createDiv({ cls: "st-tiny st-muted", text: "A가 B를 한다로 「어? 뭐지?」만 만들어요. 감정은 여기서 말하지 않아요 — 다 본 뒤에 느껴져야 해요." });
+		const g = s.createDiv({ cls: "st-yt-titlegrid" });
+		const left = g.createDiv();
+		this.thumb(left, v, "is-big");
+		const row = left.createDiv({ cls: "st-row st-wrap" });
+		const pick = row.createEl("button", { cls: "st-btn is-sm", text: v.thumbnail ? "썸네일 바꾸기" : "썸네일 올리기", attr: { type: "button" } });
+		pick.addEventListener("click", () => void this.pickThumbnail(v));
+		if (v.thumbnail) {
+			const x = row.createEl("button", { cls: "st-btn is-sm is-ghost", text: "빼기", attr: { type: "button" } });
+			x.addEventListener("click", () => void this.act(() => setFields(this.plugin, v.path, { thumbnail: "" })));
 		}
+		const right = g.createDiv();
+		const parts = parseTitleParts(v.sec[SEC.title] ?? "");
+		const field = (label: string, key: "titles" | "thumb" | "hook", hint: string, rows: number) => {
+			const f = right.createDiv({ cls: "wj-pf" });
+			f.createDiv({ cls: "st-small", text: label });
+			f.createDiv({ cls: "st-tiny st-muted", text: hint });
+			const ta = f.createEl("textarea", { cls: "st-yt-ta", attr: { rows: String(rows), spellcheck: "false" } });
+			ta.value = parts[key];
+			ta.addEventListener("change", () => {
+				parts[key] = ta.value;
+				void this.act(() => setSection(this.plugin, v.path, SEC.title, formatTitleParts(parts)));
+			});
+		};
+		field("제목 후보", "titles", "한 줄에 하나", 3);
+		field("썸네일 구상", "thumb", "화면에 무엇을 크게 둘지", 2);
+		field("첫 15초", "hook", "첫 15초에 할 말", 3);
+	}
+
+	private async draftBrief(v: Video): Promise<void> {
+		const want = briefEmpty(v);
+		if (!want.length) return;
+		const r = await this.ai("기획 한 장 초안 쓰는 중…", (signal) => aiBrief(this.plugin, v, [...want], signal));
+		if (!r) return;
+		const keys = Object.keys(r);
+		if (!keys.length) return void new Notice("채울 만한 초안이 안 나왔어요.");
+		await this.act(() =>
+			editVideo(this.plugin, v.path, (t, cur) => {
+				let out = t;
+				// only 칸 that are still empty (the user may have typed meanwhile)
+				const still = new Set(briefEmpty(cur));
+				for (const h of keys) if (still.has(h)) out = setSectionText(out, h, r[h], sectionsOf(cur.kind));
+				return out;
+			}),
+		);
+		new Notice(`초안을 채웠어요: ${keys.join(" · ")}. 고르고 고쳐서 내 말로 만들어 주세요.`);
 	}
 
 	private sec(parent: HTMLElement, label: string, badge?: [string, string]): HTMLElement {
@@ -512,18 +566,7 @@ export class YoutubeScreen {
 		ta.addEventListener("change", () => void this.act(() => setSection(this.plugin, v.path, heading, ta.value)));
 	}
 
-	private stepThrown(body: HTMLElement, v: Video): void {
-		const s = this.sec(body, "던진 말", ["is-me", "원문"]);
-		if (!v.thrown.length) s.createDiv({ cls: "st-faint", text: "던진 말이 없어요." });
-		for (const t of v.thrown) {
-			const r = s.createDiv({ cls: "st-yt-thrown" });
-			r.createSpan({ text: `"${t.text}"` });
-			if (t.date) r.createSpan({ cls: "st-tiny st-faint", text: ` — ${t.date}` });
-		}
-		s.createDiv({ cls: "st-tiny st-faint", text: "말한 그대로 남겨요. 고치지 않아요." });
-	}
-
-	private stepQuestions(body: HTMLElement, v: Video): void {
+	private questions(body: HTMLElement, v: Video): void {
 		const qs = normalizeYtQuestions(v.qa);
 		const ai = qs.slice(0, -1);
 		const fixed = qs[qs.length - 1];
@@ -588,164 +631,6 @@ export class YoutubeScreen {
 		});
 	}
 
-	private stepBrief(body: HTMLElement, v: Video): void {
-		const top = body.createDiv({ cls: "st-row st-wrap" });
-		const empty = AI_BRIEF.filter((h) => !v.sec[h]);
-		const b = top.createEl("button", { cls: "st-btn is-sm", text: "✦ AI 초안 (빈 칸만)", attr: { type: "button" } });
-		b.disabled = !!this.busy || !empty.length || !ampAvailable(this.plugin);
-		tip(b, !ampAvailable(this.plugin) ? DESKTOP_ONLY : empty.length ? `${empty.join(" · ")}을(를) 던진 말과 답으로 채워요. 가설·방법은 쓰지 않아요.` : "AI가 채울 빈 칸이 없어요.");
-		b.addEventListener("click", () => void this.draftBrief(v));
-		top.createSpan({ cls: "st-tiny st-faint", text: "가설·방법은 내 말로만. AI는 한 문장·잴 것·회고 질문·예상 결말의 빈 칸만 초안을 써요." });
-		const g = body.createDiv({ cls: "st-yt-brief" });
-		this.sectionField(g, v, SEC.one, { badge: ["is-ai", "AI 초안 가능"], hint: "「누가 · 무엇을 한다」 한 문장. 영상의 목적지 하나만.", rows: 2, full: true });
-		this.sectionField(g, v, SEC.hypo, { badge: ["is-me", "내 말"], rows: 3 });
-		this.sectionField(g, v, SEC.method, { badge: ["is-me", "내 말"], hint: "한 달 동안 무엇을, 얼마나, 어떤 도구로", rows: 3 });
-		this.sectionField(g, v, SEC.measure, { badge: ["is-ai", "AI 초안 가능"], hint: "무엇이 바뀌면 「달라졌다」고 할까 — 한 줄에 하나", rows: 3 });
-		const dm = this.sec(g, "매일 드는 시간");
-		const row = dm.createDiv({ cls: "st-row" });
-		const n = row.createEl("input", { cls: "st-yt-num", attr: { type: "number", min: "0", step: "5", placeholder: "30" } });
-		n.value = v.dailyMin === null ? "" : String(v.dailyMin);
-		row.createSpan({ text: "분" });
-		row.createSpan({ cls: "st-tiny st-muted", text: "라인업 하루 부담 계산에 쓰여요" });
-		n.addEventListener("change", () => {
-			const x = n.value.trim();
-			if (x && !(Number(x) >= 0)) return void new Notice("분은 0 이상의 숫자로 적어 주세요.");
-			void this.act(() => setFields(this.plugin, v.path, { daily_min: x ? String(Math.round(Number(x))) : "" }));
-		});
-		const pl = this.sec(g, "기둥");
-		const sel = pl.createEl("select", { cls: "dropdown" });
-		for (const p of ["", ...PILLARS]) sel.createEl("option", { value: p, text: p || "(고르지 않음)" });
-		if (v.pillar && !(PILLARS as readonly string[]).includes(v.pillar)) sel.createEl("option", { value: v.pillar, text: v.pillar });
-		sel.value = v.pillar;
-		sel.addEventListener("change", () => void this.act(() => setFields(this.plugin, v.path, { pillar: sel.value })));
-		this.sectionField(g, v, SEC.retroQ, { badge: ["is-ai", "AI 초안 가능"], hint: "음성 메모를 남길 때 답할 질문 — 답이 그대로 줄거리가 돼요", rows: 4, full: true });
-		this.sectionField(g, v, SEC.ending, { badge: ["is-ai", "AI 초안 가능"], hint: "맞으면 / 틀리면 — 어느 쪽이든 영상이 되는지", rows: 3, full: true });
-	}
-
-	private async draftBrief(v: Video): Promise<void> {
-		const want = AI_BRIEF.filter((h) => !v.sec[h]);
-		if (!want.length) return;
-		const r = await this.ai("기획서 초안 쓰는 중…", (signal) => aiBrief(this.plugin, v, [...want], signal));
-		if (!r) return;
-		const keys = Object.keys(r);
-		if (!keys.length) return void new Notice("채울 만한 초안이 안 나왔어요.");
-		await this.act(() =>
-			editVideo(this.plugin, v.path, (t, cur) => {
-				let out = t;
-				// only sections that are still empty (the user may have typed meanwhile)
-				for (const h of keys) if (!cur.sec[h]) out = setSectionText(out, h, r[h], sectionsOf(cur.kind));
-				return out;
-			}),
-		);
-		new Notice(`초안을 채웠어요: ${keys.join(" · ")}. 고쳐서 내 말로 만들어 주세요.`);
-	}
-
-	private stepWritten(body: HTMLElement, v: Video): void {
-		this.sectionField(body, v, SEC.written, { hint: "2~3일 써 놓은 글 링크와 한 줄 (Daily Pad 메모 · Diary · 원고)", rows: 5, placeholder: "- [[2026-12-05]] 메모 앱 바꾼 이야기" });
-		if (v.sources.length) {
-			const s = this.sec(body, "sources");
-			for (const x of v.sources) s.createDiv({ cls: "st-small", text: x });
-		}
-	}
-
-	private stepSay(body: HTMLElement, v: Video): void {
-		this.sectionField(body, v, SEC.say, { badge: ["is-me", "내 말"], hint: "한 문장", rows: 2 });
-		this.sectionField(body, v, SEC.order, { hint: "세 덩어리 정도", rows: 5 });
-	}
-
-	// ── ④ 찍을 장면 · 스토리보드 ──
-
-	stepShots(body: HTMLElement, v: Video): void {
-		const top = body.createDiv({ cls: "st-row st-wrap" });
-		if (v.kind === "exp") {
-			const sug = top.createEl("button", { cls: "st-btn is-sm", text: "✦ 이 실험만의 장면 제안", attr: { type: "button" } });
-			sug.disabled = !!this.busy || !ampAvailable(this.plugin);
-			if (!ampAvailable(this.plugin)) tip(sug, DESKTOP_ONLY);
-			sug.addEventListener("click", () => void this.suggestShots(v));
-		}
-		const empty = v.shots.filter((s) => !s.sb).length;
-		const all = top.createEl("button", { cls: "st-btn is-sm", text: `빈 칸 모두 그리기${empty ? ` (${empty})` : ""}`, attr: { type: "button" } });
-		all.disabled = !empty || !higgsAvailable() || this.drawing.size > 0;
-		tip(all, higgsAvailable() ? `Higgsfield nano_banana_flash · ${SB_COST_HINT}${empty ? ` · 약 ${(empty * 1.5).toFixed(1)}크레딧` : ""}` : DESKTOP_ONLY);
-		all.addEventListener("click", () => void this.drawAll(v));
-		top.createDiv({ cls: "st-grow" });
-		top.createSpan({ cls: "st-tiny st-faint", text: `${SB_COST_HINT}${v.sbRef ? " · 인물 기준 있음" : ""}` });
-
-		if (this.ideasFor === v.path && this.ideas.length) {
-			const box = body.createDiv({ cls: "st-yt-ideas" });
-			box.createEl("h4", { text: "제안된 장면 — 넣을 것만 고르세요" });
-			for (const idea of this.ideas) {
-				const r = box.createDiv({ cls: "st-row" });
-				r.createSpan({ cls: "st-grow", text: `${idea.title}${idea.desc ? ` — ${idea.desc}` : ""}` });
-				r.createSpan({ cls: "st-yt-day", text: dayLabel(idea.day) });
-				const ok = r.createEl("button", { cls: "st-btn is-sm mod-cta", text: "넣기", attr: { type: "button" } });
-				ok.addEventListener("click", () => {
-					this.ideas = this.ideas.filter((x) => x !== idea);
-					void this.act(() => shotAdd(this.plugin, v.path, idea));
-				});
-				const no = r.createEl("button", { cls: "st-btn is-sm is-ghost", text: "버리기", attr: { type: "button" } });
-				no.addEventListener("click", () => {
-					this.ideas = this.ideas.filter((x) => x !== idea);
-					this.host.rerender();
-				});
-			}
-		}
-		this.storyboard(body, v, true);
-		this.shotForm(body, v);
-	}
-
-	/** All shots as one storyboard page: a grid of 16:9 frames. */
-	storyboard(parent: HTMLElement, v: Video, editable: boolean): void {
-		const sheet = parent.createDiv({ cls: `st-yt-sheet${editable ? "" : " is-mini"}` });
-		const filled = v.shots.filter((s) => s.sb).length;
-		const h = sheet.createDiv({ cls: "st-row st-yt-sheet-h" });
-		h.createSpan({ cls: "st-grow", text: `스토리보드 · ${v.title}` });
-		h.createSpan({ cls: "st-tiny st-faint", text: `그림 ${filled}/${v.shots.length} · 찍음 ${v.shots.filter((s) => s.done).length}/${v.shots.length}` });
-		if (!v.shots.length) {
-			sheet.createDiv({ cls: "st-faint st-small st-pad", text: "아직 장면이 없어요. 아래에서 더해 주세요." });
-			return;
-		}
-		const grid = sheet.createDiv({ cls: "st-yt-frames" });
-		for (const s of v.shots) {
-			const key = `${v.path}#${s.num || s.raw}`;
-			const f = grid.createDiv({ cls: `st-yt-frame${s.done ? " is-done" : ""}` });
-			const top = f.createDiv({ cls: "st-yt-fh" });
-			const cb = top.createEl("input", { attr: { type: "checkbox", "aria-label": "찍음" } });
-			cb.checked = s.done;
-			cb.addEventListener("change", () => void this.act(() => shotEdit(this.plugin, v.path, s, { done: cb.checked })));
-			if (s.num) top.createSpan({ cls: "st-yt-fn", text: s.num });
-			top.createSpan({ cls: "st-yt-ft st-ellipsis", text: s.title });
-			const img = f.createDiv({ cls: `st-yt-img${s.sb ? "" : " is-empty"}` });
-			if (this.drawing.has(key)) img.createSpan({ cls: "st-tiny", text: "그리는 중…" });
-			else if (s.sb) img.createEl("img", { attr: { src: s.sb, alt: s.title, loading: "lazy", draggable: "false" } });
-			else img.createSpan({ cls: "st-tiny", text: "그림 없음" });
-			if (s.desc) f.createDiv({ cls: "st-yt-fd", text: s.desc });
-			const foot = f.createDiv({ cls: "st-yt-ff" });
-			if (s.day) foot.createSpan({ cls: "st-yt-day", text: dayLabel(s.day) });
-			if (s.need === "필수") foot.createSpan({ cls: "st-yt-need", text: "필수" });
-			if (s.job && s.job === v.sbRef) foot.createSpan({ cls: "st-yt-ref", text: "인물 기준" });
-			if (!editable) continue;
-			foot.createDiv({ cls: "st-grow" });
-			if (higgsAvailable()) {
-				const d = foot.createEl("button", { cls: "st-btn is-sm is-ghost", text: s.sb ? "다시 그리기" : "그리기", attr: { type: "button" } });
-				d.disabled = this.drawing.size > 0;
-				tip(d, `Higgsfield · ${SB_COST_HINT}`);
-				d.addEventListener("click", () => void this.drawOne(v, s));
-			}
-			const more = foot.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "장면 메뉴" } });
-			setIcon(more, "more-horizontal");
-			more.addEventListener("click", (ev) => {
-				const m = new Menu();
-				m.addItem((i) => i.setTitle("고치기").setIcon("pencil").onClick(() => void this.editShotForm(v, s)));
-				if (s.job) m.addItem((i) => i.setTitle(s.job === v.sbRef ? "인물 기준 풀기" : "이 그림을 인물 기준으로").setIcon("user").onClick(() => void this.act(() => setFields(this.plugin, v.path, { sb_ref: s.job === v.sbRef ? "" : s.job }))));
-				if (s.sb) m.addItem((i) => i.setTitle("그림 열기").setIcon("image").onClick(() => window.open(s.sb)));
-				m.addSeparator();
-				m.addItem((i) => i.setTitle("지우기").setIcon("trash").onClick(() => void this.deleteShot(v, s)));
-				m.showAtMouseEvent(ev);
-			});
-		}
-	}
-
 	private shotForm(body: HTMLElement, v: Video): void {
 		const f = body.createDiv({ cls: "st-yt-add st-row st-wrap" });
 		const t = f.createEl("input", { cls: "st-search", attr: { type: "text", placeholder: "장면 이름 (예: 책 펴는 손)" } });
@@ -753,13 +638,10 @@ export class YoutubeScreen {
 		const day = f.createEl("input", { cls: "st-search st-yt-dayin", attr: { type: "text", placeholder: "찍을 날", list: "st-yt-days" } });
 		const dl = f.createEl("datalist", { attr: { id: "st-yt-days" } });
 		for (const x of ["1", "1-2", "매주", "15", "30", "아무 때나"]) dl.createEl("option", { value: x });
-		const needLbl = f.createEl("label", { cls: "st-small st-row" });
-		const need = needLbl.createEl("input", { attr: { type: "checkbox" } });
-		needLbl.appendText("필수");
-		const add = f.createEl("button", { cls: "st-btn is-sm", text: "＋ 장면", attr: { type: "button" } });
+		const add = f.createEl("button", { cls: "st-btn is-sm", text: "＋ 꼭 찍을 것", attr: { type: "button" } });
 		const go = () => {
 			if (!t.value.trim()) return void new Notice("장면 이름을 적어 주세요.");
-			void this.act(() => shotAdd(this.plugin, v.path, { title: t.value, desc: d.value, day: normalizeDay(day.value) || day.value.trim(), need: need.checked ? "필수" : "" }));
+			void this.act(() => shotAdd(this.plugin, v.path, { title: t.value, desc: d.value, day: normalizeDay(day.value) || day.value.trim() }));
 		};
 		add.addEventListener("click", go);
 		for (const el of [t, d, day]) el.addEventListener("keydown", (ev) => ev.key === "Enter" && !ev.isComposing && go());
@@ -767,111 +649,32 @@ export class YoutubeScreen {
 
 	private async editShotForm(v: Video, s: Shot): Promise<void> {
 		const r = await askForm(this.plugin.app, {
-			title: `장면 ${s.num} 고치기`,
+			title: `꼭 찍을 것 ${s.num} 고치기`,
 			fields: [
 				{ key: "title", label: "이름", type: "text", value: s.title },
 				{ key: "desc", label: "설명", type: "textarea", value: s.desc },
 				{ key: "day", label: "찍을 날", type: "text", value: s.day, placeholder: "1 · 5-7 · 매주 · 30 · 아무 때나", list: ["1", "1-2", "매주", "30", "아무 때나"] },
-				{ key: "need", label: "필수", type: "select", value: s.need, options: [["", "아님"], ["필수", "필수"]] },
 			],
 			cta: "저장",
 			validate: (x) => (x.title?.trim() ? [] : ["이름을 적어 주세요."]),
 		});
 		if (!r) return;
-		await this.act(() => shotEdit(this.plugin, v.path, s, { title: r.title, desc: r.desc, day: normalizeDay(r.day) || r.day.trim(), need: r.need }));
+		await this.act(() => shotEdit(this.plugin, v.path, s, { title: r.title, desc: r.desc, day: normalizeDay(r.day) || r.day.trim() }));
 	}
 
 	private async deleteShot(v: Video, s: Shot): Promise<void> {
-		const a = await confirmDelete(this.plugin.app, { title: "장면 지우기", removes: [s.raw.trim()], footer: s.sb ? "S3의 그림 파일은 지우지 않아요(노트에서 주소만 빠져요)." : undefined });
+		const a = await confirmDelete(this.plugin.app, { title: "꼭 찍을 것 지우기", removes: [s.raw.trim()] });
 		if (a !== "delete") return;
 		await this.act(() => shotEdit(this.plugin, v.path, s, null));
 	}
 
 	private async suggestShots(v: Video): Promise<void> {
-		const got = await this.ai("장면 제안 받는 중…", (signal) => aiShots(this.plugin, v, signal));
+		const got = await this.ai("꼭 찍을 것 제안 받는 중…", (signal) => aiShots(this.plugin, v, this.host.requiredTitles?.() ?? [], signal));
 		if (!got) return;
 		if (!got.length) return void new Notice("겹치지 않는 장면이 안 나왔어요.");
 		this.ideas = got;
 		this.ideasFor = v.path;
 		this.host.rerender();
-	}
-
-	private async drawOne(v: Video, s: Shot): Promise<void> {
-		if (!higgsAvailable()) return void new Notice(DESKTOP_ONLY);
-		const key = `${v.path}#${s.num || s.raw}`;
-		this.drawing.add(key);
-		this.host.rerender();
-		this.host.hush(600_000);
-		try {
-			await drawShot(this.plugin, v.path, s);
-			new Notice(`장면 ${s.num} 그림을 넣었어요.`);
-		} catch (e) {
-			err(e);
-		} finally {
-			this.drawing.delete(key);
-			this.host.hush(1500);
-		}
-		await this.host.refresh();
-	}
-
-	private async drawAll(v: Video): Promise<void> {
-		if (!higgsAvailable()) return void new Notice(DESKTOP_ONLY);
-		const todo = v.shots.filter((s) => !s.sb);
-		if (!todo.length) return;
-		const ok = await askChoice(this.plugin.app, "빈 칸 모두 그리기", [`그림 없는 장면 ${todo.length}개를 차례로 그려요.`, `Higgsfield nano_banana_flash · ${SB_COST_HINT} (약 ${(todo.length * 1.5).toFixed(1)}크레딧)`], [["go", "그리기", true]]);
-		if (!ok) return;
-		const notice = new Notice("스토리보드 그리는 중…", 0);
-		this.host.hush(3_600_000);
-		try {
-			const r = await drawEmpty(this.plugin, v.path, (i, n, s) => {
-				notice.setMessage(`스토리보드 그리는 중… ${i}/${n} · ${s.num} ${s.title}`);
-				this.drawing.clear();
-				this.drawing.add(`${v.path}#${s.num || s.raw}`);
-				void this.host.refresh();
-			});
-			new Notice(`스토리보드 ${r.done}/${r.total}장을 그렸어요.`);
-		} catch (e) {
-			err(e);
-		} finally {
-			notice.hide();
-			this.drawing.clear();
-			this.host.hush(1500);
-		}
-		await this.host.refresh();
-	}
-
-	// ── ⑤ 제목·썸네일·첫 15초 ──
-
-	private stepTitle(body: HTMLElement, v: Video): void {
-		const g = body.createDiv({ cls: "st-yt-titlegrid" });
-		const left = g.createDiv();
-		this.thumb(left, v, "is-big");
-		const row = left.createDiv({ cls: "st-row st-wrap" });
-		const pick = row.createEl("button", { cls: "st-btn is-sm", text: "파일에서 고르기", attr: { type: "button" } });
-		pick.addEventListener("click", () => void this.pickThumbnail(v));
-		const gen = row.createEl("button", { cls: "st-btn is-sm", text: "✦ 만들기 (다음에)", attr: { type: "button" } });
-		gen.disabled = true;
-		tip(gen, "Higgsfield 썸네일 만들기는 다음에 넣어요.");
-		if (v.thumbnail) {
-			const x = row.createEl("button", { cls: "st-btn is-sm is-ghost", text: "빼기", attr: { type: "button" } });
-			x.addEventListener("click", () => void this.act(() => setFields(this.plugin, v.path, { thumbnail: "" })));
-		}
-		left.createDiv({ cls: "st-tiny st-faint", text: "이미지는 S3에 올리고 노트에는 주소만 적어요." });
-		const right = g.createDiv();
-		const parts = parseTitleParts(v.sec[SEC.title] ?? "");
-		const field = (label: string, key: "titles" | "thumb" | "hook", hint: string, rows: number) => {
-			const s = this.sec(right, label);
-			s.createDiv({ cls: "st-tiny st-muted", text: hint });
-			const ta = s.createEl("textarea", { cls: "st-yt-ta", attr: { rows: String(rows), spellcheck: "false" } });
-			ta.value = parts[key];
-			ta.addEventListener("change", () => {
-				parts[key] = ta.value;
-				void this.act(() => setSection(this.plugin, v.path, SEC.title, formatTitleParts(parts)));
-			});
-		};
-		field("제목 후보", "titles", "한 줄에 하나", 3);
-		field("썸네일 구상", "thumb", "화면에 무엇을 크게 둘지", 2);
-		if (v.kind === "exp") field("첫 15초", "hook", "첫 15초에 할 말", 3);
 	}
 
 	async pickThumbnail(v: Video): Promise<void> {
@@ -882,35 +685,6 @@ export class YoutubeScreen {
 		const n = new Notice("썸네일 올리는 중…", 0);
 		await this.act(() => uploadThumbnail(this.plugin, v.path, f));
 		n.hide();
-	}
-
-	// ── ⑥ 기획 점검 ──
-
-	private stepCheck(body: HTMLElement, v: Video): void {
-		const s = this.sec(body, v.kind === "exp" ? "기획 점검 — 통과하면 「기획 완료」" : "점검");
-		const g = s.createDiv({ cls: "st-yt-gate" });
-		for (const c of planChecks(v)) {
-			const r = g.createDiv({ cls: c.ok ? "is-ok" : c.required ? "is-bad" : "is-warn" });
-			r.createSpan({ text: c.ok ? "✓" : c.required ? "✕" : "!" });
-			r.appendText(` ${c.label}${c.note ? ` · ${c.note}` : ""}${!c.ok && !c.required ? " (선택)" : ""}`);
-		}
-		if (v.kind === "exp") {
-			const load = dailyLoad(this.videos);
-			if (load.max > LOAD_WARN_MIN) g.createDiv({ cls: "is-warn", text: `! 라인업 하루 부담 ${Math.floor(load.max / 60)}시간 ${load.max % 60}분 (${md(load.day)}) — 시작일을 미루거나 서랍으로` });
-			const row = body.createDiv({ cls: "st-row" });
-			if (v.stage === "아이디어") {
-				const b = row.createEl("button", { cls: "st-btn mod-cta", text: "기획 완료", attr: { type: "button" } });
-				b.disabled = !planReady(v);
-				tip(b, planReady(v) ? "단계를 「기획」으로 바꿔요. 달력에 놓을 수 있어요." : "✕ 항목을 먼저 채워 주세요.");
-				b.addEventListener("click", () => void this.act(() => setFields(this.plugin, v.path, { stage: "기획" })));
-			} else row.createSpan({ cls: "st-small st-muted", text: `단계: ${v.stage}` });
-			row.createDiv({ cls: "st-grow" });
-			const cal = row.createEl("button", { cls: "st-btn is-sm is-ghost", text: "발행 달력 ›", attr: { type: "button" } });
-			cal.addEventListener("click", () => {
-				this.sub = "cal";
-				this.host.rerender();
-			});
-		}
 	}
 
 	// ───────────────────────── ① 발행 달력 ─────────────────────────
@@ -1013,294 +787,6 @@ export class YoutubeScreen {
 		lg.createSpan({ cls: "st-yt-mk is-plan", text: "✎ 기획 마감" });
 		lg.createSpan({ text: "카드를 누르면 상세" });
 	}
-
-	// ───────────────────────── ② 보드 ─────────────────────────
-
-	private renderBoard(wrap: HTMLElement): void {
-		const t = this.plugin.settings.youtube.target;
-		const lane = (kind: VideoKind, stages: readonly string[], title: string, sub: string) => {
-			const l = wrap.createDiv({ cls: "st-yt-lane" });
-			const h = l.createEl("h3");
-			h.createSpan({ cls: `st-yt-chip k-${kind}`, text: `● ${KIND_LABEL[kind]}` });
-			h.appendText(` ${title} `);
-			if (sub) h.createEl("b", { text: sub });
-			const cols = l.createDiv({ cls: `st-yt-cols n-${stages.length}` });
-			for (const st of stages) {
-				const items = this.videos.filter((v) => v.kind === kind && (v.stage === st || (st === stages[0] && !stages.includes(v.stage))));
-				const c = cols.createDiv({ cls: "st-yt-col" });
-				const ch = c.createEl("h4");
-				ch.createSpan({ text: st });
-				ch.createSpan({ cls: "st-faint", text: String(items.length) });
-				this.dropTarget(c, (p) => {
-					const v = this.videos.find((x) => x.path === p);
-					if (v && v.kind === kind && v.stage !== st) void this.act(() => setFields(this.plugin, v.path, { stage: st }));
-					else if (v && v.kind !== kind) new Notice(`${KIND_LABEL[v.kind]} 영상은 그 줄의 칸으로 옮겨 주세요.`);
-				});
-				for (const v of items.sort((a, b) => (a.publish || "9").localeCompare(b.publish || "9"))) this.boardCard(c, v);
-			}
-		};
-		lane("exp", EXP_STAGES, "한 달 실험 — 동시 진행", `${this.videos.filter((v) => v.kind === "exp" && v.stage === "진행").length} / ${t}`);
-		lane("talk", TALK_STAGES, "실험 사이 공백을 채우는 영상", "");
-		wrap.createDiv({ cls: "st-tiny st-muted st-pad", text: Platform.isMobile ? "카드를 눌러 상세에서 단계를 바꿔요." : "카드를 끌면 `stage` 한 칸만 바뀌어요. 카드를 누르면 상세." });
-	}
-
-	private boardCard(parent: HTMLElement, v: Video): void {
-		const t = today();
-		const c = parent.createDiv({ cls: "st-yt-card" });
-		this.thumb(c, v);
-		c.createDiv({ cls: "st-yt-ct", text: v.title });
-		const m = c.createDiv({ cls: "st-yt-meta" });
-		m.createSpan({ text: v.publish ? `발행 ${md(v.publish)}` : "날짜 없음" });
-		for (const w of warnings(v, t)) m.createSpan({ cls: "st-yt-chip is-bad", text: w });
-		if (v.kind === "exp" && v.stage === "진행") {
-			const n = dayNumber(v, t);
-			if (n !== null) {
-				c.createDiv({ cls: "st-yt-prog" }).createEl("i", { attr: { style: `width:${Math.max(0, Math.min(100, (n / EXP_DAYS) * 100))}%` } });
-				c.createDiv({ cls: "st-tiny st-muted", text: `${n}일차 / ${EXP_DAYS} · 찍음 ${v.shots.filter((s) => s.done).length}/${v.shots.length}` });
-			}
-		}
-		this.draggable(c, v);
-		c.addEventListener("click", () => this.openDetail(v));
-	}
-
-	// ───────────────────────── ⓪-2 라인업 ─────────────────────────
-
-	private renderLineup(wrap: HTMLElement): void {
-		const t = today();
-		const lay = wrap.createDiv({ cls: "st-yt-lu" });
-		const left = lay.createDiv();
-		left.createDiv({ cls: "st-small st-muted", text: `겹치는 기간 — 실험 시작 ~ ${EXP_DAYS}일 · 빨간 선 = 발행일 · 점선 = 오늘` });
-		const lu = lineup(this.videos);
-		const g = left.createDiv({ cls: "st-yt-gantt" });
-		if (!lu) g.createDiv({ cls: "st-faint st-pad", text: "시작일이 있는 실험이 없어요. 발행 달력에 놓으면 시작일이 생겨요." });
-		else {
-			const from = `${ymOf(lu.from < t ? lu.from : t)}-01`;
-			const toMonth = addMonths(ymOf(lu.to > t ? lu.to : t), 1);
-			const to = `${toMonth}-01`;
-			const span = Math.max(1, diffDays(from, to));
-			const pos = (iso: string) => (diffDays(from, iso) / span) * 100;
-			const gh = g.createDiv({ cls: "st-yt-gr is-head" });
-			gh.createDiv({ cls: "st-yt-lab", text: "실험 · 매일" });
-			const months = gh.createDiv({ cls: "st-yt-trk" });
-			for (let ym = ymOf(from); ym < toMonth; ym = addMonths(ym, 1)) months.createSpan({ cls: "st-yt-mon", text: `${Number(ym.slice(5))}월`, attr: { style: `left:${pos(`${ym}-01`)}%` } });
-			for (const r of lu.rows) {
-				const row = g.createDiv({ cls: "st-yt-gr" });
-				const lab = row.createDiv({ cls: "st-yt-lab st-ellipsis" });
-				lab.appendText(r.video.title);
-				lab.createSpan({ cls: "st-faint st-tiny", text: ` ${r.video.dailyMin ?? "?"}분` });
-				const trk = row.createDiv({ cls: "st-yt-trk" });
-				trk.createDiv({ cls: "st-yt-now", attr: { style: `left:${pos(t)}%` } });
-				const bar = trk.createDiv({ cls: `st-yt-bar s-${EXP_STAGES.indexOf(r.video.stage as never)}${r.tight ? " is-tight" : ""}`, text: r.video.stage, attr: { style: `left:${pos(r.start)}%;width:${(EXP_DAYS / span) * 100}%` } });
-				tip(bar, `${r.video.title}\n${r.start} → ${r.end}${r.video.publish ? `\n발행 ${r.video.publish}` : ""}${r.tight ? `\n편집 5일이 안 남아요` : ""}`);
-				if (r.video.publish) trk.createDiv({ cls: "st-yt-pub", attr: { style: `left:${pos(r.video.publish)}%` } });
-				row.addEventListener("click", () => this.openDetail(r.video));
-			}
-		}
-		left.createDiv({ cls: "st-tiny st-muted", text: "발행일까지 편집 5일이 안 남으면 막대가 빨갛게. 시작일은 상세나 발행 달력에서 바꿔요." });
-
-		const side = lay.createDiv({ cls: "st-yt-bal" });
-		const load = dailyLoad(this.videos);
-		const ls = this.sec(side, "하루 부담 (아이디어·기획·진행 실험 합계)");
-		const big = ls.createDiv({ cls: `st-yt-load${load.max > LOAD_WARN_MIN ? " is-warn" : ""}` });
-		big.appendText(load.max ? `${Math.floor(load.max / 60)}시간 ${load.max % 60}분` : "—");
-		if (load.day) big.createSpan({ cls: "st-tiny st-muted", text: ` ${md(load.day)} 기준` });
-		ls.createDiv({ cls: "st-tiny st-muted", text: `가장 많이 겹치는 날 기준. ${LOAD_WARN_MIN / 60}시간을 넘으면 경고 — 시작일을 미루거나 서랍으로. 매일 드는 시간이 비어 있는 실험은 빠져요.` });
-
-		const bs = this.sec(side, "");
-		const bh = bs.querySelector("h4")!;
-		bh.empty();
-		const pv = bh.createEl("button", { cls: "st-btn is-sm is-ghost", text: "‹", attr: { type: "button" } });
-		bh.appendText(` 기둥 균형 · ${ymLabel(this.luMonth)} 발행 `);
-		const nx = bh.createEl("button", { cls: "st-btn is-sm is-ghost", text: "›", attr: { type: "button" } });
-		pv.addEventListener("click", () => ((this.luMonth = addMonths(this.luMonth, -1)), this.host.rerender()));
-		nx.addEventListener("click", () => ((this.luMonth = addMonths(this.luMonth, 1)), this.host.rerender()));
-		const bal = pillarBalance(this.videos, this.luMonth);
-		const max = Math.max(1, ...bal.map((x) => x[1]));
-		bal.forEach(([k, n], i) => {
-			const r = bs.createDiv({ cls: "st-yt-barrow" });
-			r.createSpan({ text: k });
-			r.createEl("i", { cls: `p-${i}`, attr: { style: `width:${(n / max) * 100}%` } });
-			r.createSpan({ cls: n || i === 3 ? "" : "st-bad", text: String(n) });
-		});
-		bs.createDiv({ cls: "st-tiny st-muted", text: "기둥은 기획서에서 골라요. 한쪽으로 쏠리면 보여요." });
-
-		const ss = slotStatus(this.videos, this.luMonth, this.plugin.settings.youtube.publishDays);
-		const sl = this.sec(side, `${Number(this.luMonth.slice(5))}월 슬롯 기획 상태`);
-		const p = sl.createDiv({ cls: "st-small" });
-		p.appendText(`발행 자리 ${ss.slots} · 놓인 영상 ${ss.videos} · 기획 완료 ${ss.ready} · 기획 중 ${ss.planning} · 아이디어 ${ss.idea} · `);
-		p.createEl("b", { cls: ss.empty ? "st-bad" : "", text: `빈자리 ${ss.empty}` });
-	}
-}
-
-// ───────────────────────── ③ 영상 상세 ─────────────────────────
-
-class VideoModal extends Modal {
-	onClosed: () => void = () => undefined;
-
-	constructor(
-		app: App,
-		private yt: YoutubeScreen,
-		private v: Video,
-	) {
-		super(app);
-	}
-
-	/** The screen reloaded: show the fresh note. */
-	sync(videos: Video[]): void {
-		const nv = videos.find((x) => x.path === this.v.path) ?? videos.find((x) => x.id && x.id === this.v.id);
-		if (!nv) return void this.close();
-		this.v = nv;
-		this.render();
-	}
-
-	onOpen(): void {
-		this.modalEl.addClass("mylogs-studio-modal", "st-yt-modal");
-		this.render();
-	}
-
-	onClose(): void {
-		this.contentEl.empty();
-		this.onClosed();
-	}
-
-	private get plugin() {
-		return this.yt.host.plugin;
-	}
-
-	private async write(fn: () => Promise<unknown>): Promise<void> {
-		const host = this.yt.host;
-		host.hush(2500);
-		try {
-			await fn();
-		} catch (e) {
-			err(e);
-		}
-		await host.refresh();
-	}
-
-	private render(): void {
-		const v = this.v;
-		const t = today();
-		const el = this.contentEl;
-		el.empty();
-		this.setTitle(v.title);
-		const g = el.createDiv({ cls: "st st-yt st-yt-detail" });
-		const left = g.createDiv();
-		const th = left.createDiv({ cls: `st-yt-thumb k-${v.kind} is-big${v.thumbnail ? "" : " is-empty"}` });
-		if (v.thumbnail) th.createEl("img", { attr: { src: v.thumbnail, alt: "", draggable: "false" } });
-		else drawPlaceholder(th, v, t);
-		const tb = left.createDiv({ cls: "st-row st-wrap" });
-		const gen = tb.createEl("button", { cls: "st-btn is-sm", text: "✦ 만들기 (다음에)", attr: { type: "button" } });
-		gen.disabled = true;
-		const pick = tb.createEl("button", { cls: "st-btn is-sm", text: "파일에서 고르기", attr: { type: "button" } });
-		pick.addEventListener("click", () => void this.yt.pickThumbnail(v));
-
-		const kv = left.createEl("dl", { cls: "st-yt-kv" });
-		const row = (k: string) => {
-			kv.createEl("dt", { text: k });
-			return kv.createEl("dd");
-		};
-		const kind = row("종류");
-		kind.createSpan({ cls: `st-yt-chip k-${v.kind}`, text: `● ${KIND_LABEL[v.kind]}` });
-		kind.appendText(` ${v.id}`);
-		const st = row("단계");
-		const sel = st.createEl("select", { cls: "dropdown" });
-		for (const s of stagesOf(v.kind)) sel.createEl("option", { value: s, text: s });
-		if (!stagesOf(v.kind).includes(v.stage)) sel.createEl("option", { value: v.stage, text: v.stage });
-		sel.value = v.stage;
-		sel.addEventListener("change", () => void this.write(() => setFields(this.plugin, v.path, { stage: sel.value })));
-		const n = v.kind === "exp" && v.stage === "진행" ? dayNumber(v, t) : null;
-		if (n !== null) st.createEl("b", { text: ` ${n}일차 / ${EXP_DAYS}` });
-		const date = (k: string, value: string, on: (x: string) => void) => {
-			const d = row(k);
-			const i = d.createEl("input", { attr: { type: "date" } });
-			i.value = value;
-			i.addEventListener("change", () => on(i.value));
-			if (value) d.createSpan({ cls: "st-tiny st-muted", text: ` ${WEEK(value)}` });
-			return d;
-		};
-		date("발행일", v.publish, (x) => void this.yt.applyPublish(v, x));
-		if (v.kind === "exp") {
-			const s = date("시작", v.start, (x) => void this.write(() => setFields(this.plugin, v.path, { start: x })));
-			if (v.start) s.createSpan({ cls: "st-tiny st-muted", text: ` → 끝 ${md(addDays(v.start, EXP_DAYS - 1))}` });
-			const p = date("기획 마감", v.planBy, (x) => void this.write(() => setFields(this.plugin, v.path, { plan_by: x })));
-			if (v.planBy) p.createSpan({ cls: v.planBy < t && ["아이디어", "기획"].includes(v.stage) ? "st-bad st-tiny" : "st-tiny st-muted", text: v.stage === "아이디어" ? "" : " ✓" });
-			const dm = row("매일");
-			const ni = dm.createEl("input", { cls: "st-yt-num", attr: { type: "number", min: "0", step: "5" } });
-			ni.value = v.dailyMin === null ? "" : String(v.dailyMin);
-			dm.appendText(" 분");
-			ni.addEventListener("change", () => void this.write(() => setFields(this.plugin, v.path, { daily_min: ni.value.trim() ? String(Math.round(Number(ni.value))) : "" })));
-			if (v.pillar) row("기둥").setText(v.pillar);
-			if (v.clips) row("Drive").createSpan({ cls: "st-small st-muted", text: v.clips.replace(/^.*?내 드라이브\//, "") });
-		}
-		const yt = row("유튜브");
-		const yi = yt.createEl("input", { cls: "st-search", attr: { type: "url", placeholder: "공개 뒤 영상 주소" } });
-		yi.value = v.youtube;
-		yi.addEventListener("change", () => void this.write(() => setFields(this.plugin, v.path, { youtube: yi.value.trim() })));
-		const btns = left.createDiv({ cls: "st-row st-wrap" });
-		const open = btns.createEl("button", { cls: "st-btn is-sm", text: "노트 열기", attr: { type: "button" } });
-		open.addEventListener("click", () => {
-			this.close();
-			void openPath(this.plugin, v.path);
-		});
-		const plan = btns.createEl("button", { cls: "st-btn is-sm", text: "기획실에서 열기", attr: { type: "button" } });
-		plan.addEventListener("click", () => {
-			this.close();
-			this.yt.openPlan(v);
-		});
-		if (/^https?:\/\//.test(v.youtube)) {
-			const go = btns.createEl("button", { cls: "st-btn is-sm", text: "영상 보기", attr: { type: "button" } });
-			go.addEventListener("click", () => window.open(v.youtube));
-		}
-
-		const right = g.createDiv();
-		const sec = (label: string) => {
-			const s = right.createDiv({ cls: "st-yt-sec" });
-			s.createEl("h4", { text: label });
-			return s;
-		};
-		if (v.kind === "exp") sec("가설").createDiv({ cls: v.sec[SEC.hypo] ? "" : "st-faint", text: v.sec[SEC.hypo] || "비어 있음 — 기획실 ③ 기획서" });
-		else sec("하고 싶은 말").createDiv({ cls: v.sec[SEC.say] ? "" : "st-faint", text: v.sec[SEC.say] || "비어 있음" });
-		this.yt.storyboard(right, v, false);
-		if (v.kind === "exp") {
-			const retro = retroEntries(v.sec[SEC.retro] ?? "").slice(0, 3);
-			const rs = sec("회고 (최근 3개)");
-			if (!retro.length) rs.createDiv({ cls: "st-faint st-small", text: "아직 없어요." });
-			for (const r of retro) {
-				const d = rs.createDiv({ cls: "st-yt-tl" });
-				d.createSpan({ cls: "st-muted", text: md(r.date) || r.date });
-				d.createSpan({ text: r.text });
-			}
-		}
-		const cs = sec("체크");
-		const ws = warnings(v, t);
-		for (const c of planChecks(v)) {
-			const d = cs.createDiv({ cls: `st-yt-tl ${c.ok ? "is-ok" : c.required ? "is-bad" : "is-warn"}` });
-			d.createSpan({ text: c.ok ? "✓" : c.required ? "✕" : "!" });
-			d.createSpan({ text: `${c.label}${c.note ? ` · ${c.note}` : ""}` });
-		}
-		for (const w of ws) {
-			const d = cs.createDiv({ cls: "st-yt-tl is-bad" });
-			d.createSpan({ text: "✕" });
-			d.createSpan({ text: w });
-		}
-	}
-}
-
-const WEEK = (iso: string) => `(${"일월화수목금토"[weekdayOf(iso)]})`;
-
-/** `## 회고` → `### YYYY-MM-DD` entries, newest first. */
-function retroEntries(sec: string): { date: string; text: string }[] {
-	const out: { date: string; text: string }[] = [];
-	let cur: { date: string; text: string } | null = null;
-	for (const l of sec.split("\n")) {
-		const h = /^###\s+(.+?)\s*$/.exec(l);
-		if (h) {
-			cur = { date: h[1], text: "" };
-			out.push(cur);
-		} else if (cur && l.trim() && !/^\s*[-*]\s+파일:/.test(l)) cur.text += `${cur.text ? " " : ""}${l.replace(/^\s*[-*]\s+/, "").trim()}`;
-	}
-	return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
 // ───────────────────────── a small choice modal ─────────────────────────

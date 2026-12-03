@@ -14578,3 +14578,30 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .is-mobile .wj-modal .wj-mgrid, .is-mobile .wj .wj-two { grid-template-columns: 1fr; }
 .is-mobile .wj .wj-dhead { flex-direction: column; }
 .wj .wj-cov .wj-ph-rec { display: none; }
+
+/* Wake Up Jake v2 (0.69.0): 기획 한 장 · 필수 장면 보드 · 기록 · 편집 */
+.wj .st-yt-gate.st-row { display: flex; gap: 4px 12px; margin-top: 6px; }
+.wj .st-yt-gate .is-ok { color: var(--yt-ok); } .wj .st-yt-gate .is-bad { color: var(--yt-bad); }
+.wj .wj-brief-top { margin: 10px 0 6px; gap: 8px; align-items: center; }
+.wj .st-yt-qa-box { margin: 6px 0; }
+.wj .st-yt-qa-box > summary { cursor: pointer; padding: 4px 0; }
+.wj .wj-lab { gap: 8px; align-items: flex-start; margin-top: 4px; }
+.wj .wj-lab-k { flex: 0 0 64px; padding-top: 4px; }
+.wj .wj-shots { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.wj .wj-shot { gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; background: var(--background-secondary); }
+.wj .wj-shot.is-done { opacity: .6; }
+.wj .wj-pf { margin-bottom: 8px; }
+.wj .wj-req { margin: 8px 0 4px; }
+.wj .wj-req-h { align-items: center; gap: 8px; }
+.wj .wj-req-h .wj-group-h { margin: 10px 0 6px; }
+.wj .wj-req-frames { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.wj .wj-req.is-small .wj-req-frames { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.wj .wj-req.is-small .st-yt-ft { font-size: 11.5px; }
+.wj .st-yt-frame.is-due { outline: 2px solid var(--interactive-accent); outline-offset: 3px; border-radius: 6px; }
+.wj .wj-due { margin-left: auto; font-size: 10.5px; font-weight: 700; color: var(--interactive-accent); }
+.wj .wj-aim { background: var(--background-secondary); border-radius: 8px; padding: 8px 12px; }
+.wj .wj-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 10px 0; align-items: start; }
+.wj .wj-part { background: var(--background-secondary); border-radius: 8px; padding: 6px 8px 10px; min-width: 0; }
+.wj .wj-part.is-loose { opacity: .85; border: 1px dashed var(--background-modifier-border); }
+.wj .wj-clips.is-one { grid-template-columns: minmax(0, 1fr); }
+.wj .wj-ctl { gap: 4px; margin: 2px 0 10px; align-items: center; }

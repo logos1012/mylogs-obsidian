@@ -124,7 +124,7 @@ export interface MyLogsSettings {
 	studioAiHash: Record<string, string>;
 	/** 콘텐츠 스튜디오 connections that are not secret (keys, webhook addresses, and x-studio-key stay in this device's local storage). */
 	studio: { s3Bucket: string; s3Region: string; s3Prefix: string };
-	/** 콘텐츠 스튜디오 「유튜브」 tab: note folders and templates (vault paths), 발행 요일 hint (0 = 일), plan lengths, Higgsfield CLI. */
+	/** Wake Up Jake 스튜디오 (유튜브): note folders and templates (vault paths), 필수 장면 보드, 발행 요일 hint (0 = 일), plan lengths, Higgsfield CLI. */
 	youtube: YoutubeSettings;
 }
 
@@ -143,6 +143,8 @@ export interface YoutubeSettings {
 	target: number;
 	/** Higgsfield CLI (a node script). */
 	higgsfieldPath: string;
+	/** 필수 장면 보드 (one file for every 한 달 실험, PRD 「9-2」). */
+	requiredShots: string;
 	/** 2 = the 2026-12-04 rhythm (화·목, 동시 8) has been applied to saved settings once. */
 	rhythm?: number;
 }
@@ -158,6 +160,7 @@ export const DEFAULT_YOUTUBE: YoutubeSettings = {
 	planLeadDays: 7,
 	target: RHYTHM.target,
 	higgsfieldPath: "/opt/homebrew/bin/higgsfield",
+	requiredShots: `${YT_PROJECT}/99 작업실/필수 장면.md`,
 	rhythm: 2,
 };
 

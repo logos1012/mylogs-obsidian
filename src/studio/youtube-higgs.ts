@@ -1,5 +1,5 @@
 /**
- * Higgsfield CLI for storyboard frames (desktop only; loaded on first use like 루미's engine).
+ * Higgsfield CLI for the 필수 장면 board frames (desktop only; loaded on first use like 루미's engine).
  * `higgsfield generate create nano_banana_flash --aspect_ratio 16:9 --wait --json [--image <sb_ref>]`
  * with the prompt on stdin. The CLI is a node script (`#!/usr/bin/env node`), so PATH must reach node.
  */

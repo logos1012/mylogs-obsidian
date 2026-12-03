@@ -263,7 +263,7 @@ class ElementModal extends Modal {
 	private renderWakeUpJake(main: HTMLElement): void {
 		const box = main.createDiv({ cls: "fw3-ws-sec fw3-studio-box" });
 		box.createEl("h2", { text: "Wake Up Jake 스튜디오" });
-		box.createDiv({ cls: "fw3-small fw3-muted", text: "한 달 실험 카드 · 자유 주제 · 화·목 발행 달력. 카드를 누르면 기획 · 스토리보드 · 찍은 소스(미리보기 재생) · 기록 · 발행." });
+		box.createDiv({ cls: "fw3-small fw3-muted", text: "한 달 실험 카드 · 자유 주제 · 화·목 발행 달력. 카드를 누르면 기획 한 장 · 기록(회고 + 찍은 클립) · 편집(★ 클립을 시작 · 고비 · 결말에) · 발행. 필수 장면 보드." });
 		const b = box.createEl("button", { cls: "fw3-btn mod-cta", attr: { type: "button" } });
 		setIcon(b.createSpan({ cls: "fw3-ic" }), "clapperboard");
 		b.appendText("스튜디오 열기");
