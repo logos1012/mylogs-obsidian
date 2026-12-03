@@ -137,6 +137,11 @@ export const STUDY_CSS = `
 .mst-rng { margin-left: auto; font-size: 12px; color: var(--st-dim); white-space: nowrap; }
 .mst-item { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; line-height: 1.8; font-size: 15px; }
 .mst-item::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--st-acc); margin-top: 12px; flex: none; opacity: .8; }
+.mst-item.is-para { padding: 5px 0; line-height: 1.95; }
+.mst-item.is-para::before { display: none; }
+.mst-item.is-para { flex-direction: column; gap: 2px; padding: 8px 0; }
+.mst-item.is-para .mst-chips { justify-content: flex-start; max-width: none; margin-top: 0; }
+.mst-tldr-p + .mst-tldr-p { margin-top: 8px; }
 .mst-item.is-d1 { margin-left: 18px; }
 .mst-item.is-d2, .mst-item.is-d3 { margin-left: 36px; }
 .mst-tx { flex: 1; min-width: 0; }

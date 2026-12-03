@@ -9,8 +9,8 @@
 
 import { z } from "zod";
 import type { LumiTool, ToolCtx } from "./tools.ts";
-import { type MapNode, cleanRawText, parseMap, parseSource, sourcesIn } from "../study/model.ts";
-import { buildSummaryMarkdown } from "../study/summary.ts";
+import { type MapNode, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
+import { buildSummaryMarkdown, type ItemKind } from "../study/summary.ts";
 import { obsidianFs } from "../study/obsidian-fs.ts";
 import { archiveMap, listNotebooks, loadNotebook, mapPath, readSource, saveMap, writeSummary } from "../study/store.ts";
 
@@ -58,11 +58,19 @@ export const STUDY_TOOLS: LumiTool[] = [
 	{
 		name: "study_summary_write",
 		description:
-			"소스 노트의 「정리본」을 쓴다(원문·내 주석은 건드리지 않는다). 절(sections)마다 title·range(구간 표시)·items를 넣고, 항목마다 text(한 줄)와 refs(근거가 되는 원문 앵커, ^ 없이: t-905, p12-3, c7)를 준다. refs에 원문에 없는 앵커는 빠진다. 정리본에 형광펜 주석이 있으면 overwrite=true일 때만 덮어쓴다(표시가 사라진다는 걸 사용자에게 알린 뒤).",
+			"소스 노트의 「정리본」(꼼꼼한 리서치 보고서)을 쓴다. 원문·내 주석은 건드리지 않는다. tldr(핵심 요약: 여러 문단 가능, 줄바꿈으로 나눔)과 sections: 절마다 title · range(구간 표시) · items. 항목(item)은 text(한 문단, 길어도 된다)와 refs(근거가 되는 원문 앵커, ^ 없이: t-905, p12-3, c7), kind(p=문단 기본, li=목록, li2=목록 아래 목록). refs에 원문에 없는 앵커는 빠진다. 소스가 길면 절 몇 개씩 나눠서 여러 번 부른다: 첫 호출은 append 없이(정리본을 새로 씀), 이어서 append=true로 다음 절들을 덧붙인다(절 번호는 이어진다). 정리본에 형광펜 주석이 있으면 첫 호출에 overwrite=true가 있어야 덮어쓴다(표시가 사라진다는 걸 사용자에게 알린 뒤).",
 		shape: {
 			path: z.string(),
-			tldr: z.string(),
-			sections: z.array(z.object({ title: z.string(), range: z.string().optional(), items: z.array(z.object({ text: z.string(), refs: z.array(z.string()).optional() })) })),
+			tldr: z.string().optional(),
+			tldrLabel: z.string().optional(),
+			sections: z.array(
+				z.object({
+					title: z.string(),
+					range: z.string().optional(),
+					items: z.array(z.object({ text: z.string(), refs: z.array(z.string()).optional(), kind: z.enum(["p", "li", "li2"]).optional() })),
+				}),
+			),
+			append: z.boolean().optional(),
 			overwrite: z.boolean().optional(),
 		},
 		async run(ctx, a) {
@@ -72,15 +80,23 @@ export const STUDY_TOOLS: LumiTool[] = [
 			const { note } = await readSource(fs, path);
 			if (note.fm.type !== "study-source") throw new Error("Study 소스 노트(type: study-source)가 아니에요.");
 			if (!note.raw.length) throw new Error("원문이 비어 있어서 정리할 수 없어요.");
+			const append = !!a.append;
 			const inSummary = note.highlights.filter((h) => /^[ig]\d+$/.test(h.anchor)).length;
-			if (inSummary && !a.overwrite) throw new Error(`정리본에 형광펜 주석이 ${inSummary}개 있어요. 다시 만들면 본문 표시가 사라져요(질문과 답은 「내 주석」에 남아요). 사용자가 다시 만들자고 했을 때만 overwrite=true로 다시 불러 주세요.`);
-			const sections = (a.sections as { title: string; range?: string; items: { text: string; refs?: string[] }[] }[]).filter((s) => s.items?.length);
+			if (!append && inSummary && !a.overwrite) throw new Error(`정리본에 형광펜 주석이 ${inSummary}개 있어요. 다시 만들면 본문 표시가 사라져요(질문과 답은 「내 주석」에 남아요). 사용자가 다시 만들자고 했을 때만 overwrite=true로 다시 불러 주세요.`);
+			const sections = (a.sections as { title: string; range?: string; items: { text: string; refs?: string[]; kind?: ItemKind }[] }[]).filter((s) => s.items?.length);
 			if (!sections.length) throw new Error("절이 비어 있어요.");
-			const { md, dropped } = buildSummaryMarkdown(new Set(note.raw.map((r) => r.id)), new Map(note.raw.map((r) => [r.id, r.label])), { tldr: String(a.tldr ?? ""), sections });
-			await writeSummary(fs, path, md);
-			const n = parseSource((await fs.read(path)));
-			const items = n.sections.reduce((k, s) => k + s.items.length, 0);
-			return `「${note.title}」 정리본을 썼어요 (절 ${n.sections.length}개, 항목 ${items}개${dropped ? `, 원문에 없는 앵커 ${dropped}개는 뺐어요` : ""}).`;
+			const before = append ? note : null;
+			const built = buildSummaryMarkdown(
+				new Set(note.raw.map((r) => r.id)),
+				new Map(note.raw.map((r) => [r.id, r.label])),
+				{ tldr: String(a.tldr ?? ""), tldrLabel: a.tldrLabel ? String(a.tldrLabel) : undefined, sections },
+				{ sectionsBefore: before?.sections.length ?? 0, itemsBefore: before ? before.sections.reduce((k, s) => k + s.items.length, 0) + before.loose.length : 0, noTldr: append },
+			);
+			if (append) await fs.process(path, (t) => setFmField(appendToSection(t, "정리본", built.md.split("\n")), "status", STATUS_DONE));
+			else await writeSummary(fs, path, built.md);
+			const n = parseSource(await fs.read(path));
+			const total = n.sections.reduce((k, s) => k + s.items.length, 0);
+			return `「${note.title}」 정리본을 ${append ? "이어 썼어요" : "썼어요"} (이번 절 ${built.sections}개 · 항목 ${built.items}개, 전체 절 ${n.sections.length}개 · 항목 ${total}개${built.dropped ? `, 원문에 없는 앵커 ${built.dropped}개는 뺐어요` : ""}).`;
 		},
 	},
 	{

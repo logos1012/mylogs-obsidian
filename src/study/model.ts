@@ -500,7 +500,7 @@ function ensureAnnotations(text: string): string {
 	return sectionSpans(text.split("\n")).some((s) => s.name === "내 주석") ? text : `${text.replace(/\s+$/, "")}\n\n## 내 주석\n`;
 }
 
-function appendToSection(text: string, name: string, add: string[]): string {
+export function appendToSection(text: string, name: string, add: string[]): string {
 	const lines = text.split("\n");
 	const sp = sectionSpans(lines).find((s) => s.name === name);
 	if (!sp) return `${text.replace(/\s+$/, "")}\n\n## ${name}\n${add.join("\n")}\n`;

@@ -474,7 +474,7 @@ function refChips(parent: HTMLElement, refs: { id: string; label: string }[], h:
 }
 
 function itemRow(parent: HTMLElement, it: SumItem, d: DocState, h: Handlers): void {
-	const row = div(parent, `mst-item${it.depth ? ` is-d${it.depth}` : ""}`);
+	const row = div(parent, `mst-item${it.depth ? ` is-d${it.depth}` : ""}${it.bullet ? "" : " is-para"}`);
 	row.id = `it-${it.id}`;
 	row.dataset.anchor = it.id;
 	const tx = div(row, "mst-tx");
@@ -518,9 +518,11 @@ function sumView(host: HTMLElement, s: UiState, h: Handlers): void {
 	div(doc, "mst-h1", n.title || d.name);
 	if (n.tldr) {
 		const t = div(doc, "mst-tldr");
-		div(t, "mst-tldr-l", "한 줄 요약");
-		const body = div(t);
-		renderInline(body, n.tldr.replace(/^\*\*한 줄 요약\*\*\s*/, ""));
+		const lab = /^\*\*([^*]+)\*\*\s*/.exec(n.tldr);
+		div(t, "mst-tldr-l", lab ? lab[1] : "요약");
+		for (const para of n.tldr.replace(/^\*\*[^*]+\*\*\s*/, "").split(/\n+/)) {
+			if (para.trim()) renderInline(div(t, "mst-tldr-p"), para);
+		}
 	}
 	whereChips(doc, s, h);
 	for (const it of n.loose) itemRow(doc, it, d, h);
