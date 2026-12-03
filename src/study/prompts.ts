@@ -125,3 +125,29 @@ export function buildDiagramPrompt(o: { notebookTitle: string; notebookPath: str
 		"이 자리의 정리본 문단과 그 근거 원문을 읽고, 도식을 SVG로 그려 study_image_add 도구로 넣는다.",
 	].join("\n");
 }
+
+export type StudioMake = "cards" | "quiz" | "brief";
+
+export const STUDIO_INSTRUCTIONS = `${STUDY_INSTRUCTIONS}
+
+스튜디오 학습 자료를 만들 때:
+- 대상 소스의 정리본을 훑어 큰 줄기를 잡은 뒤, 자료의 근거가 되는 원문은 study_raw(앵커 앞뒤)로 읽는다. 정리본만 보고 쓰지 않는다.
+- 결과는 study_studio_write 도구로 저장한다(한 번 호출). 파일을 직접 쓰지 않는다. source에는 소스 노트 경로를, notebook에는 노트북 폴더 경로를 그대로 넣는다.
+- 소스에 있는 내용만. 새 사실, 숫자, 의견을 더하지 않는다. 발언이나 회사 주장은 그렇게 밝히고, 예측은 예측이라고 쓴다. 모든 항목에 근거 원문 앵커(refs)를 하나 이상 넣는다(실제로 읽은 원문 줄의 앵커).
+- 한국어로, 영어 용어와 고유명사는 원어를 그대로 쓴다.
+- 플래시카드(cards): 15~25장. 앞면 q는 한 문장 질문이나 용어, 뒷면 a는 1~3문장. 암기할 가치가 있는 것(주장과 이유, 핵심 숫자와 누가 말했는지, 용어 정의, 비교, 단계)만. 같은 내용을 반복하지 않는다. 쉬운 것부터 어려운 것 순.
+- 퀴즈(quiz): 8~12문제, 보기 4개, 정답 하나(번호는 0부터, 정답 위치를 골고루). 틀린 보기도 소스에 나오는 개념이나 흔한 오해에서 가져와 그럴듯하게. 해설(why)은 한두 문장에 소스의 표현을 짧게 인용. 단순 암기보다 이해를 묻는 문제를 절반 이상.
+- 브리핑(brief): 한두 쪽 분량의 마크다운 문서. 구성: \`## 한 줄 결론\`, \`## 이야기 흐름\`(번호 목록 5~8개), \`## 핵심 주장과 근거\`, \`## 숫자와 사실 (누가 말했는지 표시)\`, \`## 용어\`, \`## 자주 묻는 질문\`(질문과 답 5개), \`## 더 생각해 볼 것\`(소스가 답하지 않은 질문 3개). 문장 끝에 [[소스이름#^앵커|라벨]] 근거를 단다.
+- 끝나면 한 문장으로 무엇을 만들었는지만 말한다.`;
+
+export function buildStudioPrompt(o: { kind: StudioMake; notebookTitle: string; notebookPath: string; sources: { path: string; title: string }[] }): string {
+	const label = { cards: "플래시카드", quiz: "퀴즈", brief: "브리핑" }[o.kind];
+	const many = o.sources.length > 1;
+	return [
+		`[Study] 노트북: ${o.notebookTitle} (${o.notebookPath})`,
+		many ? `대상 소스 ${o.sources.length}개(소스마다 따로 ${label} 하나씩 만든다. 한 번에 한 소스, 도구를 소스 수만큼 부른다):` : "대상 소스:",
+		...o.sources.map((s) => `- ${s.path} (${s.title})`),
+		"",
+		`위 지침대로 ${label}를 만들어 study_studio_write로 저장한다.`,
+	].join("\n");
+}

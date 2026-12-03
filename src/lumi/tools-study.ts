@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { LumiTool, ToolCtx } from "./tools.ts";
 import { textBlocks } from "../study/import.ts";
 import { runResearch, MAX_MINUTES } from "../study/research.ts";
+import { type Ref, buildBriefMd, buildCardsMd, buildQuizMd, writeStudio } from "../study/studio.ts";
 import { Platform } from "obsidian";
 import { type MapNode, rawAround, rawSearch, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
 import { buildSummaryMarkdown, type ItemKind } from "../study/summary.ts";
@@ -48,6 +49,54 @@ let asideAccount = "";
 const bump = (v: string) => String((Number(v) || 1) + 1);
 
 export const STUDY_TOOLS: LumiTool[] = [
+	{
+		name: "study_studio_write",
+		description:
+			"스튜디오 학습 자료(플래시카드 · 퀴즈 · 브리핑)를 노트북의 03 스튜디오/에 저장한다. notebook은 노트북 폴더 경로, kind는 cards | quiz | brief, title은 자료 이름(예: 소스 이름), source는 근거가 되는 소스 노트 경로(refs 앵커는 이 소스의 원문에서 찾는다). cards: 카드마다 q(질문) · a(답) · refs(근거 원문 앵커, ^ 없이). quiz: 문제마다 q · options(보기 4개) · answer(정답 번호, 0부터) · why(해설) · refs. brief: markdown(브리핑 문서 전체). 소스의 원문에 있는 내용만 쓰고, 원문에 없는 앵커는 빠진다.",
+		shape: {
+			notebook: z.string(),
+			kind: z.enum(["cards", "quiz", "brief"]),
+			title: z.string(),
+			source: z.string(),
+			cards: z.array(z.object({ q: z.string(), a: z.string(), refs: z.array(z.string()).optional() })).optional(),
+			quiz: z.array(z.object({ q: z.string(), options: z.array(z.string()), answer: z.number(), why: z.string(), refs: z.array(z.string()).optional() })).optional(),
+			markdown: z.string().optional(),
+		},
+		async run(ctx, a) {
+			const nb = underStudy(ctx, String(a.notebook)).replace(/\/+$/, "");
+			const fs = obsidianFs(ctx.host.app);
+			const info = (await listNotebooks(fs, root(ctx))).find((n) => n.path === nb);
+			if (!info) throw new Error(`노트북을 찾지 못했어요: ${nb}`);
+			const srcPath = underStudy(ctx, String(a.source));
+			if (!fs.exists(srcPath)) throw new Error(`소스 노트를 찾지 못했어요: ${srcPath}`);
+			const { note } = await readSource(fs, srcPath);
+			const noteName = srcPath.replace(/\.md$/, "").split("/").pop()!;
+			const labels = new Map(note.raw.map((r) => [r.id, r.label]));
+			const refsOf = (list?: string[]): Ref[] => (list ?? []).map((x) => x.replace(/^\^/, "")).filter((x) => labels.has(x)).slice(0, 3).map((id) => ({ note: noteName, id, label: labels.get(id)! }));
+			const title = line(String(a.title)).slice(0, 80) || noteName;
+			const created = ctx.today;
+			let text: string;
+			let n: number;
+			if (a.kind === "cards") {
+				const cards = ((a.cards as { q: string; a: string; refs?: string[] }[] | undefined) ?? []).filter((c) => c.q?.trim() && c.a?.trim());
+				if (cards.length < 3) throw new Error("카드는 3장 이상 필요해요.");
+				text = buildCardsMd({ title, source: noteName, created, cards: cards.map((c) => ({ q: c.q, a: c.a, refs: refsOf(c.refs) })) });
+				n = cards.length;
+			} else if (a.kind === "quiz") {
+				const items = ((a.quiz as { q: string; options: string[]; answer: number; why: string; refs?: string[] }[] | undefined) ?? []).filter((x) => x.q?.trim() && x.options?.length >= 2 && Number.isInteger(x.answer) && x.answer >= 0 && x.answer < x.options.length);
+				if (items.length < 3) throw new Error("문제는 3개 이상, 보기는 2개 이상, 정답 번호는 보기 안이어야 해요.");
+				text = buildQuizMd({ title, source: noteName, created, items: items.map((x) => ({ q: x.q, options: x.options, answer: x.answer, why: x.why ?? "", refs: refsOf(x.refs) })) });
+				n = items.length;
+			} else {
+				const md = String(a.markdown ?? "").trim();
+				if (md.length < 200) throw new Error("브리핑 본문(markdown)이 너무 짧아요.");
+				text = buildBriefMd({ title, source: noteName, created, markdown: md });
+				n = 1;
+			}
+			const path = await writeStudio(fs, nb, a.kind as "cards" | "quiz" | "brief", title, text);
+			return `스튜디오에 저장했어요: ${path} (${n}${a.kind === "brief" ? "문서" : "개"})`;
+		},
+	},
 	{
 		name: "study_raw",
 		description:

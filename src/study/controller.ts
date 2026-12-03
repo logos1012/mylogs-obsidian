@@ -8,11 +8,13 @@ import { type ChatMsg, type DocTab, type Handlers, type NumberedHighlight, type 
 import { chooseOne, closeMenu, closeTopModal, confirmBox, hasModal, openMenu, openModal, promptText, toast } from "./dialogs.ts";
 import { type ImportResult, baseName, extOf, htmlBlocks, htmlTitle, importFile, kindOfFile, textBlocks } from "./import.ts";
 import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, placeLabel, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
-import { DEFAULT_FOLLOW, DEFAULT_QUESTION, DIAGRAM_INSTRUCTIONS, STUDY_CHAT_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildDiagramPrompt, buildSummaryPrompt } from "./prompts.ts";
+import { DEFAULT_FOLLOW, DEFAULT_QUESTION, DIAGRAM_INSTRUCTIONS, STUDIO_INSTRUCTIONS, STUDY_CHAT_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildStudioPrompt, buildDiagramPrompt, buildSummaryPrompt } from "./prompts.ts";
 import { isImage, prepareImage } from "./image.ts";
 import { addLink, createThought, loadDash, removeLink, setCover } from "./dash.ts";
 import { renderDash } from "./dash-render.ts";
 import { openSourceBrowser } from "./browser.ts";
+import { type StudioItem, type StudioKind, KIND_LABEL, listStudio, parseCards, parseQuiz } from "./studio.ts";
+import { openCards, openMindmap, openQuiz } from "./studio-ui.ts";
 import {
 	type NotebookInfo,
 	type StudyFs,
@@ -95,6 +97,9 @@ export class StudyController {
 			view: "dash",
 			dash: null,
 			coverUrl: null,
+			rightTab: "chat",
+			studio: [],
+			studioBusy: new Set(),
 			ui: this.loadUi(),
 			notebooks: [],
 			nb: null,
@@ -344,6 +349,7 @@ export class StudyController {
 		try {
 			const d = await loadDash(this.host.fs, nb);
 			if (this.s.nb !== nb) return;
+			this.s.studio = await listStudio(this.host.fs, nb.info.path);
 			this.s.dash = d;
 			this.s.coverUrl = d.cover ? this.host.resourceUrl(d.cover) : null;
 		} catch (e) {
@@ -733,6 +739,54 @@ export class StudyController {
 		}
 		this.s.summarizing.delete(path);
 		await this.refreshFromVault();
+		this.renderRight();
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// 스튜디오
+	// ----------------------------------------------------------------------------------------
+
+	private async studioMake(kind: StudioKind): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb || this.s.studioBusy.has(kind)) return;
+		const paths = this.s.scope === "this" ? (this.s.doc ? [this.s.doc.path] : []) : this.scopePaths();
+		if (!paths.length) return toast("대상 소스를 먼저 열거나 체크해 주세요.");
+		const list = sourcesIn(nb.tree);
+		const sources = paths.slice(0, 6).map((p) => ({ path: p, title: list.find((x) => x.path === p)?.name ?? nameOf(p) }));
+		if (paths.length > sources.length) toast("한 번에 소스 6개까지 만들어요. 앞의 6개로 만들게요.");
+		this.s.studioBusy.add(kind);
+		this.renderRight();
+		const label = KIND_LABEL[kind];
+		const um = { id: mid(), role: "user" as const, text: `${label} 만들기 · ${sources.map((x) => x.title).join(", ")}` };
+		this.s.chat.push(um);
+		try {
+			const text = await this.runEngine(buildStudioPrompt({ kind, notebookTitle: nb.info.title, notebookPath: nb.info.path, sources }), "study", label + "를 만드는 중…", STUDIO_INSTRUCTIONS);
+			this.reply(um.id, { id: mid(), role: "ai", text: text || label + "를 만들었어요." });
+			toast(label + "를 만들었어요. 스튜디오 탭에서 열 수 있어요.");
+		} catch (e) {
+			this.reply(um.id, { id: mid(), role: "error", text: label + "를 만들지 못했어요: " + (e instanceof Error ? e.message : String(e)) });
+		}
+		this.s.studioBusy.delete(kind);
+		this.s.studio = await listStudio(this.host.fs, nb.info.path);
+		this.renderRight();
+	}
+
+	private async studioOpen(item: StudioItem): Promise<void> {
+		if (item.kind === "brief") return this.host.openFile(item.path);
+		let text = "";
+		try {
+			text = await this.host.fs.read(item.path);
+		} catch {
+			return toast("파일을 읽지 못했어요.");
+		}
+		if (item.kind === "cards") openCards(item, parseCards(text), this.h);
+		else openQuiz(item, parseQuiz(text), this.h);
+	}
+
+	private async studioDelete(item: StudioItem): Promise<void> {
+		if (!(await confirmBox({ title: "이 자료를 지울까요?", text: item.title + " (" + KIND_LABEL[item.kind] + ")를 휴지통으로 옮겨요.", ok: "지우기" }))) return;
+		await this.host.trash(item.path);
+		if (this.s.nb) this.s.studio = await listStudio(this.host.fs, this.s.nb.info.path);
 		this.renderRight();
 	}
 
@@ -1376,6 +1430,14 @@ export class StudyController {
 			unlinkNote: (t) => void self.unlinkNote(t),
 			pickCover: () => void self.pickCover(),
 			openMapView: (n) => void self.openMapView(n),
+			setRightTab: (t) => {
+				self.s.rightTab = t;
+				self.renderRight();
+			},
+			openMindmap: () => openMindmap(self.s, self.h),
+			studioMake: (kind) => void self.studioMake(kind),
+			studioOpen: (item) => void self.studioOpen(item),
+			studioDelete: (item) => void self.studioDelete(item),
 			openMapFile: () => self.s.nb && self.host.openFile(`${self.s.nb.info.path}/00 지식 체계도.md`),
 			toggleLeft: () => {
 				self.s.leftCollapsed = !self.s.leftCollapsed;

@@ -106,6 +106,7 @@ export function renderDash(el: HTMLElement, s: UiState, h: Handlers): void {
 	if (!d.tracks.length) div(prog.body, "mst-dim", "소스를 추가하면 여기에 진행이 보여요.");
 
 	const map = card(row1, "지식 체계", "", d.groups.length ? `묶음 ${d.groups.length}개` : "");
+	btn(map.head, h, "network", "mst-pill is-xs", "마인드맵", "", () => h.openMindmap());
 	iconBtn(map.head, h, "file-text", "지식 체계도 파일 열기", () => h.openMapFile(), "is-sm");
 	if (d.groups.length) {
 		const g = div(map.body, "mst-groups");

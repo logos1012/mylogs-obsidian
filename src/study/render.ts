@@ -28,6 +28,8 @@ import {
 	type TreeSource,
 } from "./model.ts";
 import type { DashData } from "./dash.ts";
+import type { StudioItem, StudioKind } from "./studio.ts";
+import { renderStudio } from "./studio-ui.ts";
 import type { NotebookData, NotebookInfo } from "./store.ts";
 
 export type DocTab = "sum" | "raw" | "notes";
@@ -68,6 +70,11 @@ export interface UiState {
 	/** Inside a notebook: the 대시보드 (전체를 보는 곳) or 공부 (읽고 묻는 곳). */
 	view: "dash" | "study";
 	dash: DashData | null;
+	/** The right column: the chat, or the 스튜디오 (마인드맵 · 브리핑 · 플래시카드 · 퀴즈). */
+	rightTab: "chat" | "studio";
+	studio: StudioItem[];
+	/** Kinds being made right now. */
+	studioBusy: Set<StudioKind>;
 	/** `cover:` of the hub as an address the page can load. */
 	coverUrl: string | null;
 	/** Sizes the user dragged: share of the 소스 panel in the left column (0.15~0.85), column widths in px. */
@@ -153,6 +160,12 @@ export interface Handlers {
 	unlinkNote(target: string): void;
 	pickCover(): void;
 	openMapView(n?: MapNode): void;
+	// studio
+	setRightTab(t: "chat" | "studio"): void;
+	openMindmap(): void;
+	studioMake(kind: StudioKind): void;
+	studioOpen(item: StudioItem): void;
+	studioDelete(item: StudioItem): void;
 	// chat
 	send(text: string): void;
 	clearCtx(): void;
@@ -800,11 +813,23 @@ export function renderRight(el: HTMLElement, s: UiState, h: Handlers): void {
 	el.replaceChildren();
 	el.classList.toggle("is-col", s.rightCollapsed);
 	const head = div(el, "mst-ph");
-	div(head, "mst-ph-t", "채팅");
+	if (s.rightCollapsed) div(head, "mst-ph-t", "채팅");
+	else {
+		const tabs = div(head, "mst-vtabs is-sm");
+		for (const [t, label, icon] of [["chat", "채팅", "message-square"], ["studio", "스튜디오", "sparkles"]] as const) {
+			const b = btn(tabs, h, icon, "mst-vtab" + (s.rightTab === t ? " is-on" : ""), label, "", () => h.setRightTab(t));
+			b.type = "button";
+			if (t === "chat" && s.running) span(b, "mst-vtab-n", String(s.running));
+		}
+	}
 	div(head, "mst-grow");
-	if (!s.rightCollapsed && s.chat.length) iconBtn(head, h, "eraser", "대화 지우기 (주석은 남아요)", () => h.clearChat());
+	if (!s.rightCollapsed && s.rightTab === "chat" && s.chat.length) iconBtn(head, h, "eraser", "대화 지우기 (주석은 남아요)", () => h.clearChat());
 	iconBtn(head, h, "panel-right", "패널 접기", () => h.toggleRight());
 	if (s.rightCollapsed) return;
+	if (s.rightTab === "studio") {
+		renderStudio(div(el, "mst-rbody mst-studio"), s, h);
+		return;
+	}
 	const body = div(el, "mst-rbody");
 	if (!s.canChat) {
 		const e = div(body, "mst-hint");
