@@ -2,6 +2,7 @@ import { App, PluginSettingTab, Setting } from "obsidian";
 import type MyLogsPlugin from "./main.ts";
 import { asSideMode, type SideMode } from "./side.ts";
 import { DEFAULT_S3_PREFIX, migrateS3Prefix } from "./studio/s3.ts";
+import { migrateRhythm, RHYTHM } from "./wakeupjake/model.ts";
 import { renderStudioSettings, renderYoutubeSettings } from "./studio/settings.ts";
 
 export interface SectionNames {
@@ -142,6 +143,8 @@ export interface YoutubeSettings {
 	target: number;
 	/** Higgsfield CLI (a node script). */
 	higgsfieldPath: string;
+	/** 2 = the 2026-12-04 rhythm (화·목, 동시 8) has been applied to saved settings once. */
+	rhythm?: number;
 }
 
 const YT_PROJECT = "05 Project Folders/개인/실험 영상 제작 체계 만들기";
@@ -150,11 +153,12 @@ export const DEFAULT_YOUTUBE: YoutubeSettings = {
 	talkFolder: `${YT_PROJECT}/01 초안/하고 싶은 말`,
 	expTemplate: `${YT_PROJECT}/99 작업실/15 템플릿/실험 노트.md`,
 	talkTemplate: `${YT_PROJECT}/99 작업실/15 템플릿/하고 싶은 말 노트.md`,
-	publishDays: [1, 3, 5],
+	publishDays: [...RHYTHM.publishDays],
 	spanDays: 35,
 	planLeadDays: 7,
-	target: 12,
+	target: RHYTHM.target,
 	higgsfieldPath: "/opt/homebrew/bin/higgsfield",
+	rhythm: 2,
 };
 
 export const DEFAULT_SETTINGS: MyLogsSettings = {
@@ -254,8 +258,10 @@ function mergeYoutube(y: Partial<YoutubeSettings> | undefined): YoutubeSettings 
 	const out = { ...DEFAULT_YOUTUBE, ...(y ?? {}) };
 	const days = Array.isArray(y?.publishDays) ? y!.publishDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : DEFAULT_YOUTUBE.publishDays;
 	const pos = (n: unknown, d: number) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : d);
-	return { ...out, publishDays: [...days], spanDays: pos(out.spanDays, 35), planLeadDays: pos(out.planLeadDays, 7), target: pos(out.target, 12) || 12 };
+	const merged = { ...out, publishDays: [...days], spanDays: pos(out.spanDays, 35), planLeadDays: pos(out.planLeadDays, 7), target: pos(out.target, DEFAULT_YOUTUBE.target) || DEFAULT_YOUTUBE.target };
+	return migrateRhythm(y, merged);
 }
+
 
 /** Saved settings from before 2026-10-28 still name the task section 「오늘 할 일」. */
 function migrateSections(x: SectionNames): SectionNames {

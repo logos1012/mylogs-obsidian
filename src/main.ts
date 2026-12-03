@@ -13,6 +13,7 @@ import { activateDiary, refreshDiaries, registerDiary } from "./diary/register.t
 import { refreshFlywheel, registerFlywheel } from "./flywheel/register.ts";
 import { registerStudio } from "./studio/register.ts";
 import { registerEnglish } from "./english/register.ts";
+import { registerWakeUpJake } from "./wakeupjake/register.ts";
 import { registerShop } from "./shop/register.ts";
 import { registerStudy } from "./study/register.ts";
 import { refreshShelf, registerShelf } from "./shelf/register.ts";
@@ -139,6 +140,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerFlywheel(this);
 		registerStudio(this);
 		registerEnglish(this);
+		registerWakeUpJake(this);
 		registerShop(this);
 		registerStudy(this);
 		registerShelf(this);

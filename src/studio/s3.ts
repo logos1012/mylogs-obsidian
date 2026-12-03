@@ -93,6 +93,38 @@ export async function sign(c: S3Config, req: { method: string; key: string; quer
 	return { url: `https://${host(c)}${path}${q ? `?${q}` : ""}`, headers: out };
 }
 
+/**
+ * Presigned GET (SigV4 query string): an address that opens one private object for `expires` seconds.
+ * Signed on this device with its own key — no server. `<video>`/`<img>` can load it directly.
+ * `hostName` overrides the virtual-host name (tests use AWS's documented example host).
+ */
+export async function presignGet(c: S3Config, key: string, o: { expires?: number; now?: Date; hostName?: string } = {}): Promise<string> {
+	const { amz, day } = stamp(o.now ?? new Date());
+	const hostName = o.hostName ?? host(c);
+	const scope = `${day}/${c.region}/s3/aws4_request`;
+	const query: Record<string, string> = {
+		"X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+		"X-Amz-Credential": `${c.accessKeyId}/${scope}`,
+		"X-Amz-Date": amz,
+		"X-Amz-Expires": String(Math.max(1, Math.min(604800, Math.round(o.expires ?? 3600)))),
+		"X-Amz-SignedHeaders": "host",
+	};
+	const q = Object.entries(query)
+		.map(([k, v]) => [uriEncode(k), uriEncode(v)])
+		.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+		.map(([k, v]) => `${k}=${v}`)
+		.join("&");
+	const path = "/" + uriEncode(key, true);
+	const canonical = ["GET", path, q, `host:${hostName}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+	const toSign = ["AWS4-HMAC-SHA256", amz, scope, await sha256(canonical)].join("\n");
+	let k = await hmac(enc.encode(`AWS4${c.secretAccessKey}`), day);
+	k = await hmac(k, c.region);
+	k = await hmac(k, "s3");
+	k = await hmac(k, "aws4_request");
+	const signature = hex(await hmac(k, toSign));
+	return `https://${hostName}${path}?${q}&X-Amz-Signature=${signature}`;
+}
+
 const MIME: Record<string, string> = {
 	jpg: "image/jpeg",
 	jpeg: "image/jpeg",

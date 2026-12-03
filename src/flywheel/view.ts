@@ -22,6 +22,7 @@ import { isPlaceholder } from "./ops.ts";
 import { addRecordLine, coverSrc, createElement, migrateFolders, nowHm, setDay, wheelRoot } from "./actions.ts";
 import { activateStudio } from "../studio/view.ts";
 import { activateEnglish } from "../english/view.ts";
+import { activateWakeUpJake } from "../wakeupjake/view.ts";
 import { loadScreen, markOf, type ElementStats, type ScreenData } from "./screen-data.ts";
 import { SOURCE_LABEL } from "./wheel.ts";
 import { openElementModal } from "./element-modal.ts";
@@ -291,6 +292,13 @@ export class FlywheelView extends ItemView {
 			en.appendText("영어 스튜디오");
 			en.createSpan({ cls: "fw3-faint", text: " 복습 · 물어보기 · 퀴즈 →" });
 			en.addEventListener("click", () => void activateEnglish(this.plugin, this.leaf));
+		}
+		if (e.workspace === "youtube") {
+			const wj = card.createEl("button", { cls: "fw3-studio-btn", attr: { type: "button" } });
+			setIcon(wj.createSpan({ cls: "fw3-ic" }), "clapperboard");
+			wj.appendText("Wake Up Jake 스튜디오");
+			wj.createSpan({ cls: "fw3-faint", text: " 실험 · 소스 · 발행 달력 →" });
+			wj.addEventListener("click", () => void activateWakeUpJake(this.plugin, this.leaf));
 		}
 		const foot = card.createDiv({ cls: "fw3-foot" });
 		const dots = foot.createDiv({ cls: "fw3-dots" });

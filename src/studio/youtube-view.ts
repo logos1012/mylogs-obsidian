@@ -13,6 +13,7 @@
 import { type App, Menu, Modal, moment, Notice, Platform, setIcon, Setting } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { tip } from "../ui/tip.ts";
+import { drawPlaceholder } from "../wakeupjake/thumb.ts";
 import { askForm, confirmDelete } from "../ui/modals.ts";
 import { ampAvailable } from "./amp-ai.ts";
 import { chooseFiles } from "./media.ts";
@@ -86,6 +87,10 @@ export interface YtScreenHost {
 	hush(ms?: number): void;
 	rerender(): void;
 	refresh(): Promise<void>;
+	/** The Wake Up Jake 스튜디오 opens videos in its own 상세 screen instead of the modal. */
+	open?(v: Video): void;
+	/** Rendered inside the Wake Up Jake 스튜디오 (no 「스튜디오로」 link). */
+	embedded?: boolean;
 }
 
 type Sub = "plan" | "lineup" | "cal" | "board";
@@ -202,6 +207,11 @@ export class YoutubeScreen {
 			});
 		}
 		nav.createDiv({ cls: "st-grow" });
+		if (!this.host.embedded) {
+			const wj = nav.createEl("button", { cls: "st-btn is-sm", text: "Wake Up Jake 스튜디오 →", attr: { type: "button" } });
+			tip(wj, "한 달 실험 카드 · 찍은 소스 · 화·목 발행 달력 (Flywheel F-12)");
+			wj.addEventListener("click", () => void import("../wakeupjake/view.ts").then((m) => m.activateWakeUpJake(this.plugin)));
+		}
 		nav.createSpan({ cls: "st-chip-k is-exp", text: "● 실험" });
 		nav.createSpan({ cls: "st-chip-k is-talk", text: "● 하고 싶은 말" });
 		if (this.busy) {
@@ -250,7 +260,7 @@ export class YoutubeScreen {
 	private thumb(parent: HTMLElement, v: Video, cls = ""): HTMLElement {
 		const t = parent.createDiv({ cls: `st-yt-thumb k-${v.kind}${v.thumbnail ? "" : " is-empty"} ${cls}` });
 		if (v.thumbnail) t.createEl("img", { attr: { src: v.thumbnail, alt: "", loading: "lazy", draggable: "false" } });
-		else t.createSpan({ cls: "st-tiny", text: "썸네일 없음" });
+		else drawPlaceholder(t, v, today(), true);
 		t.createSpan({ cls: "st-yt-dot" });
 		return t;
 	}
@@ -287,9 +297,17 @@ export class YoutubeScreen {
 	}
 
 	openDetail(v: Video): void {
+		if (this.host.open) return this.host.open(v);
 		this.modal = new VideoModal(this.plugin.app, this, v);
 		this.modal.onClosed = () => (this.modal = null);
 		this.modal.open();
+	}
+
+	/** Show `v` in the 기획 flow (the Wake Up Jake 상세 「기획」 tab sets this before `renderFlow`). */
+	select(v: Video, step?: number): void {
+		if (this.sel !== v.path) this.step = 0;
+		this.sel = v.path;
+		if (step !== undefined) this.step = step;
 	}
 
 	openPlan(v: Video): void {
@@ -321,7 +339,7 @@ export class YoutubeScreen {
 
 	// ───────────────────────── ⓪ 기획실 ─────────────────────────
 
-	private renderPlan(wrap: HTMLElement): void {
+	renderPlan(wrap: HTMLElement): void {
 		const grid = wrap.createDiv({ cls: "st-yt-plan" });
 		const pool = grid.createDiv({ cls: "st-yt-pool" });
 		this.renderThrow(pool);
@@ -427,7 +445,7 @@ export class YoutubeScreen {
 		return [v.thrown.length > 0, !!v.sec[SEC.written] || v.sources.length > 0, !!(v.sec[SEC.say] && v.sec[SEC.order]), v.shots.length > 0, !!tp.titles.trim(), planReady(v)];
 	}
 
-	private renderFlow(main: HTMLElement, v: Video): void {
+	renderFlow(main: HTMLElement, v: Video): void {
 		const head = main.createDiv({ cls: "st-row st-wrap st-yt-fhead" });
 		const title = head.createEl("input", { cls: "st-yt-title st-grow", attr: { type: "text", "aria-label": "제목" } });
 		title.value = v.title;
@@ -637,7 +655,7 @@ export class YoutubeScreen {
 
 	// ── ④ 찍을 장면 · 스토리보드 ──
 
-	private stepShots(body: HTMLElement, v: Video): void {
+	stepShots(body: HTMLElement, v: Video): void {
 		const top = body.createDiv({ cls: "st-row st-wrap" });
 		if (v.kind === "exp") {
 			const sug = top.createEl("button", { cls: "st-btn is-sm", text: "✦ 이 실험만의 장면 제안", attr: { type: "button" } });
@@ -897,7 +915,7 @@ export class YoutubeScreen {
 
 	// ───────────────────────── ① 발행 달력 ─────────────────────────
 
-	private renderCalendar(wrap: HTMLElement): void {
+	renderCalendar(wrap: HTMLElement): void {
 		const t = today();
 		const ys = this.plugin.settings.youtube;
 		const sum = monthSummary(this.videos, this.month, t);
@@ -1170,7 +1188,7 @@ class VideoModal extends Modal {
 		const left = g.createDiv();
 		const th = left.createDiv({ cls: `st-yt-thumb k-${v.kind} is-big${v.thumbnail ? "" : " is-empty"}` });
 		if (v.thumbnail) th.createEl("img", { attr: { src: v.thumbnail, alt: "", draggable: "false" } });
-		else th.createSpan({ cls: "st-tiny", text: "썸네일 없음" });
+		else drawPlaceholder(th, v, t);
 		const tb = left.createDiv({ cls: "st-row st-wrap" });
 		const gen = tb.createEl("button", { cls: "st-btn is-sm", text: "✦ 만들기 (다음에)", attr: { type: "button" } });
 		gen.disabled = true;

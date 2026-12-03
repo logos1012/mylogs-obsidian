@@ -112,3 +112,21 @@ test("youtube tools: create → set publish (dates planned) → plan → shots �
 	assert.match(list, /X-202612-01 \[실험 · 아이디어\] 아침 독서 · 발행 2027-01-13 · 시작 2026-12-07/);
 	await assert.rejects(tool("youtube_storyboard").run(ctx, { video: "X-202612-01", shot: "01", all: false }), /데스크톱/);
 });
+
+test("youtube_clip: list clips, set scene · ★ on one line", async () => {
+	const v = vault();
+	const ctx = { host: v.host, today: "2026-12-02" };
+	const path = `${v.host.settings.youtube.expFolder}/2027-01 만보 걷기.md`;
+	const note = `---\ntype: experiment\nid: X-202701-01\ntitle: 만보 걷기\nstage: 진행\n---\n# 만보 걷기\n\n## 클립 메모\n### 2027-01-19\n- 07:42 IMG_0412 — 출근길 (clip:: 20270119-074210/IMG_0412) (len:: 1:42)\n  - 설명: "출근길, 장면 3번용."\n\n## 발행\n`;
+	v.data.set(path, note);
+	const f = new api.TFile(path);
+	(v.host.app.vault.getAbstractFileByPath(v.host.settings.youtube.expFolder) ?? (await v.host.app.vault.createFolder(v.host.settings.youtube.expFolder), v.host.app.vault.getAbstractFileByPath(v.host.settings.youtube.expFolder))).children.push(f);
+	const nodes = v.host.app.vault.getAbstractFileByPath;
+	v.host.app.vault.getAbstractFileByPath = (p: string) => (p === path ? f : nodes(p));
+	const list = await tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "" });
+	assert.match(list, /20270119-074210\/IMG_0412 · 2027-01-19 07:42 · 1:42 · 설명 "출근길, 장면 3번용\."/);
+	const r = await tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "IMG_0412", scene: "3", pick: true });
+	assert.match(r, /장면 03 · ★ 편집에 씀/);
+	assert.match(v.data.get(path)!, /\(len:: 1:42\) \(scene:: 03\) \(pick:: 1\)\n  - 설명: "출근길, 장면 3번용\."/);
+	await assert.rejects(() => tool("youtube_clip").run(ctx, { video: "X-202701-01", clip: "IMG_9999", pick: true }));
+});

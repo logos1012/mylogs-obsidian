@@ -18,6 +18,7 @@ import { isPlaceholder } from "./ops.ts";
 import { addRecordLine, changeElement, coverSrc, IMAGE_EXT, renameElement, setCover, setDay, setElementGoals, todayIso } from "./actions.ts";
 import { activateStudio } from "../studio/view.ts";
 import { activateEnglish } from "../english/view.ts";
+import { activateWakeUpJake } from "../wakeupjake/view.ts";
 import { type ElementStats, loadScreen, markOf, type ScreenData } from "./screen-data.ts";
 import type { FlywheelElement } from "./model.ts";
 import {
@@ -143,6 +144,7 @@ class ElementModal extends Modal {
 		this.renderRecords(main, d, s);
 		if (e.workspace === "studio") this.renderStudio(main, s);
 		if (e.workspace === "english") this.renderEnglish(main);
+		if (e.workspace === "youtube") this.renderWakeUpJake(main);
 		this.renderInfo(main, e);
 		this.renderGoals(side, d, e);
 		this.renderMonth(side, d, e);
@@ -254,6 +256,20 @@ class ElementModal extends Modal {
 		b.addEventListener("click", () => {
 			this.close();
 			void activateEnglish(this.plugin);
+		});
+	}
+
+	/** `workspace: youtube` (콘텐츠 제작): 한 달 실험 · 자유 주제 영상과 찍은 소스는 Wake Up Jake 스튜디오에서. */
+	private renderWakeUpJake(main: HTMLElement): void {
+		const box = main.createDiv({ cls: "fw3-ws-sec fw3-studio-box" });
+		box.createEl("h2", { text: "Wake Up Jake 스튜디오" });
+		box.createDiv({ cls: "fw3-small fw3-muted", text: "한 달 실험 카드 · 자유 주제 · 화·목 발행 달력. 카드를 누르면 기획 · 스토리보드 · 찍은 소스(미리보기 재생) · 기록 · 발행." });
+		const b = box.createEl("button", { cls: "fw3-btn mod-cta", attr: { type: "button" } });
+		setIcon(b.createSpan({ cls: "fw3-ic" }), "clapperboard");
+		b.appendText("스튜디오 열기");
+		b.addEventListener("click", () => {
+			this.close();
+			void activateWakeUpJake(this.plugin);
 		});
 	}
 

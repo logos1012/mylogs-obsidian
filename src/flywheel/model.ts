@@ -37,7 +37,7 @@ export interface FlywheelElement {
 	channels: string[];
 	/** Hub `cover` — the card image, a link target without `[[ ]]` ("" or absent = none). */
 	cover?: string;
-	/** Hub `workspace` — `studio` opens the 콘텐츠 스튜디오 for this element (퍼스널 브랜딩). */
+	/** Hub `workspace` — `studio` opens the 콘텐츠 스튜디오 (퍼스널 브랜딩), `english` the 영어 스튜디오, `youtube` the Wake Up Jake 스튜디오. */
 	workspace?: string;
 	/** Vault path of the element folder ("" for the old one-file format). */
 	folder: string;

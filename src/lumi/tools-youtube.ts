@@ -6,6 +6,7 @@
  *   youtube_plan        기획서 칸 · 기획 질문 답 · 기획 완료
  *   youtube_shot        찍을 장면 넣기 · 찍음 · 안 찍음 · 고치기 · 지우기(확인 카드)
  *   youtube_storyboard  스토리보드 한 장 또는 빈 칸 모두 그리기 (Higgsfield → S3, 데스크톱)
+ *   youtube_clip        Wake Up Jake 스튜디오 「소스」: 찍은 클립 목록 · 장면 번호 · ★ 편집에 쓸 것
  */
 
 import { z } from "zod";
@@ -47,6 +48,8 @@ import {
 	ymOf,
 	YT_Q3,
 } from "../studio/youtube-model.ts";
+import { CLIP_SEC, normalizeScene, parseClips } from "../wakeupjake/model.ts";
+import { clipSet } from "../wakeupjake/store.ts";
 
 const isoDate = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "YYYY-MM-DD (비우려면 빈 문자열)");
 
@@ -299,6 +302,33 @@ export const YOUTUBE_TOOLS: LumiTool[] = [
 			const nv = await readVideo(ctx.host, v.path);
 			const now = nv.shots.find((x) => x.num === s.num && x.title === s.title);
 			return `「${v.title}」 장면 ${s.num} ${s.title}을(를) 그렸어요${now?.sb ? `: ${now.sb}` : ""}.`;
+		},
+	},
+	{
+		name: "youtube_clip",
+		description: [
+			"Wake Up Jake 스튜디오 「소스」 탭과 같은 일: 실험 · 자유 주제 노트 「## 클립 메모」의 찍은 클립. video: id · 제목 · 경로.",
+			"clip 없이 부르면 목록(읽기): clip id(batch/stem) · 날짜 · 길이 · 장면 · ★ · 설명/클립 소리 받아쓰기 앞부분.",
+			"clip(목록의 batch/stem)과 scene(장면 번호, 빈 문자열이면 뺌) · pick(true = ★ 편집에 쓸 것, false = 뺌)을 주면 그 줄에 (scene:: NN) · (pick:: 1)만 고친다. 받아쓰기는 고치지 않는다.",
+		].join(" "),
+		shape: { video: z.string(), clip: z.string().default(""), scene: z.string().optional(), pick: z.boolean().optional() },
+		async run(ctx, a) {
+			const v = await video(ctx, String(a.video));
+			const clips = parseClips(`## ${CLIP_SEC}\n${v.sec[CLIP_SEC] ?? ""}`);
+			const want = String(a.clip ?? "").trim();
+			if (!want) {
+				if (!clips.length) return `「${v.title}」에는 아직 찍은 클립이 없어요.`;
+				const cut = (s: string) => (s.length > 50 ? `${s.slice(0, 50)}…` : s);
+				return [`「${v.title}」 클립 ${clips.length}개:`, ...clips.map((c) => `- ${c.kind === "drive" ? `(Drive) ${c.path}` : c.clip} · ${c.day || "날짜 없음"}${c.time ? ` ${c.time}` : ""}${c.len ? ` · ${c.len}` : ""}${c.scene ? ` · 장면 ${c.scene}` : ""}${c.pick ? " · ★" : ""}${c.memo ? ` · 설명 "${cut(c.memo)}"` : c.sound ? ` · 소리 "${cut(c.sound)}"` : ""}`)].join("\n");
+			}
+			const c = clips.find((x) => x.clip === want) ?? clips.find((x) => x.clip.endsWith(`/${want}`) || x.name === want);
+			if (!c || c.kind !== "s3") throw new Error(`클립을 찾지 못했어요: ${want}. 먼저 clip 없이 불러 목록을 보세요.`);
+			const change: { scene?: string; pick?: boolean } = {};
+			if (a.scene !== undefined) change.scene = normalizeScene(String(a.scene));
+			if (a.pick !== undefined) change.pick = !!a.pick;
+			if (!Object.keys(change).length) throw new Error("scene 또는 pick을 주세요.");
+			await clipSet(ctx.host, v.path, c.clip, change);
+			return `「${v.title}」 클립 ${c.name}: ${[change.scene !== undefined ? (change.scene ? `장면 ${change.scene}` : "장면 뺌") : "", change.pick !== undefined ? (change.pick ? "★ 편집에 씀" : "★ 뺌") : ""].filter(Boolean).join(" · ")}.`;
 		},
 	},
 ];
