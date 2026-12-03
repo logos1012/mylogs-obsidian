@@ -10,7 +10,8 @@
 import { z } from "zod";
 import type { LumiTool, ToolCtx } from "./tools.ts";
 import { textBlocks } from "../study/import.ts";
-import { runResearch, MAX_MINUTES, type Runner } from "../study/research.ts";
+import { runResearch, MAX_MINUTES } from "../study/research.ts";
+import { Platform } from "obsidian";
 import { type MapNode, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
 import { buildSummaryMarkdown, type ItemKind } from "../study/summary.ts";
 import { SOURCES_DIR } from "../study/model.ts";
@@ -42,31 +43,6 @@ function toNodes(list: unknown[] | undefined, depth = 0): MapNode[] {
 	});
 }
 
-/** Where the `aside` CLI is (Obsidian from the Dock has a short PATH). */
-async function findAside(): Promise<string | null> {
-	const { existsSync } = await import("node:fs");
-	const { homedir } = await import("node:os");
-	const home = homedir();
-	const c = [`${home}/.local/bin/aside`, "/opt/homebrew/bin/aside", "/usr/local/bin/aside", `${home}/.aside/cli/Aside CLI.app/Contents/MacOS/aside`];
-	return c.find((p) => existsSync(p)) ?? null;
-}
-
-const nodeRunner: Runner = async (exe, args, o) => {
-	const { spawn } = await import("node:child_process");
-	return new Promise((resolve, reject) => {
-		const env = { ...process.env, PATH: [`${process.env.HOME}/.local/bin`, "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH ?? ""].join(":") };
-		const p = spawn(exe, args, { env, stdio: ["ignore", "pipe", "pipe"] });
-		let out = "";
-		let err = "";
-		p.stdout.on("data", (d) => (out += String(d)));
-		p.stderr.on("data", (d) => (err = (err + String(d)).slice(-4000)));
-		const timer = setTimeout(() => p.kill(), o.timeoutMs);
-		o.signal?.addEventListener("abort", () => p.kill(), { once: true });
-		p.on("error", (e) => (clearTimeout(timer), reject(e)));
-		p.on("close", (code) => (clearTimeout(timer), resolve({ code: code ?? 1, stdout: out, stderr: err })));
-	});
-};
-
 let asideAccount = "";
 
 const bump = (v: string) => String((Number(v) || 1) + 1);
@@ -78,11 +54,12 @@ export const STUDY_TOOLS: LumiTool[] = [
 			"소스에 없는 자료를 공개 웹에서 찾아온다(Aside 브라우저 에이전트, 읽기만 한다). question에 무엇을 찾을지 구체적으로(대상, 항목, 기간, 원하는 출처 종류) 적는다. 답은 값·단위·기간·출처 URL·기준일이 붙은 표와 설명이다. 몇 분 걸린다(minutes, 기본 8, 최대 20). 찾아온 내용은 근거로 쓰기 전에 study_source_add로 노트북 소스에 넣는다. 조사 결과의 숫자는 그대로 옮기고 소스 밖에서 지어내지 않는다.",
 		shape: { question: z.string(), minutes: z.number().optional() },
 		async run(_ctx, a) {
-			const { Platform } = await import("obsidian");
 			if (!Platform.isDesktopApp) throw new Error("조사는 데스크톱 Obsidian에서만 돼요.");
-			const exe = await findAside();
+			// Node-only code (child process) loads lazily, so the plugin still loads on a phone.
+			const node = await import("../study/aside-node.ts");
+			const exe = await node.findAside();
 			if (!exe) throw new Error("aside CLI를 찾지 못했어요. Aside 설정에서 CLI를 설치해 주세요(~/.local/bin/aside).");
-			const r = await runResearch(String(a.question), nodeRunner, { exe, minutes: Math.min(MAX_MINUTES, Number(a.minutes) || 8), account: asideAccount });
+			const r = await runResearch(String(a.question), node.nodeRunner, { exe, minutes: Math.min(MAX_MINUTES, Number(a.minutes) || 8), account: asideAccount });
 			asideAccount = r.account;
 			return `[Aside 조사 결과 · 세션 ${r.session || "?"}]\n${r.answer}`;
 		},

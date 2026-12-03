@@ -2,6 +2,10 @@
 
 버전 번호는 `manifest.json`의 `version`과 같고, 같은 이름의 git 태그와 GitHub Release가 있다(앞에 v를 붙이지 않는다).
 
+## 0.63.1 — 2026-12-03
+
+- **고침: 조사가 시작하자마자 `Failed to resolve module specifier 'obsidian'`으로 실패하던 것.** `study_research`가 `obsidian`과 `node:*`를 실행 중에 동적으로 불러서, 번들에서 외부 모듈이 풀리지 않았다. `obsidian`은 정적으로 가져오고, 자식 프로세스 코드는 `src/study/aside-node.ts`로 옮겨 처음 조사할 때만 불러온다(폰에서는 플러그인이 그대로 켜진다). 빌드된 번들로 실제 aside를 불러 조사 결과를 받는 것까지 확인했다.
+
 ## 0.63.0 — 2026-12-03
 
 Study 채팅의 루미가 **aside CLI로 자료를 찾아와 소스로 넣고**, 그 숫자로 도식을 그린다.
