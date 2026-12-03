@@ -48,6 +48,18 @@ export function mountAppNav(view: ItemView): void {
 	}
 	const plugin = (view as unknown as { plugin?: MyLogsPlugin }).plugin;
 	if (plugin) mountSideSwitch(nav, plugin);
+	// A mouse wheel scrolls the tabs sideways (the bar has no visible scrollbar and is wider than the window).
+	list.addEventListener(
+		"wheel",
+		(e) => {
+			if (list.scrollWidth <= list.clientWidth) return;
+			const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+			if (!d) return;
+			e.preventDefault();
+			list.scrollLeft += d;
+		},
+		{ passive: false },
+	);
 	// Keep the current tab visible when the bar scrolls (phone width).
 	window.requestAnimationFrame(() => list.querySelector<HTMLElement>(".is-active")?.scrollIntoView({ block: "nearest", inline: "center" }));
 	mountLumiButton(view, plugin);
