@@ -124,6 +124,11 @@ export interface Handlers {
 	dropHighlight(hid: string): void;
 	summarize(path: string): void;
 	scrolled(): void;
+	// pictures
+	insertImage(after: string, e: MouseEvent): void;
+	openImage(url: string, alt: string): void;
+	imageAlt(id: string): void;
+	imageDrop(id: string): void;
 	// chat
 	send(text: string): void;
 	clearCtx(): void;
@@ -473,13 +478,49 @@ function refChips(parent: HTMLElement, refs: { id: string; label: string }[], h:
 	}
 }
 
+/** The hover button between blocks: 「＋ 그림」. */
+function insZone(parent: HTMLElement, after: string, h: Handlers): void {
+	const z = div(parent, "mst-ins");
+	const b = node(z, "button", "mst-ins-btn");
+	b.type = "button";
+	h.icon(node(b, "span", "mst-ic"), "image-plus");
+	node(b, "span", "", "그림 넣기");
+	b.title = "이 아래에 이미지나 도식을 넣어요";
+	b.addEventListener("click", (e) => h.insertImage(after, e));
+}
+
+function imageRow(parent: HTMLElement, it: SumItem, h: Handlers): void {
+	const fig = div(parent, "mst-figure");
+	fig.id = `it-${it.id}`;
+	fig.dataset.anchor = it.id;
+	const img = node(fig, "img", "mst-img");
+	img.src = it.image!.url;
+	img.alt = it.image!.alt;
+	img.loading = "lazy";
+	img.addEventListener("click", () => h.openImage(it.image!.url, it.image!.alt));
+	img.addEventListener("error", () => {
+		img.replaceWith(div(null, "mst-img-bad", "그림을 불러오지 못했어요. 주소가 막혔거나 S3 공개 설정을 확인해 주세요."));
+	});
+	if (it.image!.alt) div(fig, "mst-cap", it.image!.alt);
+	if (it.refs.length) refChips(fig, it.refs, h);
+	const act = div(fig, "mst-figact");
+	iconBtn(act, h, "pencil", "캡션 고치기", () => h.imageAlt(it.id), "is-sm");
+	iconBtn(act, h, "trash-2", "그림 지우기", () => h.imageDrop(it.id), "is-sm");
+}
+
 function itemRow(parent: HTMLElement, it: SumItem, d: DocState, h: Handlers): void {
+	if (it.image) {
+		imageRow(parent, it, h);
+		insZone(parent, it.id, h);
+		return;
+	}
 	const row = div(parent, `mst-item${it.depth ? ` is-d${it.depth}` : ""}${it.bullet ? "" : " is-para"}`);
 	row.id = `it-${it.id}`;
 	row.dataset.anchor = it.id;
 	const tx = div(row, "mst-tx");
 	renderInline(tx, it.md, (id) => d.hls.find((x) => x.id === id)?.n ?? null);
 	if (it.refs.length) refChips(row, it.refs, h);
+	insZone(parent, it.id, h);
 }
 
 function whereChips(parent: HTMLElement, s: UiState, h: Handlers): void {
@@ -534,6 +575,7 @@ function sumView(host: HTMLElement, s: UiState, h: Handlers): void {
 		span(hd, "mst-sn", String(i + 1));
 		span(hd, "mst-sec-t", sec.title);
 		if (sec.range) span(hd, "mst-rng", sec.range);
+		insZone(box, sec.id, h);
 		for (const it of sec.items) itemRow(box, it, d, h);
 	});
 }

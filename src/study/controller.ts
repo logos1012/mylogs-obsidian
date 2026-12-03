@@ -7,8 +7,9 @@
 import { type DocTab, type Handlers, type NumberedHighlight, type Panes, type Selection, type UiState, node, renderAnswer, renderCenter, renderCrumb, renderFrame, renderHome, renderLeft, renderRight, renderToc, setCols } from "./render.ts";
 import { chooseOne, closeMenu, closeTopModal, confirmBox, hasModal, openMenu, openModal, promptText, toast } from "./dialogs.ts";
 import { type ImportResult, baseName, extOf, htmlBlocks, htmlTitle, importFile, kindOfFile, textBlocks } from "./import.ts";
-import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
-import { DEFAULT_FOLLOW, DEFAULT_QUESTION, STUDY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildSummaryPrompt } from "./prompts.ts";
+import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, placeLabel, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
+import { DEFAULT_FOLLOW, DEFAULT_QUESTION, DIAGRAM_INSTRUCTIONS, STUDY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildDiagramPrompt, buildSummaryPrompt } from "./prompts.ts";
+import { isImage, prepareImage } from "./image.ts";
 import {
 	type NotebookInfo,
 	type StudyFs,
@@ -17,13 +18,16 @@ import {
 	createFolder,
 	createNotebook,
 	dropHighlight,
+	dropImage,
 	importSource,
+	insertImage,
 	listNotebooks,
 	loadNotebook,
 	markHighlight,
 	moveSource,
 	readSource,
 	renameFolder,
+	renameImage,
 	renameSource,
 	sourcesDir,
 } from "./store.ts";
@@ -53,6 +57,10 @@ export interface StudyHost {
 	trash(path: string): Promise<void>;
 	/** Read a plain file of the vault (the hub note, for renaming). */
 	setHubTitle(hub: string, title: string): Promise<void>;
+	/** Pictures go to S3 (the 콘텐츠 스튜디오 bucket); the note keeps the address. */
+	s3Ready(): boolean;
+	uploadImage(data: ArrayBuffer, name: string, mime: string, notebook: string): Promise<string>;
+	pickImages(): Promise<File[]>;
 }
 
 const nameOf = (path: string) => path.replace(/\.md$/, "").split("/").pop() ?? path;
@@ -69,6 +77,9 @@ export class StudyController {
 	private sel: HTMLElement | null = null;
 	private psel: Selection | null = null;
 	private reloadTimer = 0;
+	/** The block the user last clicked or dropped on: where a pasted picture goes. */
+	private lastAnchor: string | null = null;
+	private light: HTMLElement | null = null;
 	private seq = 0;
 	h: Handlers;
 
@@ -118,15 +129,22 @@ export class StudyController {
 		on("mouseout", (e) => {
 			if ((e.target as HTMLElement).closest?.("[data-ref]")) this.hideHover();
 		});
+		on("paste", (e) => void this.onPaste(e));
+		on("dragover", (e) => this.onDragOver(e));
+		on("dragleave", () => this.clearDrop());
+		on("drop", (e) => void this.onDrop(e));
 		on("click", (e) => {
 			this.hideHover();
+			const blk = (e.target as HTMLElement).closest?.<HTMLElement>(".mst-item[data-anchor], .mst-figure[data-anchor]");
+			if (blk && this.panes?.center.contains(blk)) this.lastAnchor = blk.dataset.anchor ?? null;
 			const m = (e.target as HTMLElement).closest?.<HTMLElement>("mark[data-h]");
 			const sel = window.getSelection();
 			if (m && this.panes?.center.contains(m) && (!sel || sel.isCollapsed)) this.openPop(m);
 		});
 		on("keydown", (e) => {
 			if (e.key !== "Escape") return;
-			if (this.pop) this.closePop();
+			if (this.light) this.closeLight();
+			else if (this.pop) this.closePop();
 			else if (hasModal()) closeTopModal();
 		});
 		await this.refreshNotebooks();
@@ -544,7 +562,7 @@ export class StudyController {
 		});
 	}
 
-	private async runEngine(prompt: string, tools: "none" | "study", step: string): Promise<string> {
+	private async runEngine(prompt: string, tools: "none" | "study", step: string, instructions?: string): Promise<string> {
 		const eng = this.host.engine;
 		if (!eng) throw new Error("채팅은 데스크톱 Obsidian에서만 쓸 수 있어요.");
 		const think = { id: mid(), role: "think" as const, text: step };
@@ -555,7 +573,7 @@ export class StudyController {
 			return await eng.ask({
 				title: `[Study] ${this.s.nb?.info.title ?? ""}`,
 				prompt,
-				instructions: tools === "study" ? SUMMARY_INSTRUCTIONS : STUDY_INSTRUCTIONS,
+				instructions: instructions ?? (tools === "study" ? SUMMARY_INSTRUCTIONS : STUDY_INSTRUCTIONS),
 				tools,
 				onStep: (t) => {
 					think.text = t;
@@ -644,6 +662,179 @@ export class StudyController {
 		this.s.summarizing.delete(path);
 		await this.refreshFromVault();
 		this.renderRight();
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// pictures in the 정리본
+	// ----------------------------------------------------------------------------------------
+
+	private imageTarget(): string | null {
+		const d = this.s.doc;
+		if (!d || d.tab !== "sum") return null;
+		const ids = new Set([...d.note.loose.map((i) => i.id), ...d.note.sections.flatMap((s) => [s.id, ...s.items.map((i) => i.id)])]);
+		if (this.lastAnchor && ids.has(this.lastAnchor)) return this.lastAnchor;
+		if (this.s.spy.item && ids.has(this.s.spy.item)) return this.s.spy.item;
+		return d.note.sections[0]?.id ?? d.note.loose[0]?.id ?? null;
+	}
+
+	private insertMenu(e: MouseEvent, after: string): void {
+		this.lastAnchor = after;
+		openMenu({ x: e.clientX, y: e.clientY }, [
+			{ label: "이미지 파일 올리기", icon: "upload", run: () => void this.pickAndInsert(after) },
+			{ label: "클립보드의 이미지 붙여넣기", icon: "clipboard-paste", run: () => void this.pasteFromClipboard(after) },
+			...(this.s.canChat ? [{ label: "도식 만들기 (루미)", icon: "sparkles", run: () => this.diagramDialog(after) } as const] : []),
+		], this.host.icon);
+	}
+
+	private async pickAndInsert(after: string): Promise<void> {
+		const files = (await this.host.pickImages()).filter(isImage);
+		if (files.length) await this.addImages(files, after);
+	}
+
+	private async pasteFromClipboard(after: string): Promise<void> {
+		try {
+			const items = await navigator.clipboard.read();
+			const files: File[] = [];
+			for (const it of items) for (const type of it.types) if (type.startsWith("image/")) files.push(new File([await it.getType(type)], `image.${type.split("/")[1]}`, { type }));
+			if (!files.length) return toast("클립보드에 이미지가 없어요. 화면을 캡처해서 클립보드에 복사한 뒤 다시 눌러 주세요 (Mac: ⌃⌘⇧4).");
+			await this.addImages(files, after);
+		} catch {
+			toast("클립보드를 읽지 못했어요. 정리본 글 위에서 ⌘V로 붙여넣어 보세요.");
+		}
+	}
+
+	private async onPaste(e: ClipboardEvent): Promise<void> {
+		const t = e.target as HTMLElement | null;
+		if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+		if (!this.panes || !this.panes.center.isConnected || hasModal()) return;
+		const files = [...(e.clipboardData?.files ?? [])].filter(isImage);
+		if (!files.length) return;
+		const after = this.imageTarget();
+		if (!after) return;
+		e.preventDefault();
+		await this.addImages(files, after);
+	}
+
+	private clearDrop(): void {
+		this.panes?.center.querySelectorAll(".is-dropimg").forEach((x) => x.classList.remove("is-dropimg"));
+	}
+
+	private dropRow(e: DragEvent): HTMLElement | null {
+		if (!e.dataTransfer?.types.includes("Files")) return null;
+		const row = (e.target as HTMLElement).closest?.<HTMLElement>(".mst-item[data-anchor], .mst-figure[data-anchor], .mst-sec");
+		return row && this.panes?.center.contains(row) && this.s.doc?.tab === "sum" ? row : null;
+	}
+
+	private onDragOver(e: DragEvent): void {
+		const row = this.dropRow(e);
+		this.clearDrop();
+		if (!row) return;
+		e.preventDefault();
+		row.classList.add("is-dropimg");
+	}
+
+	private async onDrop(e: DragEvent): Promise<void> {
+		const row = this.dropRow(e);
+		this.clearDrop();
+		if (!row) return;
+		const files = [...(e.dataTransfer?.files ?? [])].filter(isImage);
+		if (!files.length) return;
+		e.preventDefault();
+		await this.addImages(files, row.dataset.anchor ?? row.dataset.sec ?? "");
+	}
+
+	/** Shrink, upload to S3, put into the 정리본 after `after` (one after the other, in order). */
+	private async addImages(files: File[], after: string): Promise<void> {
+		const d = this.s.doc;
+		const nb = this.s.nb;
+		if (!d || !nb) return;
+		if (!this.host.s3Ready()) return toast("그림은 S3에 올려요. 설정 › 콘텐츠 스튜디오에서 S3 버킷과 키를 먼저 넣어 주세요.", 7000);
+		toast(`그림 ${files.length}개를 올리는 중…`, 30000);
+		let anchor = after;
+		let last = "";
+		for (const f of files) {
+			try {
+				const p = await prepareImage(f);
+				const stem = baseName(f.name || "image");
+				const url = await this.host.uploadImage(p.data, `${stem}.${p.ext}`, p.mime, nb.info.name);
+				const alt = /^(image|스크린샷|screenshot|화면 기록|pasted)/i.test(stem) ? "" : stem;
+				const id = await insertImage(this.host.fs, d.path, anchor, { url, alt });
+				anchor = id;
+				last = id;
+			} catch (e) {
+				toast(`${f.name}: ${e instanceof Error ? e.message : String(e)}`, 9000);
+			}
+		}
+		await this.reloadDoc();
+		if (!last) return;
+		this.lastAnchor = last;
+		this.pendingScroll = { id: last, center: true };
+		this.afterCenter();
+		toast(files.length === 1 ? "그림을 넣었어요. 캡션은 그림 위의 ✎로 고칠 수 있어요." : `그림 ${files.length}개를 넣었어요.`);
+		if (files.length === 1) void this.h.imageAlt(last);
+	}
+
+	openImage(url: string, alt: string): void {
+		this.closeLight();
+		const o = node(document.body, "div", "mst-light");
+		const img = node(o, "img");
+		img.src = url;
+		if (alt) node(o, "div", "mst-light-cap", alt);
+		o.addEventListener("click", () => this.closeLight());
+		this.light = o;
+	}
+
+	private closeLight(): void {
+		this.light?.remove();
+		this.light = null;
+	}
+
+	private diagramDialog(after: string): void {
+		let area!: HTMLTextAreaElement;
+		openModal({
+			title: "도식 만들기",
+			body: (el) => {
+				node(el, "p", "mst-lead", "루미가 이 자리의 내용과 근거 원문을 읽고 도식(SVG)을 그려요. 그림으로 바꿔 S3에 올리고 정리본의 이 자리 아래에 넣어요. 소스에 있는 내용만 그려요.");
+				area = node(el, "textarea");
+				area.placeholder = "예: 토큰 비용에서 작업 비용으로 바뀌는 흐름을 단계 도식으로\n비워 두면 루미가 이 자리에 가장 알맞은 구조를 골라요.";
+				node(el, "div", "mst-note", "그린 SVG는 99 작업실/도식/에 남아서 나중에 고쳐 다시 그릴 수 있어요.");
+				setTimeout(() => area.focus(), 30);
+			},
+			actions: [
+				{ label: "취소" },
+				{
+					label: "만들기",
+					primary: true,
+					run: () => {
+						void this.makeDiagram(after, area.value.trim());
+					},
+				},
+			],
+		});
+	}
+
+	private async makeDiagram(after: string, brief: string): Promise<void> {
+		const nb = this.s.nb;
+		const d = this.s.doc;
+		if (!nb || !d || this.s.busy) return;
+		if (!this.host.s3Ready()) return toast("그림은 S3에 올려요. 설정 › 콘텐츠 스튜디오에서 S3 버킷과 키를 먼저 넣어 주세요.", 7000);
+		const where = after.startsWith("g") ? `${placeLabel(d.note, after)} 절의 맨 위` : `「${plainOf(parseInline(allItems(d.note).find((i) => i.id === after)?.md ?? "")).slice(0, 60)}」 문단 아래`;
+		const before = new Set(allItems(d.note).filter((i) => i.image).map((i) => i.id));
+		this.s.rightCollapsed = false;
+		this.s.chat.push({ id: mid(), role: "user", text: `도식 만들기 · ${where}${brief ? `\n${brief}` : ""}` });
+		try {
+			const text = await this.runEngine(buildDiagramPrompt({ notebookTitle: nb.info.title, notebookPath: nb.info.path, docPath: d.path, after, where, brief }), "study", "도식을 구상하고 그리는 중…", DIAGRAM_INSTRUCTIONS);
+			this.s.chat.push({ id: mid(), role: "ai", text: text || "도식을 넣었어요." });
+		} catch (e) {
+			this.s.chat.push({ id: mid(), role: "error", text: `도식을 만들지 못했어요: ${e instanceof Error ? e.message : String(e)}` });
+		}
+		await this.refreshFromVault();
+		const now = this.s.doc ? allItems(this.s.doc.note).filter((i) => i.image && !before.has(i.id)) : [];
+		if (now.length) {
+			this.pendingScroll = { id: now[now.length - 1].id, center: true };
+			this.afterCenter();
+		}
+		this.renderPanes();
 	}
 
 	// ----------------------------------------------------------------------------------------
@@ -1055,6 +1246,23 @@ export class StudyController {
 			},
 			summarize: (p) => void self.summarize(p),
 			scrolled: () => self.onScroll(),
+			insertImage: (after, e) => self.insertMenu(e, after),
+			openImage: (url, alt) => self.openImage(url, alt),
+			imageAlt: async (id) => {
+				const d = self.s.doc;
+				const cur = d ? allItems(d.note).find((i) => i.id === id)?.image?.alt ?? "" : "";
+				const alt = await promptText({ title: "그림 캡션", value: cur, ok: "저장", note: "그림 아래에 보이는 한 줄 설명이에요." });
+				if (alt === null || !d) return;
+				await renameImage(self.host.fs, d.path, id, alt);
+				await self.reloadDoc();
+			},
+			imageDrop: async (id) => {
+				const d = self.s.doc;
+				if (!d) return;
+				if (!(await confirmBox({ title: "그림을 지울까요?", text: "정리본에서 그림 줄이 빠져요. S3에 올라간 파일은 그대로 남아요.", ok: "지우기" }))) return;
+				await dropImage(self.host.fs, d.path, id);
+				await self.reloadDoc();
+			},
 			send: (text) => void self.send(text),
 			clearCtx: () => {
 				self.s.ctx = null;

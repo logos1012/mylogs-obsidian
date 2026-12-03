@@ -74,3 +74,24 @@ export function buildSummaryPrompt(o: { notebookTitle: string; notebookPath: str
 
 export const DEFAULT_QUESTION = "이 부분이 무슨 뜻인지, 원문에서 근거를 찾아 설명해줘";
 export const DEFAULT_FOLLOW = "조금 더 쉽게 다시 설명해줘";
+
+export const DIAGRAM_INSTRUCTIONS = `${STUDY_INSTRUCTIONS}
+
+도식(그림)을 만들 때:
+- 사용자가 정한 자리(절이나 문단)와 그 근거 원문을 먼저 읽고, 핵심 구조가 흐름인지 비교인지 계층인지 단계인지 순환인지 정한다.
+- study_image_add 도구에 SVG를 넘긴다. 파일을 직접 고치지 않는다. 한 번에 도식 하나.
+- SVG 규칙: <svg viewBox="0 0 1200 675"> (가로형, 필요하면 비율만 비슷하게), 맨 처음에 흰 배경 <rect width="1200" height="675" fill="#ffffff"/>. 글꼴은 font-family="Apple SD Gothic Neo, Malgun Gothic, Noto Sans KR, sans-serif". 제목 한 줄(34~40px, 굵게), 본문 글자는 22px 이상. 색은 4가지 안팎: 글자 #1f2a44, 포인트 #4f46e5, 연한 면 #e0e7ff, 경고·강조 #f59e0b. 노드는 둥근 사각형(rx 14), 화살표는 <defs><marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="16" refX="14" refY="8" orient="auto"><path d="M0 0L16 8L0 16z" fill="#4f46e5"/></marker></defs>로 정의해 선에 marker-end="url(#arrow)"를 쓴다(선 끝을 노드 가장자리에서 16px 앞에서 끝낸다). 글줄 바꿈은 <tspan x=… dy=…>. 글자가 노드 밖으로 나가지 않게 노드당 12자 안팎, 노드는 5~9개. 스크립트, 이미지, 외부 주소, style 태그는 쓰지 않는다(거부된다).
+- 내용은 소스에 있는 것만. 새 사실이나 숫자를 더하지 않는다. 숫자와 주장은 소스의 표현 그대로, 발언이면 "(…발언)". 맨 아래 작은 글씨(18px)로 "출처: 소스 제목 · 시각이나 쪽"을 적는다.
+- alt에는 한국어 한 줄 캡션(예: "도식: 토큰 비용에서 작업 비용으로"), refs에는 근거 원문 앵커(^ 없이)를 한두 개 넣는다. after에는 넣을 자리의 앵커(항목 id 또는 절 id)를 그대로 쓴다.
+- 끝나면 한 문장으로 무엇을 그렸는지만 말한다.`;
+
+export function buildDiagramPrompt(o: { notebookTitle: string; notebookPath: string; docPath: string; after: string; where: string; brief: string }): string {
+	return [
+		`[Study] 노트북: ${o.notebookTitle} (${o.notebookPath})`,
+		`소스 노트: ${o.docPath}`,
+		`도식을 넣을 자리: ${o.where} (after = ${o.after})`,
+		o.brief ? `사용자가 원하는 도식: ${o.brief}` : "사용자가 원하는 도식: (따로 말하지 않았다. 이 자리의 내용을 가장 잘 설명하는 구조를 골라 도식으로 만든다)",
+		"",
+		"이 자리의 정리본 문단과 그 근거 원문을 읽고, 도식을 SVG로 그려 study_image_add 도구로 넣는다.",
+	].join("\n");
+}

@@ -13,6 +13,10 @@ import {
 	buildTree,
 	cleanRawText,
 	clock,
+	insertImageAfter,
+	nextItemId,
+	removeImageItem,
+	setImageAlt,
 	flatNodes,
 	labelFor,
 	nextHighlightId,
@@ -286,4 +290,70 @@ test("a place with no node of its own belongs to the nearest node before it", ()
 	const a = activeNode(m.nodes, "SNR302", ["i3", "g2"], order)!;
 	assert.equal(a.node.anchor, "i2");
 	assert.equal(activeNode(m.nodes, "SNR302", ["i3", "g2"])!.node.anchor, "g1", "with no order it falls back to the first node");
+});
+
+const WITH_LIST = `---
+type: study-source
+id: S-0001
+kind: video
+status: 정리됨
+---
+
+# 글
+
+## 정리본
+
+> **요약** 가
+
+### 1. 첫 절 ^g1
+첫 문단 [[#^t-5|00:05]] ^i1
+
+- 목록 하나 ^i2
+  - 아래 목록 ^i3
+- 목록 둘 ^i4
+
+둘째 문단 ^i5
+
+### 2. 둘째 절 ^g2
+마지막 문단 ^i6
+
+## 원문
+
+\`00:05\` Hello ^t-5
+
+## 내 주석
+`;
+
+test("pictures: parsed as items, inserted as their own paragraph, removed, re-captioned", () => {
+	const URL1 = "https://bucket.s3.ap-northeast-2.amazonaws.com/artifacts/studio/study/2026/12/a.png";
+	// after a paragraph
+	let r = insertImageAfter(WITH_LIST, "i1", { url: URL1, alt: "비용 흐름도 (직접 그림)", refs: ["t-5"] })!;
+	assert.equal(r.id, "i7");
+	assert.match(r.text, /첫 문단 \[\[#\^t-5\|00:05\]\] \^i1\n\n!\[비용 흐름도 직접 그림\]\(https:/);
+	let n = parseSource(r.text);
+	const img = allItems(n).find((i) => i.id === "i7")!;
+	assert.deepEqual(img.image, { alt: "비용 흐름도 직접 그림", url: URL1 });
+	assert.deepEqual(img.refs, [{ id: "t-5", label: "00:05" }]);
+	assert.deepEqual(n.sections[0].items.map((i) => i.id), ["i1", "i7", "i2", "i3", "i4", "i5"]);
+	// after a list item with a child: the child stays with its parent, the list is split around the picture
+	r = insertImageAfter(WITH_LIST, "i2", { url: URL1, alt: "표" })!;
+	n = parseSource(r.text);
+	assert.deepEqual(n.sections[0].items.map((i) => i.id), ["i1", "i2", "i3", "i7", "i4", "i5"]);
+	assert.match(r.text, /  - 아래 목록 \^i3\n\n!\[표\]\(.*\) \^i7\n\n- 목록 둘 \^i4/);
+	// at the top of a section
+	r = insertImageAfter(WITH_LIST, "g2", { url: URL1, alt: "절 도입" })!;
+	n = parseSource(r.text);
+	assert.deepEqual(n.sections[1].items.map((i) => i.id), ["i7", "i6"]);
+	assert.equal(n.sections[1].items[0].image?.alt, "절 도입");
+	// unknown anchor, raw lines are not places for pictures
+	assert.equal(insertImageAfter(WITH_LIST, "nope", { url: URL1, alt: "x" }), null);
+	assert.equal(insertImageAfter(WITH_LIST, "t-5", { url: URL1, alt: "x" }), null);
+	// caption and removal
+	r = insertImageAfter(WITH_LIST, "i5", { url: URL1, alt: "처음" })!;
+	const cap = setImageAlt(r.text, r.id, "고친 캡션")!;
+	assert.equal(parseSource(cap).sections[0].items.find((i) => i.id === r.id)!.image!.alt, "고친 캡션");
+	const gone = removeImageItem(cap, r.id)!;
+	assert.equal(gone, WITH_LIST);
+	assert.equal(removeImageItem(WITH_LIST, "i1"), null, "only pictures are removed this way");
+	assert.equal(nextItemId(WITH_LIST), "i7");
 });

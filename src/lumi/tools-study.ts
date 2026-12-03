@@ -12,7 +12,10 @@ import type { LumiTool, ToolCtx } from "./tools.ts";
 import { type MapNode, appendToSection, cleanRawText, parseMap, parseSource, setFmField, sourcesIn, STATUS_DONE } from "../study/model.ts";
 import { buildSummaryMarkdown, type ItemKind } from "../study/summary.ts";
 import { obsidianFs } from "../study/obsidian-fs.ts";
-import { archiveMap, listNotebooks, loadNotebook, mapPath, readSource, saveMap, writeSummary } from "../study/store.ts";
+import { archiveMap, insertImage, listNotebooks, loadNotebook, mapPath, readSource, saveDiagram, saveMap, writeSummary } from "../study/store.ts";
+import { svgToPng } from "../study/image.ts";
+import { isS3Ready, putObject, uploadKey } from "../studio/s3.ts";
+import { obsidianSend, s3Config } from "../studio/settings.ts";
 
 const root = (ctx: ToolCtx) => (ctx.host.settings.studyPath || "13 Study").replace(/^\/+|\/+$/g, "");
 
@@ -39,6 +42,31 @@ function toNodes(list: unknown[] | undefined, depth = 0): MapNode[] {
 const bump = (v: string) => String((Number(v) || 1) + 1);
 
 export const STUDY_TOOLS: LumiTool[] = [
+	{
+		name: "study_image_add",
+		description:
+			"정리본에 도식(그림)을 넣는다. svg(<svg viewBox=\"0 0 1200 675\">로 시작하는 한 장짜리 도식)를 그림(PNG)으로 바꿔 S3에 올리고, 정리본의 after 자리 바로 뒤에 넣는다. path는 소스 노트 경로, after는 넣을 자리의 앵커(항목 id i4 또는 절 id g3), alt는 한국어 한 줄 캡션, refs는 근거 원문 앵커(^ 없이). 스크립트·이미지·외부 주소·style이 든 SVG는 거부된다. 원문은 건드리지 않는다.",
+		shape: { path: z.string(), after: z.string(), svg: z.string(), alt: z.string(), refs: z.array(z.string()).optional() },
+		async run(ctx, a) {
+			const path = underStudy(ctx, String(a.path));
+			const fs = obsidianFs(ctx.host.app);
+			if (!fs.exists(path)) throw new Error(`소스 노트를 찾지 못했어요: ${path}`);
+			const { note } = await readSource(fs, path);
+			if (note.fm.type !== "study-source") throw new Error("Study 소스 노트(type: study-source)가 아니에요.");
+			const after = String(a.after).replace(/^\^/, "");
+			if (!note.sections.some((s) => s.id === after || s.items.some((i) => i.id === after)) && !note.loose.some((i) => i.id === after)) throw new Error(`정리본에 그 자리(${after})가 없어요. 항목 id(i4)나 절 id(g3)를 써 주세요.`);
+			const c = s3Config({ app: ctx.host.app, settings: ctx.host.settings });
+			if (!isS3Ready(c)) throw new Error("S3가 설정되지 않았어요. 설정 › 콘텐츠 스튜디오에서 버킷과 키를 넣어 달라고 사용자에게 알려 주세요.");
+			const drawn = await svgToPng(String(a.svg));
+			const nb = path.split("/").slice(0, root(ctx).split("/").length + 1).join("/");
+			const key = uploadKey({ ...c, prefix: `${c.prefix}/study` }, `${nb.split("/").pop()}-${note.fm.id ?? "S"}-diagram.png`);
+			const url = await putObject(c, obsidianSend, key, drawn.png, "image/png");
+			const refs = (a.refs as string[] | undefined)?.map((r) => r.replace(/^\^/, "")).filter((r) => note.raw.some((x) => x.id === r)) ?? [];
+			const id = await insertImage(fs, path, after, { url, alt: String(a.alt), refs });
+			await saveDiagram(fs, nb, `${note.fm.id ?? "S"} ${id}`, drawn.svg);
+			return `도식을 ${after} 뒤에 넣었어요 (항목 ${id}, ${drawn.width}×${drawn.height}).`;
+		},
+	},
 	{
 		name: "study_sources",
 		description: "Study 노트북의 소스 목록과 정리 상태(읽기만). notebook은 노트북 폴더 이름이나 제목(비우면 노트북 목록).",

@@ -153,6 +153,23 @@ export const STUDY_CSS = `
 .mst-raw .mst-tx { font-size: 14.5px; }
 .mst-raw.is-cited .mst-tx { background: var(--st-hl); border-radius: 4px; }
 .mst .mst-back { display: inline-flex; align-items: center; gap: 6px; color: var(--st-acc); margin-bottom: 12px; font-size: 13px; background: none; border: 0; box-shadow: none; cursor: pointer; padding: 0; }
+/* pictures in the 정리본 */
+.mst-ins { height: 0; position: relative; opacity: 0; transition: opacity .12s; z-index: 2; }
+.mst-item:hover + .mst-ins, .mst-figure:hover + .mst-ins, .mst-ins:hover, .mst-sec-h:hover + .mst-ins { opacity: 1; }
+.mst .mst-ins-btn { position: absolute; left: 0; top: -13px; height: 26px; padding: 0 11px 0 8px; border-radius: 13px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--st-acc); background: var(--st-panel); border: 1px solid var(--st-line); box-shadow: 0 2px 8px rgba(0,0,0,.25); cursor: pointer; }
+.mst .mst-ins-btn:hover { background: var(--st-accsoft); }
+.mst-ins-btn .mst-ic, .mst-ins-btn .mst-ic svg { width: 15px; height: 15px; }
+.mst-figure { position: relative; margin: 14px 0 10px; padding: 0; text-align: center; }
+.mst-figure .mst-img { max-width: 100%; max-height: 520px; border-radius: 12px; border: 1px solid var(--st-line); background: #fff; cursor: zoom-in; }
+.mst-img-bad { padding: 28px 16px; border: 1.5px dashed var(--st-line); border-radius: 12px; color: var(--st-dim); font-size: 13px; }
+.mst-cap { margin-top: 6px; font-size: 13px; color: var(--st-muted); }
+.mst-figure .mst-chips { justify-content: center; max-width: none; margin-top: 4px; }
+.mst-figact { position: absolute; right: 8px; top: 8px; display: none; gap: 2px; background: var(--st-panel); border: 1px solid var(--st-line); border-radius: 16px; padding: 2px; }
+.mst-figure:hover .mst-figact { display: flex; }
+.mst-item.is-dropimg, .mst-figure.is-dropimg { outline: 2px dashed var(--st-acc); outline-offset: 4px; border-radius: 6px; }
+.mst-light { position: fixed; inset: 0; z-index: 950; background: rgba(0,0,0,.82); display: grid; place-items: center; cursor: zoom-out; padding: 30px; }
+.mst-light img { max-width: 96vw; max-height: 88vh; border-radius: 10px; background: #fff; }
+.mst-light-cap { position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; color: #eee; font-size: 14px; }
 mark[data-h] { background: var(--st-hl); color: inherit; border-radius: 3px; border-bottom: 2px solid var(--st-warn); cursor: pointer; padding: 0 1px; transition: background .15s; }
 mark[data-h]:hover, mark[data-h].is-on { background: var(--st-hl2); }
 mark[data-h][data-last][data-n]::after { content: attr(data-n); font-size: 10px; font-weight: 700; color: #202124; background: var(--st-warn); border-radius: 8px; padding: 0 5px; margin-left: 3px; vertical-align: 2px; }
@@ -242,7 +259,7 @@ mark[data-h].is-pulse { animation: mst-pulse 1.2s 2; }
 .mst-drop-ic { width: 46px; height: 46px; border-radius: 50%; background: color-mix(in srgb, var(--interactive-accent) 16%, transparent); color: var(--interactive-accent); display: grid; place-items: center; }
 .mst-fmts { font-size: 12px; color: var(--text-faint); }
 .mst-srcbtns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.mst-modal input[type=text], .mst-modal textarea, .mst-modal select { width: 100%; background: var(--background-secondary); border: 1px solid transparent; border-radius: 12px; padding: 10px 12px; color: var(--text-normal); font: inherit; }
+.mst-modal input[type=text], .mst-modal textarea, .mst-modal select { width: 100%; box-sizing: border-box; background: var(--background-secondary); border: 1px solid transparent; border-radius: 12px; padding: 10px 12px; color: var(--text-normal); font: inherit; }
 .mst-modal textarea { min-height: 150px; resize: vertical; }
 .mst-modal select { width: auto; padding: 6px 10px; }
 .mst-convrow { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--background-modifier-border); }

@@ -16,6 +16,9 @@ import {
 	type KnowledgeMap,
 	type TreeFolder,
 	addHighlight,
+	insertImageAfter,
+	removeImageItem,
+	setImageAlt,
 	addThread,
 	answerLast,
 	buildSourceNote,
@@ -272,4 +275,35 @@ export async function archiveMap(fs: StudyFs, nb: string, today: string): Promis
 	const text = await fs.read(mp);
 	const v = /^version:\s*(\S+)/m.exec(text)?.[1] ?? "1";
 	await fs.write(freePath(fs, dir, `지식 체계도 v${v} ${today}`, ".md"), text);
+}
+
+// -- 그림 ------------------------------------------------------------------------------------
+
+/** Put an uploaded picture into the 정리본 after an item (or at the top of a section). Returns its item id. */
+export async function insertImage(fs: StudyFs, path: string, after: string, img: { url: string; alt: string; refs?: string[] }): Promise<string> {
+	let id = "";
+	await fs.process(path, (t) => {
+		const r = insertImageAfter(t, after, img);
+		if (!r) throw new Error("정리본에서 그 자리를 찾지 못했어요. 정리본이 아직 없거나 자리 표시가 바뀌었을 수 있어요.");
+		id = r.id;
+		return r.text;
+	});
+	return id;
+}
+
+export async function dropImage(fs: StudyFs, path: string, id: string): Promise<void> {
+	await fs.process(path, (t) => removeImageItem(t, id) ?? t);
+}
+
+export async function renameImage(fs: StudyFs, path: string, id: string, alt: string): Promise<void> {
+	await fs.process(path, (t) => setImageAlt(t, id, alt) ?? t);
+}
+
+/** The SVG a 도식 was drawn from is kept (not shown) so it can be edited and redrawn later. */
+export async function saveDiagram(fs: StudyFs, nb: string, name: string, svg: string): Promise<string> {
+	const dir = join(nb, WORK_DIR, "도식");
+	await mkdirs(fs, dir);
+	const path = freePath(fs, dir, safeName(name, 60), ".svg");
+	await fs.write(path, svg);
+	return path;
 }

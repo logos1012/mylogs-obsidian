@@ -12,17 +12,19 @@ import { setFmField } from "./model.ts";
 import { obsidianFs } from "./obsidian-fs.ts";
 import { readPdf } from "./pdf.ts";
 import { STUDY_CSS } from "./style.ts";
+import { isS3Ready, putObject, uploadKey } from "../studio/s3.ts";
+import { obsidianSend, s3Config } from "../studio/settings.ts";
 
 export const VIEW_TYPE_STUDY = "mylogs-study";
 
 const ACCEPT = ".pdf,.hwpx,.pptx,.xlsx,.docx,.md,.txt,.vtt,.srt";
 
-function pickFiles(): Promise<File[]> {
+function pickFiles(accept = ACCEPT): Promise<File[]> {
 	return new Promise((resolve) => {
 		const input = document.createElement("input");
 		input.type = "file";
 		input.multiple = true;
-		input.accept = ACCEPT;
+		input.accept = accept;
 		input.addEventListener("change", () => resolve([...(input.files ?? [])]));
 		input.addEventListener("cancel", () => resolve([]));
 		input.click();
@@ -72,7 +74,13 @@ export class StudyView extends ItemView {
 					else (app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> }).openWithDefaultApp?.(f.path);
 				}
 			},
-			pickFiles,
+			pickFiles: () => pickFiles(),
+			pickImages: () => pickFiles("image/png,image/jpeg,image/webp,image/gif"),
+			s3Ready: () => isS3Ready(s3Config(plugin)),
+			uploadImage: async (data, name, mime, notebook) => {
+				const c = s3Config(plugin);
+				return putObject(c, obsidianSend, uploadKey({ ...c, prefix: `${c.prefix}/study` }, `${notebook}-${name}`), data, mime);
+			},
 			fetchHtml: async (url) => (await requestUrl({ url, headers: { "User-Agent": "Mozilla/5.0 (MyLogs Study)" } })).text,
 			readPdf,
 			searchNotes: (q) => {

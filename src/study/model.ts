@@ -272,6 +272,8 @@ export interface SumItem {
 	line: number;
 	depth: number;
 	bullet: boolean;
+	/** A picture (`![캡션](https://…)`): the item is the image, `md` is the markdown line. */
+	image?: { alt: string; url: string };
 }
 
 export interface SumSection {
@@ -333,13 +335,16 @@ function chipsOf(chips: string): Chip[] {
 
 const BULLET = /^(\s*)- (.*)$/;
 
+const IMG = /^!\[([^\]]*)\]\((\S+?)(?:\s+"[^"]*")?\)$/;
+
 function parseItem(line: string, n: number): SumItem | null {
 	if (!line.trim() || /^#{1,6} /.test(line) || /^>/.test(line)) return null;
 	const b = BULLET.exec(line);
 	const content = b ? b[2] : line.trim();
 	const { body, chips, id } = splitTail(content);
 	if (!body) return null;
-	return { id, md: body, refs: chipsOf(chips), line: n, depth: b ? Math.min(3, Math.floor(b[1].replace(/\t/g, "  ").length / 2)) : 0, bullet: !!b };
+	const im = IMG.exec(body);
+	return { id, md: body, refs: chipsOf(chips), line: n, depth: b ? Math.min(3, Math.floor(b[1].replace(/\t/g, "  ").length / 2)) : 0, bullet: !!b, ...(im ? { image: { alt: im[1], url: im[2] } } : {}) };
 }
 
 function parseRaw(line: string, n: number): RawBlock | null {
@@ -605,6 +610,62 @@ export function orderedHighlights(text: string, note: SourceNote): (Highlight & 
 			void at;
 			return { ...h, n: i + 1 };
 		});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pictures in the 정리본
+// ---------------------------------------------------------------------------------------------
+
+export function nextItemId(text: string): string {
+	let max = 0;
+	for (const m of text.matchAll(/\^i(\d+)\s*$/gm)) max = Math.max(max, Number(m[1]));
+	return `i${max + 1}`;
+}
+
+export const cleanAlt = (s: string) => s.replace(/[\[\]()\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+
+export function imageLine(id: string, url: string, alt: string, refs: string[] = []): string {
+	return `![${cleanAlt(alt)}](${url})${refs.map((r) => ` [[#^${r}|${anchorLabel(r)}]]`).join("")} ^${id}`;
+}
+
+/**
+ * Put a picture after an item (or, for a section id `g3`, at the top of that section). The picture is its
+ * own paragraph; a list it lands in is split around it. Returns null when the anchor is not in the 정리본.
+ */
+export function insertImageAfter(text: string, after: string, img: { url: string; alt: string; refs?: string[] }): { text: string; id: string } | null {
+	const lines = text.split("\n");
+	const sp = sectionSpans(lines).find((s) => s.name === "정리본");
+	if (!sp) return null;
+	const at = findLine(lines, after, ["정리본"]);
+	if (at < 0) return null;
+	const id = nextItemId(text);
+	let idx = at + 1;
+	if (!/^###\s/.test(lines[at])) while (idx < sp.to && /^\s+- /.test(lines[idx])) idx++;
+	const add: string[] = [];
+	if (lines[idx - 1].trim() !== "") add.push("");
+	add.push(imageLine(id, img.url, img.alt, img.refs ?? []));
+	if (idx < lines.length && lines[idx].trim() !== "") add.push("");
+	lines.splice(idx, 0, ...add);
+	return { text: lines.join("\n"), id };
+}
+
+/** Remove a picture item and the blank line after it. */
+export function removeImageItem(text: string, id: string): string | null {
+	const lines = text.split("\n");
+	const at = findLine(lines, id, ["정리본"]);
+	if (at < 0 || !IMG.test(splitTail(lines[at].replace(/^\s*- /, "")).body)) return null;
+	lines.splice(at, lines[at + 1]?.trim() === "" ? 2 : 1);
+	return lines.join("\n");
+}
+
+export function setImageAlt(text: string, id: string, alt: string): string | null {
+	const lines = text.split("\n");
+	const at = findLine(lines, id, ["정리본"]);
+	if (at < 0) return null;
+	const m = /!\[[^\]]*\]/.exec(lines[at]);
+	if (!m) return null;
+	lines[at] = lines[at].replace(m[0], `![${cleanAlt(alt)}]`);
+	return lines.join("\n");
 }
 
 /** Replace the content of a `## 이름` section (created at the end when missing). */
