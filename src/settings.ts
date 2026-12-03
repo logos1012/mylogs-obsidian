@@ -60,6 +60,9 @@ export interface MyLogsSettings {
 	/** Study: the notebook open last, and whether the 「글을 드래그해 보세요」 tip was closed. */
 	studyLast: string;
 	studyTipClosed: boolean;
+	/** Study: sizes the user dragged (JSON) and the source opened last. */
+	studyUi: string;
+	studyLastSource: string;
 	/** Shelf 읽기 화면: the note read last (이어 읽기). */
 	shelfLastRead: string;
 	/** Shelf 읽기 화면: 자동 (follows Obsidian) · 종이 · 밤, text size 0–2, 목차 / 정보 panels. */
@@ -178,6 +181,8 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	studyPath: "13 Study",
 	studyLast: "",
 	studyTipClosed: false,
+	studyUi: "",
+	studyLastSource: "",
 	shelfLastRead: "",
 	shelfReaderTheme: "auto",
 	shelfReaderSize: 1,

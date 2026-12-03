@@ -27,6 +27,7 @@ import {
 	type TreeFolder,
 	type TreeSource,
 } from "./model.ts";
+import type { DashData } from "./dash.ts";
 import type { NotebookData, NotebookInfo } from "./store.ts";
 
 export type DocTab = "sum" | "raw" | "notes";
@@ -64,6 +65,13 @@ export type ChatContext = { kind: "sel"; sel: Selection } | { kind: "hl"; hid: s
 
 export interface UiState {
 	screen: "home" | "notebook";
+	/** Inside a notebook: the 대시보드 (전체를 보는 곳) or 공부 (읽고 묻는 곳). */
+	view: "dash" | "study";
+	dash: DashData | null;
+	/** `cover:` of the hub as an address the page can load. */
+	coverUrl: string | null;
+	/** Sizes the user dragged: share of the 소스 panel in the left column (0.15~0.85), column widths in px. */
+	ui: { split: number; left: number; right: number };
 	notebooks: NotebookInfo[];
 	nb: NotebookData | null;
 	open: Set<string>;
@@ -97,6 +105,8 @@ export interface Handlers {
 	notebookMenu(e: MouseEvent, nb: NotebookInfo): void;
 	home(): void;
 	// notebook chrome
+	showView(v: "dash" | "study"): void;
+	saveUi(): void;
 	openHub(): void;
 	openMapFile(): void;
 	toggleLeft(): void;
@@ -109,6 +119,8 @@ export interface Handlers {
 	checkFolder(folder: TreeFolder): void;
 	checkAll(): void;
 	addSources(folder?: string): void;
+	/** The 소스 모아 보기 popup: search, filter, select, open. */
+	browseSources(filter?: { track?: string; status?: string }): void;
 	newFolder(parent: string): void;
 	sourceMenu(e: MouseEvent, s: TreeSource): void;
 	folderMenu(e: MouseEvent, f: TreeFolder): void;
@@ -133,6 +145,14 @@ export interface Handlers {
 	imageAlt(id: string): void;
 	imageDrop(id: string): void;
 	stopRun(id: string): void;
+	// dashboard
+	continueStudy(): void;
+	newThought(): void;
+	openFile(path: string): void;
+	linkNote(): void;
+	unlinkNote(target: string): void;
+	pickCover(): void;
+	openMapView(n?: MapNode): void;
 	// chat
 	send(text: string): void;
 	clearCtx(): void;
@@ -155,10 +175,10 @@ export function node<K extends keyof HTMLElementTagNameMap>(parent: Element | nu
 	return e;
 }
 
-const div = (p: Element | null, cls = "", text = "") => node(p, "div", cls, text);
-const span = (p: Element | null, cls = "", text = "") => node(p, "span", cls, text);
+export const div = (p: Element | null, cls = "", text = "") => node(p, "div", cls, text);
+export const span = (p: Element | null, cls = "", text = "") => node(p, "span", cls, text);
 
-function btn(p: Element, h: Handlers, icon: string, cls: string, label: string, title: string, on: (e: MouseEvent) => void): HTMLButtonElement {
+export function btn(p: Element, h: Handlers, icon: string, cls: string, label: string, title: string, on: (e: MouseEvent) => void): HTMLButtonElement {
 	const b = node(p, "button", cls);
 	b.type = "button";
 	if (icon) h.icon(node(b, "span", "mst-ic"), icon);
@@ -168,16 +188,16 @@ function btn(p: Element, h: Handlers, icon: string, cls: string, label: string, 
 	return b;
 }
 
-const iconBtn = (p: Element, h: Handlers, icon: string, title: string, on: (e: MouseEvent) => void, cls = "") => btn(p, h, icon, `mst-ib ${cls}`.trim(), "", title, on);
+export const iconBtn = (p: Element, h: Handlers, icon: string, title: string, on: (e: MouseEvent) => void, cls = "") => btn(p, h, icon, `mst-ib ${cls}`.trim(), "", title, on);
 
-function badge(p: Element, kind: SourceKind): HTMLElement {
+export function badge(p: Element, kind: SourceKind): HTMLElement {
 	const k = KIND_BADGE[kind] ?? KIND_BADGE.text;
 	const b = span(p, "mst-kb", k.label);
 	b.style.setProperty("--k", k.color);
 	return b;
 }
 
-function checkbox(p: Element, state: "all" | "some" | "none", on: () => void): HTMLElement {
+export function checkbox(p: Element, state: "all" | "some" | "none", on: () => void): HTMLElement {
 	const c = span(p, `mst-cb${state === "all" ? " is-on" : state === "some" ? " is-mid" : ""}`);
 	c.textContent = state === "all" ? "✓" : state === "some" ? "–" : "";
 	c.addEventListener("click", (e) => {
@@ -273,6 +293,8 @@ export interface Panes {
 	center: HTMLElement;
 	right: HTMLElement;
 	grid: HTMLElement;
+	/** Only in the 대시보드 view: the page itself. */
+	dash?: HTMLElement;
 }
 
 export function renderFrame(root: HTMLElement, s: UiState, h: Handlers): Panes {
@@ -281,20 +303,62 @@ export function renderFrame(root: HTMLElement, s: UiState, h: Handlers): Panes {
 	iconBtn(bar, h, "arrow-left", "노트북 목록", () => h.home());
 	span(bar, "mst-bar-emoji", s.nb?.info.emoji ?? "");
 	span(bar, "mst-bar-title", s.nb?.info.title ?? "");
+	const tabs = div(bar, "mst-vtabs");
+	for (const [v, label, icon] of [["dash", "대시보드", "layout-dashboard"], ["study", "공부", "book-open"]] as const) {
+		const b = btn(tabs, h, icon, "mst-vtab" + (s.view === v ? " is-on" : ""), label, "", () => h.showView(v));
+		b.type = "button";
+	}
 	div(bar, "mst-grow");
 	btn(bar, h, "map", "mst-pill is-sm", "지식 체계도 파일", "", () => h.openMapFile());
 	btn(bar, h, "external-link", "mst-pill is-sm", "Obsidian에서 열기", "", () => h.openHub());
+	if (s.view === "dash") {
+		const dash = div(root, "mst-dash");
+		return { left: dash, center: dash, right: dash, grid: dash, dash };
+	}
 	const grid = div(root, "mst-nb");
 	setCols(grid, s);
 	const left = div(grid, "mst-panel mst-left");
 	const center = div(grid, "mst-panel mst-center");
 	const right = div(grid, "mst-panel mst-right");
+	colHandle(grid, s, h, "left");
+	colHandle(grid, s, h, "right");
 	return { left, center, right, grid };
 }
 
 export function setCols(grid: HTMLElement, s: UiState): void {
-	grid.style.setProperty("--cs", s.leftCollapsed ? "52px" : "300px");
-	grid.style.setProperty("--cr", s.rightCollapsed ? "52px" : "390px");
+	grid.style.setProperty("--cs", s.leftCollapsed ? "52px" : s.ui.left + "px");
+	grid.style.setProperty("--cr", s.rightCollapsed ? "52px" : s.ui.right + "px");
+	grid.classList.toggle("no-lh", s.leftCollapsed);
+	grid.classList.toggle("no-rh", s.rightCollapsed);
+}
+
+/** The strip between two columns: drag to widen or narrow the column next to it. */
+function colHandle(grid: HTMLElement, s: UiState, h: Handlers, side: "left" | "right"): void {
+	const hd = div(grid, "mst-colh is-" + side);
+	hd.title = "끌어서 너비 조정 (더블클릭: 처음 너비)";
+	hd.addEventListener("dblclick", () => {
+		s.ui[side] = side === "left" ? 300 : 390;
+		setCols(grid, s);
+		h.saveUi();
+	});
+	hd.addEventListener("pointerdown", (e) => {
+		e.preventDefault();
+		hd.setPointerCapture(e.pointerId);
+		const x0 = e.clientX;
+		const w0 = s.ui[side];
+		const move = (ev: PointerEvent) => {
+			const dx = ev.clientX - x0;
+			s.ui[side] = Math.round(Math.max(220, Math.min(side === "left" ? 640 : 720, w0 + (side === "left" ? dx : -dx))));
+			setCols(grid, s);
+		};
+		const up = () => {
+			hd.removeEventListener("pointermove", move);
+			hd.removeEventListener("pointerup", up);
+			h.saveUi();
+		};
+		hd.addEventListener("pointermove", move);
+		hd.addEventListener("pointerup", up);
+	});
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -361,6 +425,7 @@ export function renderLeft(el: HTMLElement, s: UiState, h: Handlers): void {
 	iconBtn(head, h, "panel-left", "패널 접기", () => h.toggleLeft());
 	if (s.leftCollapsed || !s.nb) return;
 	const split = div(el, "mst-lsplit");
+	split.style.setProperty("--split", String(s.ui.split));
 	// sources
 	const srcs = sourcesIn(s.nb.tree);
 	const sw = div(split, `mst-srcwrap${s.srcOpen ? "" : " is-min"}`);
@@ -369,6 +434,8 @@ export function renderLeft(el: HTMLElement, s: UiState, h: Handlers): void {
 	h.icon(span(toggle, "mst-ic"), s.srcOpen ? "chevron-down" : "chevron-right");
 	span(toggle, "", `소스 ${srcs.length}`);
 	toggle.addEventListener("click", () => h.toggleSrcOpen());
+	div(sh, "mst-grow");
+	iconBtn(sh, h, "maximize-2", "소스 모아 보기 (크게 · 검색 · 선택)", () => h.browseSources(), "is-sm");
 	btn(sh, h, "plus", "mst-pill is-xs", "추가", "", () => h.addSources());
 	if (s.srcOpen) {
 		const nChecked = srcs.filter((x) => s.checked.has(x.path)).length;
@@ -383,6 +450,7 @@ export function renderLeft(el: HTMLElement, s: UiState, h: Handlers): void {
 			btn(e, h, "plus", "mst-pill", "소스 추가", "", () => h.addSources());
 		}
 	}
+	if (s.srcOpen) rowHandle(split, s, h);
 	// 목차
 	const tw = div(split, "mst-tocwrap");
 	const th = div(tw, "mst-shead");
@@ -391,6 +459,34 @@ export function renderLeft(el: HTMLElement, s: UiState, h: Handlers): void {
 	iconBtn(th, h, "file-text", "지식 체계도 파일 열기", () => h.openMapFile(), "is-sm");
 	const tb = div(tw, "mst-pbody mst-toc");
 	renderToc(tb, s, h);
+}
+
+/** The strip between 소스 and 목차: drag up or down. */
+function rowHandle(split: HTMLElement, s: UiState, h: Handlers): void {
+	const hd = div(split, "mst-rowh");
+	hd.title = "끌어서 위아래 크기 조정 (더블클릭: 처음 비율)";
+	hd.addEventListener("dblclick", () => {
+		s.ui.split = 0.4;
+		split.style.setProperty("--split", "0.4");
+		h.saveUi();
+	});
+	hd.addEventListener("pointerdown", (e) => {
+		e.preventDefault();
+		hd.setPointerCapture(e.pointerId);
+		const box = split.getBoundingClientRect();
+		const move = (ev: PointerEvent) => {
+			const v = Math.max(0.12, Math.min(0.85, (ev.clientY - box.top) / box.height));
+			s.ui.split = Math.round(v * 1000) / 1000;
+			split.style.setProperty("--split", String(s.ui.split));
+		};
+		const up = () => {
+			hd.removeEventListener("pointermove", move);
+			hd.removeEventListener("pointerup", up);
+			h.saveUi();
+		};
+		hd.addEventListener("pointermove", move);
+		hd.addEventListener("pointerup", up);
+	});
 }
 
 function tocKey(path: MapNode[], n: MapNode): string {

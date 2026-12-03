@@ -15,6 +15,8 @@ export interface ModalAction {
 export interface ModalOptions {
 	title: string;
 	small?: boolean;
+	/** A big one (소스 모아 보기): most of the window. */
+	wide?: boolean;
 	body: (el: HTMLElement, close: () => void) => void;
 	actions?: ModalAction[];
 	/** Left side of the footer. */
@@ -33,7 +35,7 @@ const stack: ModalHandle[] = [];
 
 export function openModal(o: ModalOptions): ModalHandle {
 	const bk = node(document.body, "div", "mst-bk");
-	const m = node(bk, "div", `mst-modal${o.small ? " is-sm" : ""}`);
+	const m = node(bk, "div", `mst-modal${o.small ? " is-sm" : ""}${o.wide ? " is-wide" : ""}`);
 	const head = node(m, "div", "mst-mh");
 	node(head, "h2", "", o.title);
 	const x = node(head, "button", "mst-ib", "×");

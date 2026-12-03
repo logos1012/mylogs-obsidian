@@ -68,7 +68,7 @@ export class StudyView extends ItemView {
 			today: () => moment().format("YYYY-MM-DD"),
 			icon: (el, name) => setIcon(el, name),
 			openFile: (path) => {
-				const f = app.vault.getAbstractFileByPath(normalizePath(path));
+				const f = app.vault.getAbstractFileByPath(normalizePath(path)) ?? app.metadataCache.getFirstLinkpathDest(path.replace(/\.md$/, ""), "");
 				if (f instanceof TFile) {
 					if (["md", "pdf", "png", "jpg", "jpeg", "webp", "gif"].includes(f.extension)) void app.workspace.getLeaf("tab").openFile(f);
 					else (app as unknown as { openWithDefaultApp?: (p: string) => Promise<void> }).openWithDefaultApp?.(f.path);
@@ -95,12 +95,18 @@ export class StudyView extends ItemView {
 			},
 			engine: this.engine,
 			prefs: {
-				get: (k) => (k === "tipClosed" ? (plugin.settings.studyTipClosed ? "1" : undefined) : k === "lastNotebook" ? plugin.settings.studyLast || undefined : undefined),
+				get: (k) => (k === "tipClosed" ? (plugin.settings.studyTipClosed ? "1" : undefined) : k === "lastNotebook" ? plugin.settings.studyLast || undefined : k === "ui" ? plugin.settings.studyUi || undefined : k === "lastSource" ? plugin.settings.studyLastSource || undefined : undefined),
 				set: (k, v) => {
 					if (k === "tipClosed") plugin.settings.studyTipClosed = v === "1";
 					else if (k === "lastNotebook") plugin.settings.studyLast = v;
+					else if (k === "ui") plugin.settings.studyUi = v;
+					else if (k === "lastSource") plugin.settings.studyLastSource = v;
 					void plugin.saveSettingsQuiet();
 				},
+			},
+			resourceUrl: (p) => {
+				const f = app.vault.getAbstractFileByPath(normalizePath(p));
+				return f instanceof TFile ? app.vault.getResourcePath(f) : "";
 			},
 			trash: (p) => fs.trash(p),
 			setHubTitle: async (hub, title) => {

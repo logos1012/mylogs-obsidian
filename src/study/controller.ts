@@ -10,6 +10,9 @@ import { type ImportResult, baseName, extOf, htmlBlocks, htmlTitle, importFile, 
 import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, placeLabel, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
 import { DEFAULT_FOLLOW, DEFAULT_QUESTION, DIAGRAM_INSTRUCTIONS, STUDY_CHAT_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildDiagramPrompt, buildSummaryPrompt } from "./prompts.ts";
 import { isImage, prepareImage } from "./image.ts";
+import { addLink, createThought, loadDash, removeLink, setCover } from "./dash.ts";
+import { renderDash } from "./dash-render.ts";
+import { openSourceBrowser } from "./browser.ts";
 import {
 	type NotebookInfo,
 	type StudyFs,
@@ -62,6 +65,8 @@ export interface StudyHost {
 	s3Ready(): boolean;
 	uploadImage(data: ArrayBuffer, name: string, mime: string, notebook: string): Promise<string>;
 	pickImages(): Promise<File[]>;
+	/** An address the page can load for a vault file (the 대시보드 배경). */
+	resourceUrl(path: string): string;
 }
 
 const nameOf = (path: string) => path.replace(/\.md$/, "").split("/").pop() ?? path;
@@ -87,6 +92,10 @@ export class StudyController {
 	constructor(readonly host: StudyHost) {
 		this.s = {
 			screen: "home",
+			view: "dash",
+			dash: null,
+			coverUrl: null,
+			ui: this.loadUi(),
 			notebooks: [],
 			nb: null,
 			open: new Set(),
@@ -109,6 +118,16 @@ export class StudyController {
 			summarizing: new Set(),
 		};
 		this.h = this.handlers();
+	}
+
+	private loadUi(): { split: number; left: number; right: number } {
+		const d = { split: 0.4, left: 300, right: 390 };
+		try {
+			const v = JSON.parse(this.host.prefs.get("ui") ?? "{}") as Partial<typeof d>;
+			return { split: Math.min(0.85, Math.max(0.12, Number(v.split) || d.split)), left: Math.min(640, Math.max(220, Number(v.left) || d.left)), right: Math.min(720, Math.max(220, Number(v.right) || d.right)) };
+		} catch {
+			return d;
+		}
 	}
 
 	// ----------------------------------------------------------------------------------------
@@ -187,6 +206,7 @@ export class StudyController {
 		this.s.nb = await loadNotebook(this.host.fs, info);
 		if (this.s.doc && this.host.fs.exists(this.s.doc.path)) await this.loadDoc(this.s.doc.path, this.s.doc.tab, { keep: true });
 		else if (this.s.doc) this.s.doc = null;
+		await this.loadDashData();
 		this.renderPanes();
 	}
 
@@ -207,6 +227,7 @@ export class StudyController {
 
 	renderPanes(): void {
 		if (!this.panes) return;
+		if (this.panes.dash) return renderDash(this.panes.dash, this.s, this.h);
 		setCols(this.panes.grid, this.s);
 		renderLeft(this.panes.left, this.s, this.h);
 		this.renderCenter();
@@ -214,20 +235,21 @@ export class StudyController {
 	}
 
 	private renderCenter(): void {
-		if (!this.panes) return;
+		if (!this.panes || this.panes.dash) return;
 		renderCenter(this.panes.center, this.s, this.h);
 		this.afterCenter();
 	}
 
 	private renderLeft(): void {
-		if (this.panes) renderLeft(this.panes.left, this.s, this.h);
+		if (this.panes && !this.panes.dash) renderLeft(this.panes.left, this.s, this.h);
 	}
 
 	private renderRight(): void {
-		if (this.panes) renderRight(this.panes.right, this.s, this.h);
+		if (this.panes && !this.panes.dash) renderRight(this.panes.right, this.s, this.h);
 	}
 
 	private renderTocOnly(): void {
+		if (this.panes?.dash) return;
 		const toc = this.panes?.left.querySelector<HTMLElement>(".mst-toc");
 		if (toc) renderToc(toc, this.s, this.h);
 		const crumb = this.panes?.center.querySelector<HTMLElement>(".mst-crumb");
@@ -297,6 +319,8 @@ export class StudyController {
 		if (mySeq !== this.seq) return;
 		this.s.nb = nb;
 		this.s.screen = "notebook";
+		this.s.view = "dash";
+		this.s.dash = null;
 		this.s.checked = new Set(sourcesIn(nb.tree).map((x) => x.path));
 		this.s.open = new Set(nb.tree.children.filter((c): c is TreeFolder => c.type === "folder").map((c) => c.path));
 		this.s.doc = null;
@@ -306,9 +330,25 @@ export class StudyController {
 		this.host.prefs.set("lastNotebook", path);
 		this.host.engine?.reset();
 		const all = sourcesIn(nb.tree);
-		const first = all.find((x) => x.status === STATUS_DONE) ?? all[0];
+		const last = this.host.prefs.get("lastSource");
+		const first = all.find((x) => x.path === last) ?? all.find((x) => x.status === STATUS_DONE) ?? all[0];
 		if (first) await this.loadDoc(first.path, "sum");
 		this.render();
+		await this.loadDashData();
+		if (mySeq === this.seq && this.s.view === "dash") this.renderPanes();
+	}
+
+	private async loadDashData(): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb) return;
+		try {
+			const d = await loadDash(this.host.fs, nb);
+			if (this.s.nb !== nb) return;
+			this.s.dash = d;
+			this.s.coverUrl = d.cover ? this.host.resourceUrl(d.cover) : null;
+		} catch (e) {
+			console.error("[MyLogs] Study 대시보드", e);
+		}
 	}
 
 	private async loadDoc(path: string, tab: DocTab, o: { keep?: boolean; raw?: string | null } = {}): Promise<void> {
@@ -333,6 +373,9 @@ export class StudyController {
 
 	async openSource(path: string, tab: DocTab = "sum", anchor?: string, o: { raw?: string } = {}): Promise<void> {
 		this.closePop();
+		const fromDash = this.s.view === "dash";
+		this.s.view = "study";
+		this.host.prefs.set("lastSource", path);
 		const newDoc = this.s.doc?.path !== path;
 		await this.loadDoc(path, tab, { raw: o.raw });
 		if (anchor) {
@@ -344,6 +387,10 @@ export class StudyController {
 		else if (newDoc) {
 			const rd = this.reader();
 			if (rd) rd.scrollTop = 0;
+		}
+		if (fromDash) {
+			this.render();
+			return;
 		}
 		this.renderLeft();
 		if (newDoc && this.panes) this.panes.center.replaceChildren();
@@ -690,6 +737,146 @@ export class StudyController {
 	}
 
 	// ----------------------------------------------------------------------------------------
+	// 대시보드
+	// ----------------------------------------------------------------------------------------
+
+	async showView(v: "dash" | "study"): Promise<void> {
+		if (this.s.view === v) return;
+		this.closePop();
+		this.s.view = v;
+		if (v === "study" && !this.s.doc) {
+			const all = this.s.nb ? sourcesIn(this.s.nb.tree) : [];
+			const first = all.find((x) => x.status === STATUS_DONE) ?? all[0];
+			if (first) await this.loadDoc(first.path, "sum");
+		}
+		if (v === "dash") await this.loadDashData();
+		this.render();
+	}
+
+	private async continueStudy(): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb) return;
+		const all = sourcesIn(nb.tree);
+		const last = this.host.prefs.get("lastSource");
+		const t = all.find((x) => x.path === last) ?? all.find((x) => x.status === STATUS_DONE) ?? all[0];
+		if (!t) return void this.h.addSources();
+		await this.openSource(t.path);
+	}
+
+	private async openMapView(n?: MapNode): Promise<void> {
+		if (n?.src) {
+			this.tocOpen(n);
+			return;
+		}
+		await this.showView("study");
+	}
+
+	private browseSources(filter?: { track?: string; status?: string }): void {
+		if (!this.s.nb) return;
+		openSourceBrowser({
+			s: this.s,
+			filter,
+			onOpen: (p) => void this.openSource(p),
+			onApply: (paths) => {
+				this.s.checked = new Set(paths);
+				this.s.scope = paths.size ? "checked" : "this";
+				this.renderLeft();
+				this.renderRight();
+				toast(paths.size ? "질문 범위: 소스 " + paths.size + "개" : "질문 범위: 지금 보는 소스");
+			},
+		});
+	}
+
+	private async newThought(): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb) return;
+		const title = await promptText({ title: "새 생각", label: "무엇에 대한 생각인가요?", placeholder: "예: 토큰 비용에서 작업 비용으로", ok: "만들기", note: "02 노트/에 내 말로 적는 노트가 만들어져요." });
+		if (!title?.trim()) return;
+		const src = this.s.doc ? [this.s.doc.path] : [];
+		const path = await createThought(this.host.fs, nb, title.trim(), this.host.today(), src);
+		await this.loadDashData();
+		this.renderPanes();
+		this.host.openFile(path);
+	}
+
+	private linkNoteDialog(): void {
+		const nb = this.s.nb;
+		if (!nb) return;
+		let picked: { path: string; name: string } | null = null;
+		let reason!: HTMLInputElement;
+		openModal({
+			title: "다른 글과 연결",
+			body: (el) => {
+				node(el, "p", "mst-lead", "이 공부와 이어지는 볼트의 글을 골라요. 허브 노트의 「연결」에 기록돼서, 그 글에서도 이 노트북이 보여요.");
+				const q = node(el, "input");
+				q.type = "text";
+				q.placeholder = "노트 이름 검색";
+				const list = node(el, "div");
+				list.style.margin = "8px 0";
+				const draw = () => {
+					list.replaceChildren();
+					for (const n of this.host.searchNotes(q.value.trim()).slice(0, 30)) {
+						const r = node(list, "div", "mst-srow" + (picked?.path === n.path ? " is-active" : ""));
+						node(r, "span", "mst-nm", n.path);
+						r.addEventListener("click", () => {
+							picked = n;
+							draw();
+						});
+					}
+					if (!list.childElementCount) node(list, "div", "mst-note", "찾은 노트가 없어요.");
+				};
+				q.addEventListener("input", draw);
+				draw();
+				reason = node(el, "input");
+				reason.type = "text";
+				reason.placeholder = "왜 이어지나요? (한 줄, 선택)";
+			},
+			actions: [
+				{ label: "취소" },
+				{
+					label: "연결하기",
+					primary: true,
+					run: async () => {
+						if (!picked) return false;
+						await addLink(this.host.fs, nb.info.hub, picked.path, reason.value);
+						await this.loadDashData();
+						this.renderPanes();
+						return true;
+					},
+				},
+			],
+		});
+	}
+
+	private async unlinkNote(target: string): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb) return;
+		await removeLink(this.host.fs, nb.info.hub, target);
+		await this.loadDashData();
+		this.renderPanes();
+	}
+
+	private async pickCover(): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb) return;
+		const f = (await this.host.pickImages())[0];
+		if (!f) return;
+		try {
+			const p = await prepareImage(f, 2400);
+			const rel = "99 작업실/대시보드 배경." + p.ext;
+			const dir = nb.info.path + "/99 작업실";
+			if (!this.host.fs.exists(dir)) await this.host.fs.mkdir(dir);
+			await this.host.fs.writeBinary(nb.info.path + "/" + rel, p.data);
+			await setCover(this.host.fs, nb.info.hub, rel);
+			await this.loadDashData();
+			this.renderPanes();
+			toast("배경을 바꿨어요.");
+		} catch (e) {
+			toast(e instanceof Error ? e.message : String(e));
+		}
+	}
+
+	// ----------------------------------------------------------------------------------------
 	// pictures in the 정리본
 	// ----------------------------------------------------------------------------------------
 
@@ -731,7 +918,7 @@ export class StudyController {
 	private async onPaste(e: ClipboardEvent): Promise<void> {
 		const t = e.target as HTMLElement | null;
 		if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-		if (!this.panes || !this.panes.center.isConnected || hasModal()) return;
+		if (!this.panes || this.s.view !== "study" || !this.panes.center.isConnected || hasModal()) return;
 		const files = [...(e.clipboardData?.files ?? [])].filter(isImage);
 		if (!files.length) return;
 		const after = this.imageTarget();
@@ -747,7 +934,7 @@ export class StudyController {
 	private dropRow(e: DragEvent): HTMLElement | null {
 		if (!e.dataTransfer?.types.includes("Files")) return null;
 		const row = (e.target as HTMLElement).closest?.<HTMLElement>(".mst-item[data-anchor], .mst-figure[data-anchor], .mst-sec");
-		return row && this.panes?.center.contains(row) && this.s.doc?.tab === "sum" ? row : null;
+		return row && this.s.view === "study" && this.panes?.center.contains(row) && this.s.doc?.tab === "sum" ? row : null;
 	}
 
 	private onDragOver(e: DragEvent): void {
@@ -1178,7 +1365,17 @@ export class StudyController {
 			newNotebook: () => void self.newNotebook(),
 			notebookMenu: (e, nb) => self.notebookMenu(e, nb),
 			home: () => void self.goHome(),
+			showView: (v) => void self.showView(v),
+			saveUi: () => self.host.prefs.set("ui", JSON.stringify(self.s.ui)),
 			openHub: () => self.s.nb && self.host.openFile(self.s.nb.info.hub),
+			browseSources: (f) => self.browseSources(f),
+			continueStudy: () => void self.continueStudy(),
+			newThought: () => void self.newThought(),
+			openFile: (p) => self.host.openFile(p),
+			linkNote: () => self.linkNoteDialog(),
+			unlinkNote: (t) => void self.unlinkNote(t),
+			pickCover: () => void self.pickCover(),
+			openMapView: (n) => void self.openMapView(n),
 			openMapFile: () => self.s.nb && self.host.openFile(`${self.s.nb.info.path}/00 지식 체계도.md`),
 			toggleLeft: () => {
 				self.s.leftCollapsed = !self.s.leftCollapsed;
