@@ -6,6 +6,7 @@ import {
 	addThread,
 	allItems,
 	anchorLabel,
+	anchorOrder,
 	answerLast,
 	applyHighlight,
 	buildSourceNote,
@@ -274,4 +275,15 @@ test("ids and names", () => {
 	assert.equal(nextSourceId([]), "S-0001");
 	assert.equal(safeName(' a/b:c*?"<>|#^[]d '), "a b c d");
 	assert.equal(safeName("..."), "제목 없음");
+});
+
+test("a place with no node of its own belongs to the nearest node before it", () => {
+	const m = parseMap(MAP);
+	const n = parseSource(NOTE);
+	const order = anchorOrder(n);
+	assert.deepEqual(order, ["g1", "i1", "i2", "g2", "i3"]);
+	// the map above points at SNR302#^g1, #^i2, #^i1 — a reader at i3 (section g2) is after i2
+	const a = activeNode(m.nodes, "SNR302", ["i3", "g2"], order)!;
+	assert.equal(a.node.anchor, "i2");
+	assert.equal(activeNode(m.nodes, "SNR302", ["i3", "g2"])!.node.anchor, "g1", "with no order it falls back to the first node");
 });

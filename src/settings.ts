@@ -55,6 +55,11 @@ export interface MyLogsSettings {
 	diaryMaterialCollapsed: boolean;
 	/** Shelf folder: wikis `<folder>/<위키>/wiki/`, map `<folder>/Shelf.md` (read only). */
 	shelfPath: string;
+	/** Study folder: notebooks `<folder>/<노트북>/` (소스 `01 자료/`, 지식 체계도 `00 지식 체계도.md`). */
+	studyPath: string;
+	/** Study: the notebook open last, and whether the 「글을 드래그해 보세요」 tip was closed. */
+	studyLast: string;
+	studyTipClosed: boolean;
 	/** Shelf 읽기 화면: the note read last (이어 읽기). */
 	shelfLastRead: string;
 	/** Shelf 읽기 화면: 자동 (follows Obsidian) · 종이 · 밤, text size 0–2, 목차 / 정보 panels. */
@@ -170,6 +175,9 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	diaryPath: "09 Diary",
 	diaryMaterialCollapsed: false,
 	shelfPath: "07 Shelf",
+	studyPath: "13 Study",
+	studyLast: "",
+	studyTipClosed: false,
 	shelfLastRead: "",
 	shelfReaderTheme: "auto",
 	shelfReaderSize: 1,
@@ -407,6 +415,18 @@ export class MyLogsSettingTab extends PluginSettingTab {
 					.setValue(s.shelfPath)
 					.onChange(async (v) => {
 						s.shelfPath = cleanFolder(v) || DEFAULT_SETTINGS.shelfPath;
+						await this.plugin.saveSettings();
+					}),
+			);
+		new Setting(containerEl)
+			.setName("Study 폴더")
+			.setDesc("노트북: <폴더>/<노트북>/ · 소스 01 자료/ · 지식 체계도 00 지식 체계도.md · 원본 99 작업실/원본/")
+			.addText((t) =>
+				t
+					.setPlaceholder(DEFAULT_SETTINGS.studyPath)
+					.setValue(s.studyPath)
+					.onChange(async (v) => {
+						s.studyPath = cleanFolder(v) || DEFAULT_SETTINGS.studyPath;
 						await this.plugin.saveSettings();
 					}),
 			);

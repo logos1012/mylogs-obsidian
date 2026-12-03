@@ -217,7 +217,7 @@ export function splitFrontmatter(text: string): { fm: Record<string, string>; bo
 	return { fm, body: text.slice(m[0].length), bodyStart: m[0].length };
 }
 
-const q = (v: string) => (/^[\w가-힣./·: -]+$/.test(v) && !/^\s|\s$/.test(v) && !/^(true|false|null|\d+)$/i.test(v) ? v : JSON.stringify(v));
+const q = (v: string) => (/^[\w가-힣./·: -]+$/.test(v) && !/^\s|\s$/.test(v) && !/^(true|false|null|yes|no)$/i.test(v) ? v : JSON.stringify(v));
 
 export function frontmatterText(fm: [string, string][]): string {
 	return `---\n${fm.map(([k, v]) => `${k}: ${q(v)}`).join("\n")}\n---\n`;
@@ -315,7 +315,6 @@ export interface SourceNote {
 	highlights: Highlight[];
 }
 
-const ID_END = /\s+\^([A-Za-z0-9-]+)\s*$/;
 const CHIP = /\[\[#\^([A-Za-z0-9-]+)\|([^\]]*)\]\]/g;
 const TAIL = /((?:\s*\[\[#\^[A-Za-z0-9-]+\|[^\]]*\]\])*)(\s+\^[A-Za-z0-9-]+)?\s*$/;
 
@@ -435,6 +434,13 @@ export function sectionOfItem(n: SourceNote, itemId: string): SumSection | null 
 
 export function labelFor(n: SourceNote, id: string): string {
 	return n.raw.find((r) => r.id === id)?.label ?? anchorLabel(id);
+}
+
+/** Where an anchor is, in words: 「3. 비용」 for a summary line, 「16:04」 for a raw line. */
+export function placeLabel(n: SourceNote, anchor: string): string {
+	const si = n.sections.findIndex((s) => s.id === anchor || s.items.some((i) => i.id === anchor));
+	if (si >= 0) return `${si + 1}. ${n.sections[si].title}`;
+	return labelFor(n, anchor);
 }
 
 /** The raw block a summary item rests on (first chip), if any. */
@@ -580,6 +586,25 @@ export function removeHighlight(text: string, hid: string): string {
 		out.push(l.includes(`%%${hid}%%`) ? removeHighlightMark(l, hid) : l);
 	});
 	return out.join("\n");
+}
+
+/**
+ * Highlights in the order they sit in the note (정리본 first, then 원문), numbered 1, 2, 3 … A highlight whose mark is
+ * gone from the body (the line was rewritten) is put last with `lost: true`.
+ */
+export function orderedHighlights(text: string, note: SourceNote): (Highlight & { n: number; lost: boolean })[] {
+	const lines = text.split("\n");
+	const pos = new Map<string, number>();
+	lines.forEach((l, i) => {
+		for (const m of l.matchAll(/%%(h\d+)%%/g)) if (!pos.has(m[1]) && !ENTRY.test(l)) pos.set(m[1], i * 10000 + (m.index ?? 0));
+	});
+	return note.highlights
+		.map((h) => ({ ...h, lost: !pos.has(h.id), at: pos.get(h.id) ?? Number.MAX_SAFE_INTEGER }))
+		.sort((a, b) => a.at - b.at || a.line - b.line)
+		.map(({ at, ...h }, i) => {
+			void at;
+			return { ...h, n: i + 1 };
+		});
 }
 
 /** Replace the content of a `## 이름` section (created at the end when missing). */
@@ -772,12 +797,33 @@ export function flatNodes(nodes: MapNode[], path: MapNode[] = []): { node: MapNo
 	return nodes.flatMap((n) => [{ node: n, path }, ...flatNodes(n.children, [...path, n])]);
 }
 
-/** Where is the reader in the map? The node for the item, else for its section, else any node of the note. */
-export function activeNode(nodes: MapNode[], src: string, anchors: string[]): { node: MapNode; path: MapNode[] } | null {
-	const all = flatNodes(nodes).filter((x) => x.node.src === src);
+/** Anchors of the summary in reading order: each section id, then its items. */
+export function anchorOrder(n: SourceNote): string[] {
+	return [...n.loose.map((i) => i.id), ...n.sections.flatMap((s) => [s.id, ...s.items.map((i) => i.id)])];
+}
+
+/**
+ * Where is the reader in the map? The node for the item, else for its section, else the nearest node
+ * of the note that comes before the reader's place (`order`), else the first node of the note.
+ */
+export function activeNode(nodes: MapNode[], src: string, anchors: string[], order: string[] = []): { node: MapNode; path: MapNode[] } | null {
+	const all = flatNodes(nodes).filter((x) => sameSrc(x.node.src, src));
 	for (const a of anchors) {
 		const hit = all.find((x) => x.node.anchor === a);
 		if (hit) return hit;
+	}
+	const at = anchors.map((a) => order.indexOf(a)).find((i) => i >= 0);
+	if (at !== undefined) {
+		let best: { node: MapNode; path: MapNode[] } | null = null;
+		let bestAt = -1;
+		for (const x of all) {
+			const i = x.node.anchor ? order.indexOf(x.node.anchor) : -1;
+			if (i >= 0 && i <= at && i > bestAt) {
+				best = x;
+				bestAt = i;
+			}
+		}
+		if (best) return best;
 	}
 	return all.find((x) => !x.node.anchor) ?? all[0] ?? null;
 }

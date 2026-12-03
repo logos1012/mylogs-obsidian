@@ -396,6 +396,55 @@ export function textBlocks(text: string, markdown: boolean): RawInput[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// PDF (the text items come from pdf.js, see ./pdf.ts)
+// ---------------------------------------------------------------------------------------------
+
+export interface PdfItem {
+	str: string;
+	x: number;
+	y: number;
+	width: number;
+}
+
+/** One page of pdf.js text items → paragraph blocks `p{page}-{n}` (lines by y, paragraphs where the gap grows). */
+export function pdfPageBlocks(page: number, items: PdfItem[]): RawInput[] {
+	const its = items.map((i) => ({ ...i, str: i.str.replace(/[\u200b\ufeff]/g, "") })).filter((i) => i.str.trim());
+	if (!its.length) return [];
+	its.sort((a, b) => b.y - a.y || a.x - b.x);
+	const lines: { y: number; items: PdfItem[] }[] = [];
+	for (const it of its) {
+		const line = lines.find((l) => Math.abs(l.y - it.y) <= 3);
+		if (line) line.items.push(it);
+		else lines.push({ y: it.y, items: [it] });
+	}
+	lines.sort((a, b) => b.y - a.y);
+	const text = lines.map((l) => {
+		l.items.sort((a, b) => a.x - b.x);
+		let s = "";
+		let end = -Infinity;
+		for (const i of l.items) {
+			if (s && i.x - end > 1.5 && !s.endsWith(" ") && !i.str.startsWith(" ")) s += " ";
+			s += i.str;
+			end = i.x + i.width;
+		}
+		return norm(s);
+	});
+	const gaps = lines.slice(1).map((l, i) => lines[i].y - l.y).filter((g) => g > 0).sort((a, b) => a - b);
+	const median = gaps.length ? gaps[Math.floor(gaps.length / 4)] : 0;
+	const paras: string[] = [];
+	let cur: string[] = [];
+	lines.forEach((l, i) => {
+		if (i > 0 && median && lines[i - 1].y - l.y > median * 1.55 && cur.length) {
+			paras.push(cur.join(" "));
+			cur = [];
+		}
+		if (text[i]) cur.push(text[i]);
+	});
+	if (cur.length) paras.push(cur.join(" "));
+	return paras.filter((p) => p.trim()).map((p, k) => ({ id: `p${page}-${k + 1}`, label: `p.${page}`, text: p }));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------------------------
 

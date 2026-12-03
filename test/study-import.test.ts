@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
-import { cueBlocks, docxBlocks, htmlBlocks, htmlTitle, hwpxBlocks, importFile, kindOfFile, openZip, parseCues, pptxBlocks, textBlocks, xlsxBlocks } from "../src/study/import.ts";
+import { pdfPageBlocks, cueBlocks, docxBlocks, htmlBlocks, htmlTitle, hwpxBlocks, importFile, kindOfFile, openZip, parseCues, pptxBlocks, textBlocks, xlsxBlocks } from "../src/study/import.ts";
 import { buildSourceNote, parseSource } from "../src/study/model.ts";
 
 /** A zip with each file stored (method 0) or deflated (method 8). */
@@ -196,4 +196,19 @@ test("an imported docx becomes a readable source note", async () => {
 	const n = parseSource(note);
 	assert.equal(n.raw.length, 1);
 	assert.equal(n.raw[0].md, "첫 문단 = = 위험한 * * 표시");
+});
+
+test("pdf page: lines by y, spaces by x gap, paragraphs where the gap grows", () => {
+	const it = (str: string, x: number, y: number, width = str.length * 6) => ({ str, x, y, width });
+	const items = [
+		it("둘째 문단", 50, 600),
+		it("첫 줄입니다.", 50, 700),
+		it("두 번째", 50, 686),
+		it("줄 이어서", 120, 686),
+		it("마지막 줄", 50, 672),
+		it("\u200b", 0, 10),
+	];
+	const b = pdfPageBlocks(3, items);
+	assert.deepEqual(b.map((x) => [x.id, x.label, x.text]), [["p3-1", "p.3", "첫 줄입니다. 두 번째 줄 이어서 마지막 줄"], ["p3-2", "p.3", "둘째 문단"]]);
+	assert.deepEqual(pdfPageBlocks(1, []), []);
 });

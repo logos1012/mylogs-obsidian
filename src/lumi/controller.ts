@@ -71,6 +71,10 @@ export class LumiChat {
 	private abort: AbortController | null = null;
 	/** Card answers and undos since the last message, told to 루미 with the next one. */
 	private notes: string[] = [];
+	/** A chat made by another screen (Study) brings its own instructions and only the tools it needs. */
+	instructions?: string;
+	toolFilter?: (name: string) => boolean;
+	fixedTitle?: string;
 
 	constructor(
 		private owner: LumiController,
@@ -120,14 +124,14 @@ export class LumiChat {
 			return;
 		}
 		const plugin = this.owner.plugin;
-		if (!this.started) this.title = titleFrom(prompt);
+		if (!this.started) this.title = this.fixedTitle ?? titleFrom(prompt);
 		const history = this.messages.filter((m) => !m.local && m.text.trim());
 		this.messages.push({ role: "user", text: prompt, at: localIso() });
 		const answer: LumiMessage = { role: "lumi", text: "", at: localIso(), activity: [], actions: [] };
 		const told = this.notes.length ? `(지난 답 이후 사용자가 한 일: ${this.notes.join(" / ")})\n\n` : "";
 		this.notes = [];
 		const tools: ToolBridge = {
-			tools: LUMI_TOOLS.map(({ name, description, shape }) => ({ name, description, shape })),
+			tools: LUMI_TOOLS.filter((t) => !this.toolFilter || this.toolFilter(t.name)).map(({ name, description, shape }) => ({ name, description, shape })),
 			call: (name, args) => this.callTool(answer, name, args),
 		};
 		this.messages.push(answer);
@@ -137,7 +141,7 @@ export class LumiChat {
 		try {
 			const { runLumi } = await import("./engines.ts");
 			const vaultPath = (plugin.app.vault.adapter as FileSystemAdapter).getBasePath();
-			const instructions = await buildContext(plugin.app, plugin.settings, this.owner.screen);
+			const instructions = this.instructions ?? (await buildContext(plugin.app, plugin.settings, this.owner.screen));
 			const path = this.engine === "claude" ? plugin.settings.lumiClaudePath : plugin.settings.lumiCodexPath;
 			const run = async (input: string, resume: string | null) => {
 				for await (const ev of runLumi(input, { engine: this.engine, path, model: this.model, vaultPath, instructions, resume, signal: this.abort!.signal, tools })) {

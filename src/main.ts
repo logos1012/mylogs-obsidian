@@ -14,6 +14,7 @@ import { refreshFlywheel, registerFlywheel } from "./flywheel/register.ts";
 import { registerStudio } from "./studio/register.ts";
 import { registerEnglish } from "./english/register.ts";
 import { registerShop } from "./shop/register.ts";
+import { registerStudy } from "./study/register.ts";
 import { refreshShelf, registerShelf } from "./shelf/register.ts";
 import { refreshVisionBoard, registerVisionBoard } from "./vision/register.ts";
 import { LumiController } from "./lumi/controller.ts";
@@ -139,6 +140,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerStudio(this);
 		registerEnglish(this);
 		registerShop(this);
+		registerStudy(this);
 		registerShelf(this);
 		registerVisionBoard(this);
 		registerLumi(this);

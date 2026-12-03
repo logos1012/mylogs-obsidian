@@ -1,0 +1,1352 @@
+/**
+ * Study controller: the state of the screen and everything the user can do. It knows no Obsidian — the
+ * host (`./view.ts`, or the design preview) supplies the vault (`StudyFs`), the chat engine and a few
+ * UI hooks. So the same code is what runs in Obsidian and what the tests and screenshots exercise.
+ */
+
+import { type DocTab, type Handlers, type NumberedHighlight, type Panes, type Selection, type UiState, node, renderAnswer, renderCenter, renderCrumb, renderFrame, renderHome, renderLeft, renderRight, renderToc, setCols } from "./render.ts";
+import { chooseOne, closeMenu, closeTopModal, confirmBox, hasModal, openMenu, openModal, promptText, toast } from "./dialogs.ts";
+import { type ImportResult, baseName, extOf, htmlBlocks, htmlTitle, importFile, kindOfFile, textBlocks } from "./import.ts";
+import { KIND_BADGE, STATUS_DONE, allItems, anchorLabel, orderedHighlights, parseInline, plainOf, sourcesIn, type MapNode, type SourceKind, type SourceNote, type TreeFolder, type TreeSource } from "./model.ts";
+import { DEFAULT_FOLLOW, DEFAULT_QUESTION, STUDY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, buildAskPrompt, buildSummaryPrompt } from "./prompts.ts";
+import {
+	type NotebookInfo,
+	type StudyFs,
+	answerHighlight,
+	askOnHighlight,
+	createFolder,
+	createNotebook,
+	dropHighlight,
+	importSource,
+	listNotebooks,
+	loadNotebook,
+	markHighlight,
+	moveSource,
+	readSource,
+	renameFolder,
+	renameSource,
+	sourcesDir,
+} from "./store.ts";
+
+export interface ChatEngine {
+	available: boolean;
+	/** One turn. Resolves with the answer text; rejects with a readable message. */
+	ask(a: { title: string; prompt: string; instructions: string; tools: "none" | "study"; onStep(s: string): void }): Promise<string>;
+	stop(): void;
+	/** Forget the running conversation (a new thread). */
+	reset(): void;
+}
+
+export interface StudyHost {
+	fs: StudyFs;
+	root: string;
+	today(): string;
+	icon(el: HTMLElement, name: string): void;
+	openFile(path: string): void;
+	pickFiles(): Promise<File[]>;
+	fetchHtml(url: string): Promise<string>;
+	readPdf(name: string, data: ArrayBuffer): Promise<ImportResult>;
+	/** Notes of the vault, for 「볼트에서 가져오기」. */
+	searchNotes(query: string): { path: string; name: string }[];
+	engine: ChatEngine | null;
+	prefs: { get(key: string): string | undefined; set(key: string, value: string): void };
+	trash(path: string): Promise<void>;
+	/** Read a plain file of the vault (the hub note, for renaming). */
+	setHubTitle(hub: string, title: string): Promise<void>;
+}
+
+const nameOf = (path: string) => path.replace(/\.md$/, "").split("/").pop() ?? path;
+let msgSeq = 0;
+const mid = () => `m${++msgSeq}`;
+
+export class StudyController {
+	s: UiState;
+	private root: HTMLElement | null = null;
+	private panes: Panes | null = null;
+	private off: (() => void)[] = [];
+	private hover: HTMLElement | null = null;
+	private pop: HTMLElement | null = null;
+	private sel: HTMLElement | null = null;
+	private psel: Selection | null = null;
+	private reloadTimer = 0;
+	private seq = 0;
+	h: Handlers;
+
+	constructor(readonly host: StudyHost) {
+		this.s = {
+			screen: "home",
+			notebooks: [],
+			nb: null,
+			open: new Set(),
+			checked: new Set(),
+			tocClosed: new Set(),
+			doc: null,
+			spy: { item: null, sec: null },
+			scope: "this",
+			review: false,
+			revealed: new Set(),
+			leftCollapsed: false,
+			rightCollapsed: false,
+			tip: host.prefs.get("tipClosed") !== "1",
+			srcOpen: true,
+			chat: [],
+			busy: false,
+			ctx: null,
+			canChat: !!host.engine?.available,
+			statusOf: (src) => this.statusOf(src),
+			summarizing: new Set(),
+		};
+		this.h = this.handlers();
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// mount / unmount
+	// ----------------------------------------------------------------------------------------
+
+	async mount(root: HTMLElement): Promise<void> {
+		this.root = root;
+		const on = <K extends keyof DocumentEventMap>(t: K, fn: (e: DocumentEventMap[K]) => void) => {
+			document.addEventListener(t, fn as EventListener);
+			this.off.push(() => document.removeEventListener(t, fn as EventListener));
+		};
+		on("mouseup", (e) => this.onMouseUp(e));
+		on("mousedown", (e) => {
+			if (!(e.target as HTMLElement).closest?.(".mst-seltool")) this.hideSel();
+			if (!(e.target as HTMLElement).closest?.(".mst-pop") && !(e.target as HTMLElement).closest?.("mark[data-h]")) this.closePop();
+		});
+		on("mouseover", (e) => this.onHover(e));
+		on("mouseout", (e) => {
+			if ((e.target as HTMLElement).closest?.("[data-ref]")) this.hideHover();
+		});
+		on("click", (e) => {
+			this.hideHover();
+			const m = (e.target as HTMLElement).closest?.<HTMLElement>("mark[data-h]");
+			const sel = window.getSelection();
+			if (m && this.panes?.center.contains(m) && (!sel || sel.isCollapsed)) this.openPop(m);
+		});
+		on("keydown", (e) => {
+			if (e.key !== "Escape") return;
+			if (this.pop) this.closePop();
+			else if (hasModal()) closeTopModal();
+		});
+		await this.refreshNotebooks();
+		const last = this.host.prefs.get("lastNotebook");
+		if (last && this.s.notebooks.some((n) => n.path === last)) await this.openNotebook(last);
+		else this.render();
+	}
+
+	unmount(): void {
+		for (const f of this.off) f();
+		this.off = [];
+		this.hideSel();
+		this.hideHover();
+		this.closePop();
+		closeMenu();
+		window.clearTimeout(this.reloadTimer);
+		this.root = null;
+	}
+
+	async refreshNotebooks(): Promise<void> {
+		this.s.notebooks = await listNotebooks(this.host.fs, this.host.root);
+	}
+
+	/** A file under the study root changed (own write or another device). */
+	vaultChanged(path: string): void {
+		if (!this.root || !path.startsWith(`${this.host.root}/`)) return;
+		window.clearTimeout(this.reloadTimer);
+		this.reloadTimer = window.setTimeout(() => void this.refreshFromVault(), 500);
+	}
+
+	private async refreshFromVault(): Promise<void> {
+		if (!this.root) return;
+		await this.refreshNotebooks();
+		if (this.s.screen === "home") return this.render();
+		const nb = this.s.nb;
+		if (!nb) return;
+		const info = this.s.notebooks.find((n) => n.path === nb.info.path);
+		if (!info) return void (await this.goHome());
+		this.s.nb = await loadNotebook(this.host.fs, info);
+		if (this.s.doc && this.host.fs.exists(this.s.doc.path)) await this.loadDoc(this.s.doc.path, this.s.doc.tab, { keep: true });
+		else if (this.s.doc) this.s.doc = null;
+		this.renderPanes();
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// render
+	// ----------------------------------------------------------------------------------------
+
+	render(): void {
+		if (!this.root) return;
+		if (this.s.screen === "home") {
+			this.panes = null;
+			renderHome(this.root, this.s, this.h);
+			return;
+		}
+		this.panes = renderFrame(this.root, this.s, this.h);
+		this.renderPanes();
+	}
+
+	renderPanes(): void {
+		if (!this.panes) return;
+		setCols(this.panes.grid, this.s);
+		renderLeft(this.panes.left, this.s, this.h);
+		this.renderCenter();
+		renderRight(this.panes.right, this.s, this.h);
+	}
+
+	private renderCenter(): void {
+		if (!this.panes) return;
+		renderCenter(this.panes.center, this.s, this.h);
+		this.afterCenter();
+	}
+
+	private renderLeft(): void {
+		if (this.panes) renderLeft(this.panes.left, this.s, this.h);
+	}
+
+	private renderRight(): void {
+		if (this.panes) renderRight(this.panes.right, this.s, this.h);
+	}
+
+	private renderTocOnly(): void {
+		const toc = this.panes?.left.querySelector<HTMLElement>(".mst-toc");
+		if (toc) renderToc(toc, this.s, this.h);
+		const crumb = this.panes?.center.querySelector<HTMLElement>(".mst-crumb");
+		if (crumb) renderCrumb(crumb, this.s);
+	}
+
+	private afterCenter(): void {
+		const rd = this.reader();
+		if (!rd) return;
+		const want = this.pendingScroll;
+		this.pendingScroll = null;
+		if (want) {
+			const el = rd.querySelector<HTMLElement>(`#it-${CSS.escape(want.id)}, #sec-${CSS.escape(want.id)}, #raw-${CSS.escape(want.id)}`);
+			if (el) this.scrollTo(el, want.center);
+		}
+	}
+
+	private pendingScroll: { id: string; center: boolean } | null = null;
+
+	private reader(): HTMLElement | null {
+		return this.panes?.center.querySelector<HTMLElement>(".mst-reader") ?? null;
+	}
+
+	private scrollTo(el: HTMLElement, center = false): void {
+		const rd = this.reader();
+		if (!rd) return;
+		const top = el.getBoundingClientRect().top - rd.getBoundingClientRect().top + rd.scrollTop - (center ? rd.clientHeight / 3 : 70);
+		rd.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// notebooks and documents
+	// ----------------------------------------------------------------------------------------
+
+	private statusOf(src: string): string | null {
+		const nb = this.s.nb;
+		if (!nb) return null;
+		const base = nameOf(src);
+		const hit = sourcesIn(nb.tree).find((x) => x.name === base || x.path === src);
+		return hit?.status ?? null;
+	}
+
+	private findByName(name: string): TreeSource | null {
+		const nb = this.s.nb;
+		if (!nb) return null;
+		const base = nameOf(name);
+		return sourcesIn(nb.tree).find((x) => x.name === base || x.path === name) ?? null;
+	}
+
+	async goHome(): Promise<void> {
+		this.s.screen = "home";
+		this.s.nb = null;
+		this.s.doc = null;
+		this.s.chat = [];
+		this.s.ctx = null;
+		this.host.prefs.set("lastNotebook", "");
+		await this.refreshNotebooks();
+		this.render();
+	}
+
+	async openNotebook(path: string): Promise<void> {
+		await this.refreshNotebooks();
+		const info = this.s.notebooks.find((n) => n.path === path);
+		if (!info) return;
+		const mySeq = ++this.seq;
+		const nb = await loadNotebook(this.host.fs, info);
+		if (mySeq !== this.seq) return;
+		this.s.nb = nb;
+		this.s.screen = "notebook";
+		this.s.checked = new Set(sourcesIn(nb.tree).map((x) => x.path));
+		this.s.open = new Set(nb.tree.children.filter((c): c is TreeFolder => c.type === "folder").map((c) => c.path));
+		this.s.doc = null;
+		this.s.chat = [];
+		this.s.ctx = null;
+		this.s.scope = "this";
+		this.host.prefs.set("lastNotebook", path);
+		this.host.engine?.reset();
+		const all = sourcesIn(nb.tree);
+		const first = all.find((x) => x.status === STATUS_DONE) ?? all[0];
+		if (first) await this.loadDoc(first.path, "sum");
+		this.render();
+	}
+
+	private async loadDoc(path: string, tab: DocTab, o: { keep?: boolean; raw?: string | null } = {}): Promise<void> {
+		const { text, note } = await readSource(this.host.fs, path);
+		const prev = this.s.doc;
+		this.s.doc = {
+			path,
+			name: nameOf(path),
+			note,
+			tab,
+			hls: orderedHighlights(text, note) as NumberedHighlight[],
+			rawFocus: o.raw ?? (o.keep && prev?.path === path ? prev.rawFocus : null),
+		};
+		if (!o.keep || prev?.path !== path) this.s.spy = { item: null, sec: null };
+		this.s.spy = this.s.spy.item || this.s.spy.sec ? this.s.spy : this.firstSpy(note);
+	}
+
+	private firstSpy(note: SourceNote): { item: string | null; sec: string | null } {
+		const sec = note.sections[0];
+		return { item: sec?.items[0]?.id ?? note.loose[0]?.id ?? null, sec: sec?.id ?? null };
+	}
+
+	async openSource(path: string, tab: DocTab = "sum", anchor?: string, o: { raw?: string } = {}): Promise<void> {
+		this.closePop();
+		const newDoc = this.s.doc?.path !== path;
+		await this.loadDoc(path, tab, { raw: o.raw });
+		if (anchor) {
+			this.pendingScroll = { id: anchor, center: tab === "raw" };
+			const d = this.s.doc!;
+			const sec = d.note.sections.find((x) => x.id === anchor || x.items.some((i) => i.id === anchor));
+			this.s.spy = { item: anchor, sec: sec?.id ?? null };
+		} else if (o.raw) this.pendingScroll = { id: o.raw, center: true };
+		else if (newDoc) {
+			const rd = this.reader();
+			if (rd) rd.scrollTop = 0;
+		}
+		this.renderLeft();
+		if (newDoc && this.panes) this.panes.center.replaceChildren();
+		this.renderCenter();
+	}
+
+	/** Re-read the open note (after a write), keeping the place. */
+	private async reloadDoc(): Promise<void> {
+		const d = this.s.doc;
+		if (!d) return;
+		await this.loadDoc(d.path, d.tab, { keep: true });
+		this.renderCenter();
+		this.renderTocOnly();
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// selection, highlights
+	// ----------------------------------------------------------------------------------------
+
+	private selectionInfo(): (Selection & { rect: DOMRect }) | null {
+		const sel = window.getSelection();
+		const d = this.s.doc;
+		const rd = this.reader();
+		if (!sel || sel.isCollapsed || !sel.rangeCount || !d || !rd || d.tab === "notes") return null;
+		const r = sel.getRangeAt(0);
+		const startEl = r.startContainer.nodeType === 3 ? r.startContainer.parentElement : (r.startContainer as HTMLElement);
+		const row = startEl?.closest<HTMLElement>("[data-anchor]");
+		const tx = row?.querySelector<HTMLElement>(".mst-tx");
+		if (!row || !tx || !rd.contains(row) || !tx.contains(r.startContainer)) return null;
+		const pre = document.createRange();
+		pre.selectNodeContents(tx);
+		pre.setEnd(r.startContainer, r.startOffset);
+		const start = pre.toString().length;
+		let end = tx.textContent!.length;
+		if (tx.contains(r.endContainer)) {
+			const p2 = document.createRange();
+			p2.selectNodeContents(tx);
+			p2.setEnd(r.endContainer, r.endOffset);
+			end = p2.toString().length;
+		}
+		const full = tx.textContent ?? "";
+		const raw = full.slice(start, end);
+		const lead = raw.length - raw.trimStart().length;
+		const text = raw.trim();
+		if (text.length < 2) return null;
+		return { anchor: row.dataset.anchor!, start: start + lead, end: start + lead + text.length, text, rect: r.getBoundingClientRect() };
+	}
+
+	private onMouseUp(e: MouseEvent): void {
+		if ((e.target as HTMLElement).closest?.(".mst-seltool, .mst-pop, .mst-modal, .mst-menu")) return;
+		setTimeout(() => {
+			this.hideSel();
+			const si = this.selectionInfo();
+			if (!si) return;
+			this.psel = { anchor: si.anchor, start: si.start, end: si.end, text: si.text };
+			const bar = node(document.body, "div", "mst-seltool");
+			const mk = (label: string, cls: string, on: () => void) => {
+				const b = node(bar, "button", cls, label);
+				b.type = "button";
+				b.addEventListener("mousedown", (ev) => ev.preventDefault());
+				b.addEventListener("click", () => {
+					const s = this.psel;
+					this.hideSel();
+					window.getSelection()?.removeAllRanges();
+					if (s) {
+						this.psel = s;
+						on();
+					}
+				});
+			};
+			if (this.s.canChat) {
+				mk("채팅으로 설명", "is-pri", () => void this.explain(this.psel!, null));
+				mk("질문 쓰기", "", () => this.startAsk(this.psel!));
+			}
+			mk("형광펜", "", () => void this.markOnly(this.psel!));
+			this.sel = bar;
+			bar.style.left = `${Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, si.rect.left + si.rect.width / 2 - bar.offsetWidth / 2))}px`;
+			bar.style.top = `${Math.max(8, si.rect.top - 46)}px`;
+		}, 10);
+	}
+
+	private hideSel(): void {
+		this.sel?.remove();
+		this.sel = null;
+	}
+
+	private startAsk(sel: Selection): void {
+		this.s.ctx = { kind: "sel", sel };
+		this.s.rightCollapsed = false;
+		if (this.panes) setCols(this.panes.grid, this.s);
+		this.renderRight();
+	}
+
+	private async markOnly(sel: Selection): Promise<void> {
+		const d = this.s.doc;
+		if (!d) return;
+		try {
+			const hid = await markHighlight(this.host.fs, d.path, sel.anchor, sel.start, sel.end, this.host.today());
+			await this.reloadDoc();
+			this.pulse(hid);
+			toast("형광펜을 칠했어요. 나중에 이 자리에 질문을 달 수 있어요.");
+		} catch (e) {
+			toast(e instanceof Error ? e.message : String(e));
+		}
+	}
+
+	private pulse(hid: string): void {
+		setTimeout(() => {
+			const m = this.panes?.center.querySelector<HTMLElement>(`mark[data-h="${hid}"]`);
+			if (!m) return;
+			m.classList.add("is-pulse");
+			setTimeout(() => m.classList.remove("is-pulse"), 2600);
+		}, 60);
+	}
+
+	private closePop(): void {
+		this.pop?.remove();
+		this.pop = null;
+		this.panes?.center.querySelectorAll("mark.is-on").forEach((m) => m.classList.remove("is-on"));
+	}
+
+	private openPop(mark: HTMLElement): void {
+		this.closePop();
+		const d = this.s.doc;
+		const hl = d?.hls.find((x) => x.id === mark.dataset.h);
+		if (!d || !hl) return;
+		mark.classList.add("is-on");
+		const pop = node(document.body, "div", "mst-pop");
+		const hd = node(pop, "div", "mst-pop-h");
+		node(hd, "span", "mst-nn", String(hl.n));
+		node(hd, "span", "", `내 주석 · ${hl.date}`);
+		node(pop, "div", "mst-nq", hl.text);
+		if (!hl.thread.length) node(pop, "div", "mst-qa-empty", "질문 없이 표시만 해 둔 형광펜이에요.");
+		for (const t of hl.thread) {
+			const qa = node(pop, "div", "mst-qa");
+			node(qa, "div", "mst-q", t.q);
+			const a = node(qa, "div", "mst-a");
+			if (t.a) renderAnswer(a, t.a, this.h, d.name);
+			else node(a, "span", "mst-muted", "아직 답이 없어요");
+		}
+		const acts = node(pop, "div", "mst-pop-acts");
+		const add = (label: string, on: () => void) => {
+			const b = node(acts, "button", "mst-pill", label);
+			b.type = "button";
+			b.addEventListener("click", () => {
+				this.closePop();
+				on();
+			});
+		};
+		if (this.s.canChat) add("이어서 묻기", () => this.h.askAbout(hl.id));
+		add("내 주석에서 보기", () => this.h.setTab("notes"));
+		add("지우기", () => void this.h.dropHighlight(hl.id));
+		this.pop = pop;
+		const r = mark.getBoundingClientRect();
+		const w = 380;
+		pop.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left))}px`;
+		let y = r.bottom + 8;
+		if (y + pop.offsetHeight > window.innerHeight - 8) y = Math.max(8, r.top - pop.offsetHeight - 8);
+		pop.style.top = `${y}px`;
+	}
+
+	private onHover(e: MouseEvent): void {
+		const t = e.target as HTMLElement;
+		const chip = t.closest?.<HTMLElement>(".mst-chip[data-ref], .mst-cite[data-ref]");
+		if (chip) this.showHover(chip);
+	}
+
+	private showHover(chip: HTMLElement): void {
+		this.hideHover();
+		const d = this.s.doc;
+		const id = chip.dataset.ref!;
+		const src = chip.dataset.src;
+		const own = !src || (d && nameOf(src) === d.name);
+		const block = own ? d?.note.raw.find((r) => r.id === id) : null;
+		const card = node(document.body, "div", "mst-hcard");
+		node(card, "div", "mst-hcard-s", `${own ? (d?.note.title ?? "") : src} · 원문 ${block?.label ?? anchorLabel(id)}`);
+		node(card, "div", "", block ? plainOf(parseInline(block.md)).slice(0, 320) : "누르면 그 소스의 원문이 열려요.");
+		node(card, "div", "mst-hcard-f", "클릭하면 원문의 이 위치가 열려요");
+		this.hover = card;
+		const r = chip.getBoundingClientRect();
+		card.style.left = `${Math.max(8, Math.min(window.innerWidth - 360, r.left))}px`;
+		let y = r.bottom + 8;
+		if (y + card.offsetHeight > window.innerHeight - 8) y = Math.max(8, r.top - card.offsetHeight - 8);
+		card.style.top = `${y}px`;
+	}
+
+	private hideHover(): void {
+		this.hover?.remove();
+		this.hover = null;
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// chat
+	// ----------------------------------------------------------------------------------------
+
+	private scopePaths(): string[] {
+		const nb = this.s.nb;
+		if (!nb) return [];
+		return sourcesIn(nb.tree).filter((x) => this.s.checked.has(x.path)).map((x) => x.path);
+	}
+
+	private promptFor(question: string, sel: Selection | null, hid?: string): string {
+		const nb = this.s.nb!;
+		const d = this.s.doc;
+		const refs = sel && d ? [...allItems(d.note)].find((i) => i.id === sel.anchor)?.refs.map((r) => r.id) ?? [] : [];
+		const thread = hid ? d?.hls.find((x) => x.id === hid)?.thread ?? [] : [];
+		const h = hid ? d?.hls.find((x) => x.id === hid) : null;
+		return buildAskPrompt({
+			notebookTitle: nb.info.title,
+			notebookPath: nb.info.path,
+			docPath: d?.path ?? null,
+			scope: this.s.scope,
+			checkedPaths: this.scopePaths(),
+			selection: sel ? { anchor: sel.anchor, text: sel.text, refs } : h ? { anchor: h.anchor, text: h.text, refs: [] } : null,
+			thread,
+			question,
+		});
+	}
+
+	private async runEngine(prompt: string, tools: "none" | "study", step: string): Promise<string> {
+		const eng = this.host.engine;
+		if (!eng) throw new Error("채팅은 데스크톱 Obsidian에서만 쓸 수 있어요.");
+		const think = { id: mid(), role: "think" as const, text: step };
+		this.s.chat.push(think);
+		this.s.busy = true;
+		this.renderRight();
+		try {
+			return await eng.ask({
+				title: `[Study] ${this.s.nb?.info.title ?? ""}`,
+				prompt,
+				instructions: tools === "study" ? SUMMARY_INSTRUCTIONS : STUDY_INSTRUCTIONS,
+				tools,
+				onStep: (t) => {
+					think.text = t;
+					this.renderRight();
+				},
+			});
+		} finally {
+			this.s.chat = this.s.chat.filter((m) => m !== think);
+			this.s.busy = false;
+		}
+	}
+
+	/** 드래그 → 「채팅으로 설명」 / 「질문 쓰기」: mark, save the question, ask, save the answer. */
+	async explain(sel: Selection, question: string | null): Promise<void> {
+		const d = this.s.doc;
+		if (!d || this.s.busy) return;
+		const q = question?.trim() || DEFAULT_QUESTION;
+		let hid: string;
+		try {
+			hid = await markHighlight(this.host.fs, d.path, sel.anchor, sel.start, sel.end, this.host.today());
+			await askOnHighlight(this.host.fs, d.path, hid, q);
+		} catch (e) {
+			toast(e instanceof Error ? e.message : String(e));
+			return;
+		}
+		await this.reloadDoc();
+		this.pulse(hid);
+		this.s.ctx = null;
+		this.s.chat.push({ id: mid(), role: "quote", text: sel.text, hid }, { id: mid(), role: "user", text: q });
+		await this.answerFor(hid, q, sel);
+	}
+
+	private async answerFor(hid: string, q: string, sel: Selection | null): Promise<void> {
+		const d = this.s.doc!;
+		try {
+			const hl = d.hls.find((x) => x.id === hid);
+			const prior = hl ? hl.thread.filter((t) => t.a) : [];
+			const prompt = this.promptFor(q, sel, hid).replace(/이 글에 대해 이미 나눈 대화:[\s\S]*?\n\n질문:/, prior.length ? "$&" : "질문:");
+			const text = await this.runEngine(prompt, "none", "정리본과 원문에서 근거를 찾는 중…");
+			await answerHighlight(this.host.fs, d.path, hid, text);
+			this.s.chat.push({ id: mid(), role: "ai", text, hid });
+			await this.reloadDoc();
+			this.renderRight();
+			this.pulse(hid);
+		} catch (e) {
+			this.s.chat.push({ id: mid(), role: "error", text: `답을 받지 못했어요: ${e instanceof Error ? e.message : String(e)} 「내 주석」에서 다시 물을 수 있어요.` });
+			this.renderRight();
+		}
+	}
+
+	private async followUp(hid: string, q: string): Promise<void> {
+		const d = this.s.doc;
+		if (!d || this.s.busy) return;
+		this.s.chat.push({ id: mid(), role: "quote", text: d.hls.find((x) => x.id === hid)?.text ?? "", hid }, { id: mid(), role: "user", text: q });
+		this.s.ctx = null;
+		await askOnHighlight(this.host.fs, d.path, hid, q);
+		await this.reloadDoc();
+		await this.answerFor(hid, q, null);
+	}
+
+	private async askFree(q: string): Promise<void> {
+		if (this.s.busy || !this.s.nb) return;
+		this.s.chat.push({ id: mid(), role: "user", text: q });
+		try {
+			const text = await this.runEngine(this.promptFor(q, null), "none", this.s.scope === "this" ? "이 소스에서 찾는 중…" : `체크한 소스 ${this.s.checked.size}개에서 찾는 중…`);
+			this.s.chat.push({ id: mid(), role: "ai", text });
+		} catch (e) {
+			this.s.chat.push({ id: mid(), role: "error", text: e instanceof Error ? e.message : String(e) });
+		}
+		this.renderRight();
+	}
+
+	async summarize(path: string): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb || this.s.busy) return;
+		const note = this.s.doc?.path === path ? this.s.doc.note : (await readSource(this.host.fs, path)).note;
+		this.s.summarizing.add(path);
+		this.renderCenter();
+		this.s.chat.push({ id: mid(), role: "user", text: `「${note.title}」 정리본을 만들어 줘` });
+		try {
+			const text = await this.runEngine(buildSummaryPrompt({ notebookTitle: nb.info.title, notebookPath: nb.info.path, docPath: path, title: note.title }), "study", "원문을 읽고 정리본을 만드는 중…");
+			this.s.chat.push({ id: mid(), role: "ai", text: text || "정리본을 만들었어요." });
+		} catch (e) {
+			this.s.chat.push({ id: mid(), role: "error", text: `정리하지 못했어요: ${e instanceof Error ? e.message : String(e)}` });
+		}
+		this.s.summarizing.delete(path);
+		await this.refreshFromVault();
+		this.renderRight();
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// adding sources
+	// ----------------------------------------------------------------------------------------
+
+	private async importOne(file: File, folder: string): Promise<{ path: string; notes: string[] }> {
+		const nb = this.s.nb!;
+		const data = await file.arrayBuffer();
+		const kind = kindOfFile(file.name);
+		if (!kind) throw new Error(`지원하지 않는 형식이에요: .${extOf(file.name)}`);
+		const result = kind === "pdf" ? await this.host.readPdf(file.name, data) : await importFile(file.name, data);
+		const r = await importSource(this.host.fs, { notebook: nb.info.path, folder, origin: file.name, result, original: kind === "md" || kind === "text" ? undefined : data, today: this.host.today() });
+		return { path: r.path, notes: result.notes };
+	}
+
+	private convertDialog(rows: { name: string; kind: SourceKind | null; run: () => Promise<{ path: string; notes: string[] }> }[], folder: string): void {
+		const done: string[] = [];
+		const els: { st: HTMLElement; bar: HTMLElement }[] = [];
+		openModal({
+			title: "소스를 변환하는 중",
+			body: (el) => {
+				node(el, "p", "mst-lead", `원본은 99 작업실/원본/에 두고, 읽은 글은 마크다운 노트로 만들어 ${folder.split("/").pop() ?? ""} 폴더에 넣어요.`);
+				for (const r of rows) {
+					const row = node(el, "div", "mst-convrow");
+					const k = r.kind ? KIND_BADGE[r.kind] : null;
+					const kb = node(row, "span", "mst-kb", k?.label ?? "?");
+					kb.style.setProperty("--k", k?.color ?? "#9aa0a6");
+					const info = node(row, "div", "mst-info");
+					node(info, "b", "", r.name);
+					els.push({ bar: node(info, "div"), st: node(info, "div", "mst-st", "읽는 중…") });
+				}
+			},
+			actions: [{ label: "닫기", primary: true }],
+		});
+		void (async () => {
+			for (const [i, r] of rows.entries()) {
+				try {
+					const out = await r.run();
+					done.push(out.path);
+					els[i].st.textContent = out.notes.length ? out.notes.join(" ") : "가져왔어요";
+					els[i].st.className = `mst-st ${out.notes.length ? "is-warn" : "is-ok"}`;
+				} catch (e) {
+					els[i].st.textContent = e instanceof Error ? e.message : String(e);
+					els[i].st.className = "mst-st is-bad";
+				}
+			}
+			await this.reloadTree(folder);
+			if (done.length) {
+				this.s.open.add(folder);
+				for (const p of done) this.s.checked.add(p);
+				await this.openSource(done[0], "sum");
+				toast(`소스 ${done.length}개를 가져왔어요. 「루미에게 정리 맡기기」로 정리본을 만들 수 있어요.`);
+			}
+		})();
+	}
+
+	private async reloadTree(openFolder?: string): Promise<void> {
+		const nb = this.s.nb;
+		if (!nb) return;
+		await this.refreshNotebooks();
+		const info = this.s.notebooks.find((n) => n.path === nb.info.path) ?? nb.info;
+		this.s.nb = await loadNotebook(this.host.fs, info);
+		if (openFolder) this.s.open.add(openFolder);
+		this.renderLeft();
+		this.renderTocOnly();
+	}
+
+	private pickFolder(): Promise<string | null> {
+		const nb = this.s.nb!;
+		const base = sourcesDir(nb.info.path);
+		const items: { label: string; value: string; depth: number }[] = [{ label: "01 자료 (맨 위)", value: base, depth: 0 }];
+		const walk = (f: TreeFolder, depth: number) => {
+			for (const c of f.children) if (c.type === "folder") {
+				items.push({ label: c.name, value: c.path, depth });
+				walk(c, depth + 1);
+			}
+		};
+		walk(nb.tree, 1);
+		return chooseOne({ title: "폴더로 이동", items, ok: "이동" });
+	}
+
+	addSources(folderHint?: string): void {
+		const nb = this.s.nb;
+		if (!nb) return;
+		const base = sourcesDir(nb.info.path);
+		let folder = folderHint && folderHint.startsWith(base) ? folderHint : this.defaultFolder();
+		const folders: { path: string; label: string }[] = [{ path: base, label: "01 자료 (맨 위)" }];
+		const walk = (f: TreeFolder, depth: number) => {
+			for (const c of f.children) if (c.type === "folder") {
+				folders.push({ path: c.path, label: `${"　".repeat(depth)}${c.name}` });
+				walk(c, depth + 1);
+			}
+		};
+		walk(nb.tree, 0);
+		const start = (files: File[], dlg: { close(): void }) => {
+			if (!files.length) return;
+			dlg.close();
+			const target = folder;
+			this.convertDialog(
+				files.map((f) => ({ name: f.name, kind: kindOfFile(f.name), run: () => this.importOne(f, target) })),
+				target,
+			);
+		};
+		openModal({
+			title: "소스 추가",
+			body: (el, close) => {
+				node(el, "p", "mst-lead", "소스를 추가하면 그 내용만 근거로 읽고 물어요. 변환된 글은 볼트의 마크다운 노트로, 원본은 99 작업실에 보관돼요.");
+				const drop = node(el, "div", "mst-drop");
+				node(node(drop, "div", "mst-drop-ic"), "span", "", "↑");
+				node(drop, "b", "", "파일을 여기로 끌어 놓거나 눌러서 고르세요");
+				node(drop, "span", "mst-fmts", "PDF · HWPX · PPTX · XLSX · DOCX · MD · TXT · 자막(VTT·SRT)");
+				const choose = async () => start(await this.host.pickFiles(), { close });
+				drop.addEventListener("click", () => void choose());
+				drop.addEventListener("dragover", (e) => {
+					e.preventDefault();
+					drop.classList.add("is-over");
+				});
+				drop.addEventListener("dragleave", () => drop.classList.remove("is-over"));
+				drop.addEventListener("drop", (e) => {
+					e.preventDefault();
+					drop.classList.remove("is-over");
+					start([...(e.dataTransfer?.files ?? [])], { close });
+				});
+				const row = node(el, "div", "mst-srcbtns");
+				const b = (icon: string, label: string, on: () => void) => {
+					const x = node(row, "button", "mst-pill");
+					x.type = "button";
+					this.host.icon(node(x, "span", "mst-ic"), icon);
+					node(x, "span", "", label);
+					x.addEventListener("click", () => {
+						close();
+						on();
+					});
+				};
+				b("globe", "웹사이트", () => this.urlDialog(folder));
+				b("text", "복사한 텍스트", () => this.textDialog(folder));
+				b("vault", "볼트에서 가져오기", () => this.vaultDialog(folder));
+				node(el, "div", "mst-note", "영상은 자막 파일(.vtt, .srt)로 넣어요. 구형 HWP는 한글에서 HWPX로 저장해서 올려 주세요.");
+			},
+			left: (el) => {
+				node(el, "span", "", "저장할 폴더");
+				const sel = node(el, "select");
+				for (const f of folders) {
+					const o = node(sel, "option", "", f.label);
+					o.value = f.path;
+					if (f.path === folder) o.selected = true;
+				}
+				sel.addEventListener("change", () => (folder = sel.value));
+			},
+			actions: [{ label: "닫기", primary: true }],
+		});
+	}
+
+	private defaultFolder(): string {
+		const nb = this.s.nb!;
+		const base = sourcesDir(nb.info.path);
+		const cur = this.s.doc?.path;
+		if (cur) return cur.slice(0, cur.lastIndexOf("/"));
+		return base;
+	}
+
+	private urlDialog(folder: string): void {
+		let area!: HTMLTextAreaElement;
+		openModal({
+			title: "웹사이트 주소",
+			body: (el) => {
+				node(el, "p", "mst-lead", "주소를 붙여 넣으세요. 여러 개는 한 줄에 하나씩.");
+				area = node(el, "textarea");
+				area.placeholder = "https://";
+				node(el, "div", "mst-note", "본문만 읽어 마크다운으로 저장해요. 로그인이 필요한 페이지는 「복사한 텍스트」로 넣어 주세요.");
+			},
+			actions: [
+				{ label: "취소" },
+				{
+					label: "가져오기",
+					primary: true,
+					run: () => {
+						const urls = area.value.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u));
+						if (!urls.length) return false;
+						const nb = this.s.nb!;
+						this.convertDialog(
+							urls.map((u) => ({
+								name: u,
+								kind: "url" as SourceKind,
+								run: async () => {
+									const html = await this.host.fetchHtml(u);
+									const blocks = htmlBlocks(html);
+									const result: ImportResult = { kind: "url", title: htmlTitle(html) || u.replace(/^https?:\/\//, ""), blocks, check: !blocks.length, notes: blocks.length ? [] : ["본문을 읽지 못했어요. 「복사한 텍스트」로 넣어 보세요."] };
+									const r = await importSource(this.host.fs, { notebook: nb.info.path, folder, origin: u, result, today: this.host.today() });
+									return { path: r.path, notes: result.notes };
+								},
+							})),
+							folder,
+						);
+						return true;
+					},
+				},
+			],
+		});
+	}
+
+	private textDialog(folder: string): void {
+		let title!: HTMLInputElement;
+		let body!: HTMLTextAreaElement;
+		openModal({
+			title: "복사한 텍스트 붙여넣기",
+			body: (el) => {
+				title = node(el, "input");
+				title.type = "text";
+				title.placeholder = "제목";
+				title.style.marginBottom = "10px";
+				body = node(el, "textarea");
+				body.placeholder = "여기에 붙여 넣으세요";
+			},
+			actions: [
+				{ label: "취소" },
+				{
+					label: "넣기",
+					primary: true,
+					run: () => {
+						if (!body.value.trim()) return false;
+						const nb = this.s.nb!;
+						const t = title.value.trim() || "붙여넣은 텍스트";
+						this.convertDialog(
+							[
+								{
+									name: t,
+									kind: "text",
+									run: async () => {
+										const blocks = textBlocks(body.value, false);
+										const result: ImportResult = { kind: "text", title: t, blocks, check: false, notes: [] };
+										const r = await importSource(this.host.fs, { notebook: nb.info.path, folder, origin: "붙여넣은 텍스트", result, today: this.host.today() });
+										return { path: r.path, notes: [] };
+									},
+								},
+							],
+							folder,
+						);
+						return true;
+					},
+				},
+			],
+		});
+	}
+
+	private vaultDialog(folder: string): void {
+		const picked = new Set<string>();
+		openModal({
+			title: "볼트에서 가져오기",
+			body: (el) => {
+				node(el, "p", "mst-lead", "볼트의 노트를 소스로 만들어요. 노트 내용을 복사해 가져오고 원본 노트는 그대로 둬요.");
+				const q = node(el, "input");
+				q.type = "text";
+				q.placeholder = "노트 이름 검색";
+				const list = node(el, "div");
+				list.style.marginTop = "8px";
+				const draw = () => {
+					list.replaceChildren();
+					const hits = this.host.searchNotes(q.value.trim()).slice(0, 40);
+					if (!hits.length) node(list, "div", "mst-note", "찾은 노트가 없어요.");
+					for (const n of hits) {
+						const r = node(list, "div", "mst-srow");
+						const cb = node(r, "span", `mst-cb${picked.has(n.path) ? " is-on" : ""}`, picked.has(n.path) ? "✓" : "");
+						node(r, "span", "mst-nm", n.path);
+						r.addEventListener("click", () => {
+							if (picked.has(n.path)) picked.delete(n.path);
+							else picked.add(n.path);
+							cb.className = `mst-cb${picked.has(n.path) ? " is-on" : ""}`;
+							cb.textContent = picked.has(n.path) ? "✓" : "";
+						});
+					}
+				};
+				q.addEventListener("input", draw);
+				draw();
+			},
+			actions: [
+				{ label: "취소" },
+				{
+					label: "가져오기",
+					primary: true,
+					run: () => {
+						if (!picked.size) return false;
+						const nb = this.s.nb!;
+						this.convertDialog(
+							[...picked].map((p) => ({
+								name: p,
+								kind: "md" as SourceKind,
+								run: async () => {
+									const text = await this.host.fs.read(p);
+									const result: ImportResult = { kind: "md", title: baseName(p.split("/").pop() ?? p), blocks: textBlocks(text, true), check: false, notes: [] };
+									const r = await importSource(this.host.fs, { notebook: nb.info.path, folder, origin: p, result, today: this.host.today() });
+									return { path: r.path, notes: [] };
+								},
+							})),
+							folder,
+						);
+						return true;
+					},
+				},
+			],
+		});
+	}
+
+	// ----------------------------------------------------------------------------------------
+	// handlers
+	// ----------------------------------------------------------------------------------------
+
+	private handlers(): Handlers {
+		const self = this;
+		const at = (e: MouseEvent) => ({ x: e.clientX, y: e.clientY });
+		return {
+			icon: (el, name) => this.host.icon(el, name),
+			openNotebook: (p) => void self.openNotebook(p),
+			newNotebook: () => void self.newNotebook(),
+			notebookMenu: (e, nb) => self.notebookMenu(e, nb),
+			home: () => void self.goHome(),
+			openHub: () => self.s.nb && self.host.openFile(self.s.nb.info.hub),
+			openMapFile: () => self.s.nb && self.host.openFile(`${self.s.nb.info.path}/00 지식 체계도.md`),
+			toggleLeft: () => {
+				self.s.leftCollapsed = !self.s.leftCollapsed;
+				self.renderPanes();
+			},
+			toggleRight: () => {
+				self.s.rightCollapsed = !self.s.rightCollapsed;
+				self.renderPanes();
+			},
+			toggleSrcOpen: () => {
+				self.s.srcOpen = !self.s.srcOpen;
+				self.renderLeft();
+			},
+			toggleFolder: (p) => {
+				if (self.s.open.has(p)) self.s.open.delete(p);
+				else self.s.open.add(p);
+				self.renderLeft();
+			},
+			openSource: (p, tab, anchor) => void self.openSource(p, tab ?? "sum", anchor),
+			checkSource: (p) => {
+				if (self.s.checked.has(p)) self.s.checked.delete(p);
+				else self.s.checked.add(p);
+				self.renderLeft();
+				self.renderRight();
+			},
+			checkFolder: (f) => {
+				const l = sourcesIn(f);
+				const all = l.every((x) => self.s.checked.has(x.path));
+				for (const x of l) if (all) self.s.checked.delete(x.path);
+				else self.s.checked.add(x.path);
+				self.renderLeft();
+				self.renderRight();
+			},
+			checkAll: () => {
+				const l = self.s.nb ? sourcesIn(self.s.nb.tree) : [];
+				const all = l.every((x) => self.s.checked.has(x.path));
+				self.s.checked = new Set(all ? [] : l.map((x) => x.path));
+				self.renderLeft();
+				self.renderRight();
+			},
+			addSources: (f) => self.addSources(f),
+			newFolder: (parent) => void self.newFolder(parent),
+			sourceMenu: (e, s) => self.sourceMenu(at(e), s),
+			folderMenu: (e, f) => self.folderMenu(at(e), f),
+			moveSource: (p, f) => void self.doMove(p, f),
+			tocToggle: (k) => {
+				if (self.s.tocClosed.has(k)) self.s.tocClosed.delete(k);
+				else self.s.tocClosed.add(k);
+				self.renderTocOnly();
+			},
+			tocOpen: (n) => self.tocOpen(n),
+			setTab: (t) => {
+				const d = self.s.doc;
+				if (!d) return;
+				self.closePop();
+				d.tab = t;
+				if (t !== "raw") d.rawFocus = null;
+				self.renderCenter();
+			},
+			showRaw: (id) => {
+				const d = self.s.doc;
+				if (d) void self.openSource(d.path, "raw", undefined, { raw: id });
+			},
+			closeTip: () => {
+				self.s.tip = false;
+				self.host.prefs.set("tipClosed", "1");
+				self.renderCenter();
+			},
+			toggleReview: () => {
+				self.s.review = !self.s.review;
+				self.renderCenter();
+			},
+			reveal: (id) => {
+				self.s.revealed.add(id);
+				self.renderCenter();
+			},
+			gotoHighlight: (id) => void self.gotoHighlight(id),
+			askAbout: (id) => {
+				self.s.ctx = { kind: "hl", hid: id };
+				self.s.rightCollapsed = false;
+				self.renderPanes();
+			},
+			dropHighlight: async (id) => {
+				const d = self.s.doc;
+				if (!d) return;
+				await dropHighlight(self.host.fs, d.path, id);
+				self.s.chat = self.s.chat.filter((m) => m.hid !== id);
+				await self.reloadDoc();
+				self.renderRight();
+				toast("주석을 지웠어요. 본문 글은 그대로예요.");
+			},
+			summarize: (p) => void self.summarize(p),
+			scrolled: () => self.onScroll(),
+			send: (text) => void self.send(text),
+			clearCtx: () => {
+				self.s.ctx = null;
+				self.renderRight();
+			},
+			toggleScope: () => {
+				self.s.scope = self.s.scope === "this" ? "checked" : "this";
+				self.renderRight();
+				toast(self.s.scope === "this" ? "질문 범위: 지금 보는 소스 하나" : `질문 범위: 체크한 소스 ${self.s.checked.size}개`);
+			},
+			clearChat: () => {
+				self.s.chat = [];
+				self.host.engine?.reset();
+				self.renderRight();
+			},
+			citeClick: (note, id) => {
+				const t = self.findByName(note);
+				if (!t) return toast(`소스를 찾지 못했어요: ${note}`);
+				void self.openSource(t.path, "raw", undefined, { raw: id });
+			},
+			chatCtxClick: (id) => void self.gotoHighlight(id),
+			retry: (id) => {
+				const hl = self.s.doc?.hls.find((x) => x.id === id);
+				const last = hl?.thread[hl.thread.length - 1];
+				if (!hl || !last || self.s.busy) return;
+				self.s.rightCollapsed = false;
+				self.renderPanes();
+				self.s.chat.push({ id: mid(), role: "quote", text: hl.text, hid: id }, { id: mid(), role: "user", text: last.q });
+				void self.answerFor(id, last.q, null);
+			},
+		};
+	}
+
+	private async send(text: string): Promise<void> {
+		const eng = this.host.engine;
+		if (this.s.busy) {
+			eng?.stop();
+			return;
+		}
+		const t = text.trim();
+		const ctx = this.s.ctx;
+		if (ctx?.kind === "sel") {
+			this.s.ctx = null;
+			await this.explain(ctx.sel, t || null);
+		} else if (ctx?.kind === "hl") {
+			this.s.ctx = null;
+			await this.followUp(ctx.hid, t || DEFAULT_FOLLOW);
+		} else if (t) await this.askFree(t);
+		else this.renderRight();
+	}
+
+	private onScroll(): void {
+		const rd = this.reader();
+		const d = this.s.doc;
+		if (!rd || !d || d.tab !== "sum") return;
+		const line = rd.getBoundingClientRect().top + rd.clientHeight * 0.34;
+		let item: string | null = null;
+		let sec: string | null = null;
+		rd.querySelectorAll<HTMLElement>(".mst-item").forEach((el) => {
+			if (el.getBoundingClientRect().top <= line) {
+				item = el.dataset.anchor ?? null;
+				sec = el.closest<HTMLElement>(".mst-sec")?.dataset.sec ?? null;
+			}
+		});
+		if (!item) {
+			const first = rd.querySelector<HTMLElement>(".mst-item");
+			item = first?.dataset.anchor ?? null;
+			sec = first?.closest<HTMLElement>(".mst-sec")?.dataset.sec ?? null;
+		}
+		if (item !== this.s.spy.item || sec !== this.s.spy.sec) {
+			this.s.spy = { item, sec };
+			this.renderTocOnly();
+		}
+	}
+
+	private async gotoHighlight(hid: string): Promise<void> {
+		this.closePop();
+		const d = this.s.doc;
+		const hl = d?.hls.find((x) => x.id === hid);
+		if (!d || !hl) return;
+		const inSum = d.note.sections.some((s) => s.items.some((i) => i.id === hl.anchor)) || d.note.loose.some((i) => i.id === hl.anchor);
+		const tab: DocTab = inSum ? "sum" : "raw";
+		if (d.tab !== tab) {
+			d.tab = tab;
+			d.rawFocus = null;
+			this.renderCenter();
+		}
+		setTimeout(() => {
+			const m = this.panes?.center.querySelector<HTMLElement>(`mark[data-h="${hid}"]`);
+			if (m) {
+				this.scrollTo(m, true);
+				this.pulse(hid);
+			}
+		}, 30);
+	}
+
+	private tocOpen(n: MapNode): void {
+		if (!n.src) return toast("이 항목에는 아직 연결된 소스가 없어요.");
+		const t = this.findByName(n.src);
+		if (!t) return toast(`소스를 찾지 못했어요: ${n.src}`);
+		void this.openSource(t.path, "sum", n.anchor);
+	}
+
+	// -- notebooks / folders / sources: menus and actions ------------------------------------
+
+	private async newNotebook(): Promise<void> {
+		let title!: HTMLInputElement;
+		let emoji!: HTMLInputElement;
+		openModal({
+			title: "새 노트북",
+			small: true,
+			body: (el) => {
+				title = node(el, "input");
+				title.type = "text";
+				title.placeholder = "노트북 이름 (예: re:Invent 2026)";
+				node(el, "div", "mst-note", "13 Study/ 아래에 폴더가 만들어지고, 소스·지식 체계도·원본이 그 안에 쌓여요.");
+				emoji = node(el, "input");
+				emoji.type = "text";
+				emoji.value = "📓";
+				emoji.style.marginTop = "10px";
+				emoji.style.width = "80px";
+				title.addEventListener("keydown", (e) => {
+					if (e.key === "Enter" && !e.isComposing) (el.parentElement?.querySelector(".mst-pill.is-pri") as HTMLElement | null)?.click();
+				});
+				setTimeout(() => title.focus(), 30);
+			},
+			actions: [
+				{ label: "취소" },
+				{
+					label: "만들기",
+					primary: true,
+					run: async () => {
+						const t = title.value.trim();
+						if (!t) return false;
+						const info = await createNotebook(this.host.fs, this.host.root, t, emoji.value.trim() || "📓", this.host.today());
+						await this.refreshNotebooks();
+						await this.openNotebook(info.path);
+						this.addSources();
+						return true;
+					},
+				},
+			],
+		});
+	}
+
+	private notebookMenu(e: MouseEvent, nb: NotebookInfo): void {
+		openMenu({ x: e.clientX, y: e.clientY }, [
+			{ label: "Obsidian에서 열기", icon: "external-link", run: () => this.host.openFile(nb.hub) },
+			{
+				label: "이름 바꾸기",
+				icon: "pencil",
+				run: async () => {
+					const t = await promptText({ title: "노트북 이름", value: nb.title, ok: "저장" });
+					if (!t) return;
+					await this.host.setHubTitle(nb.hub, t);
+					await this.refreshNotebooks();
+					this.render();
+				},
+			},
+			"-",
+			{
+				label: "삭제",
+				icon: "trash-2",
+				danger: true,
+				run: async () => {
+					if (!(await confirmBox({ title: "노트북을 삭제할까요?", text: `「${nb.title}」 폴더와 안의 소스, 주석, 원본이 모두 휴지통으로 가요.`, ok: "삭제" }))) return;
+					await this.host.trash(nb.path);
+					await this.refreshNotebooks();
+					this.render();
+				},
+			},
+		], this.host.icon);
+	}
+
+	private async newFolder(parent: string): Promise<void> {
+		const name = await promptText({ title: "새 폴더", label: "소스를 나눠 담을 폴더예요. 실제 폴더가 만들어져요.", ok: "만들기" });
+		if (!name) return;
+		try {
+			const p = await createFolder(this.host.fs, parent || sourcesDir(this.s.nb!.info.path), name);
+			await this.reloadTree(p);
+		} catch (e) {
+			toast(e instanceof Error ? e.message : String(e));
+		}
+	}
+
+	private async doMove(path: string, folder: string): Promise<void> {
+		try {
+			const to = await moveSource(this.host.fs, path, folder);
+			if (this.s.doc?.path === path) this.s.doc.path = to;
+			this.s.checked.delete(path);
+			this.s.checked.add(to);
+			await this.reloadTree(folder);
+			toast("옮겼어요. 파일도 같이 이동하고 링크는 유지돼요.");
+		} catch (e) {
+			toast(e instanceof Error ? e.message : String(e));
+		}
+	}
+
+	private sourceMenu(at: { x: number; y: number }, s: TreeSource): void {
+		openMenu(at, [
+			{
+				label: "이름 바꾸기",
+				icon: "pencil",
+				run: async () => {
+					const t = await promptText({ title: "소스 이름", value: s.name, ok: "저장", note: "노트 파일 이름도 같이 바뀌고, 다른 노트의 링크는 Obsidian이 따라가요." });
+					if (!t) return;
+					try {
+						const to = await renameSource(this.host.fs, s.path, t);
+						if (this.s.doc?.path === s.path) await this.loadDoc(to, this.s.doc.tab, { keep: true });
+						this.s.checked.delete(s.path);
+						this.s.checked.add(to);
+						await this.reloadTree();
+						this.renderCenter();
+					} catch (e) {
+						toast(e instanceof Error ? e.message : String(e));
+					}
+				},
+			},
+			{
+				label: "폴더로 이동…",
+				icon: "folder",
+				run: async () => {
+					const f = await this.pickFolder();
+					if (f) await this.doMove(s.path, f);
+				},
+			},
+			{ label: "Obsidian에서 열기", icon: "external-link", run: () => this.host.openFile(s.path) },
+			{
+				label: "원본 파일 열기",
+				icon: "file-text",
+				run: async () => {
+					const { note } = await readSource(this.host.fs, s.path);
+					const o = note.fm.origin ?? "";
+					if (o && !/^https?:\/\//.test(o)) this.host.openFile(`${this.s.nb!.info.path}/${o}`);
+					else if (o) window.open(o);
+					else toast("원본 파일 기록이 없어요.");
+				},
+			},
+			...(this.s.canChat ? [{ label: "정리본 다시 만들기", icon: "sparkles", run: () => void this.summarize(s.path) } as const] : []),
+			"-",
+			{
+				label: "소스 지우기",
+				icon: "trash-2",
+				danger: true,
+				run: async () => {
+					if (!(await confirmBox({ title: "소스를 지울까요?", text: `「${s.name}」 노트와 거기 달린 주석이 휴지통으로 가요. 지식 체계도의 연결은 끊긴 채로 남아요.`, ok: "지우기" }))) return;
+					await this.host.trash(s.path);
+					this.s.checked.delete(s.path);
+					if (this.s.doc?.path === s.path) this.s.doc = null;
+					await this.reloadTree();
+					this.renderCenter();
+				},
+			},
+		], this.host.icon);
+	}
+
+	private folderMenu(at: { x: number; y: number }, f: TreeFolder): void {
+		openMenu(at, [
+			{
+				label: "폴더 이름 바꾸기",
+				icon: "pencil",
+				run: async () => {
+					const t = await promptText({ title: "폴더 이름", value: f.name, ok: "저장" });
+					if (!t) return;
+					try {
+						const to = await renameFolder(this.host.fs, f.path, t);
+						if (this.s.doc?.path.startsWith(`${f.path}/`)) this.s.doc.path = to + this.s.doc.path.slice(f.path.length);
+						this.s.open.delete(f.path);
+						this.s.open.add(to);
+						await this.reloadTree();
+					} catch (e) {
+						toast(e instanceof Error ? e.message : String(e));
+					}
+				},
+			},
+			{ label: "하위 폴더 만들기", icon: "folder-plus", run: () => void this.newFolder(f.path) },
+			{ label: "여기에 소스 추가", icon: "plus", run: () => this.addSources(f.path) },
+			"-",
+			{
+				label: "폴더 지우기",
+				icon: "trash-2",
+				danger: true,
+				run: async () => {
+					const n = sourcesIn(f).length;
+					if (!(await confirmBox({ title: "폴더를 지울까요?", text: `「${f.name}」 폴더와 안의 소스 ${n}개가 휴지통으로 가요.`, ok: "지우기" }))) return;
+					await this.host.trash(f.path);
+					if (this.s.doc?.path.startsWith(`${f.path}/`)) this.s.doc = null;
+					await this.reloadTree();
+					this.renderCenter();
+				},
+			},
+		], this.host.icon);
+	}
+}
+

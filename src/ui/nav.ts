@@ -19,6 +19,7 @@ export const APP_VIEWS: { type: string; label: string; icon: string; desc: strin
 	{ type: "mylogs-diary", label: "Diary", icon: "feather", desc: "일기" },
 	{ type: "mylogs-toolbox", label: "Toolbox", icon: "wrench", desc: "AI 스킬 등록부" },
 	{ type: "mylogs-flywheel", label: "Flywheel", icon: "repeat", desc: "매일 조금씩 나를 키우는 바퀴" },
+	{ type: "mylogs-study", label: "Study", icon: "graduation-cap", desc: "Study · 자료를 넣고 읽고 묻고 형광펜으로 남기는 공부" },
 ];
 
 /**
