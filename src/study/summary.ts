@@ -3,14 +3,24 @@
  * Obsidian). Section and item ids are made here (`^g1`, `^i1`); refs that are not in the 원문 are dropped.
  */
 
-import { anchorLabel, cleanRawText } from "./model.ts";
+import { anchorLabel } from "./model.ts";
 
 export interface SummaryInput {
 	tldr: string;
 	sections: { title: string; range?: string; items: { text: string; refs?: string[] }[] }[];
 }
 
-const line = (s: string) => cleanRawText(s).replace(/\[\[|\]\]/g, "");
+/** One line, no markup that would be read as a highlight or a link — but **bold** stays (the 정리본 uses it for key words). */
+const line = (s: string) =>
+	s
+		.replace(/\r/g, "")
+		.replace(/\s*\n\s*/g, " ")
+		.replace(/[ \t\u00a0]+/g, " ")
+		.replace(/==/g, "= =")
+		.replace(/%%/g, "% %")
+		.replace(/\[\[|\]\]/g, "")
+		.replace(/\s+\^[A-Za-z0-9-]+$/, "")
+		.trim();
 
 export function buildSummaryMarkdown(raw: Set<string>, labels: Map<string, string>, input: SummaryInput): { md: string; dropped: number; items: number } {
 	let dropped = 0;
