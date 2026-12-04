@@ -97,6 +97,14 @@ export class WakeUpJakeView extends ItemView {
 	getViewType(): string {
 		return VIEW_TYPE_WJ;
 	}
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		if (this.detail) return [this.detail];
+		const y = this.plugin.settings.youtube;
+		if (this.tab === "plan") return [this.req?.path ?? ""];
+		return [this.tab === "talk" ? y.talkFolder : y.expFolder];
+	}
+
 	getDisplayText(): string {
 		return "Wake Up Jake 스튜디오";
 	}

@@ -130,6 +130,11 @@ export class StudioView extends ItemView {
 	getViewType(): string {
 		return VIEW_TYPE_STUDIO;
 	}
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		return [this.ms?.path ?? this.editing ?? this.d?.e.hubPath ?? ""];
+	}
+
 	getDisplayText(): string {
 		return "콘텐츠 스튜디오";
 	}

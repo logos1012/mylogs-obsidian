@@ -305,6 +305,11 @@ export class MyLifeView extends ItemView {
 		return VIEW_TYPE_MY_LIFE;
 	}
 
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		return [this.pathOf(this.tab)];
+	}
+
 	getDisplayText(): string {
 		return `My Life · ${this.date}`;
 	}

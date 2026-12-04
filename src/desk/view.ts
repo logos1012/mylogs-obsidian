@@ -178,6 +178,11 @@ export class DeskCalendarView extends ItemView {
 		return VIEW_TYPE_DESK_CALENDAR;
 	}
 
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		return [this.monthPath(this.month)];
+	}
+
 	getDisplayText(): string {
 		return `Desk Calendar ${this.month}`;
 	}

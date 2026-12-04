@@ -16,6 +16,7 @@ import { registerEnglish } from "./english/register.ts";
 import { registerWakeUpJake } from "./wakeupjake/register.ts";
 import { registerShop } from "./shop/register.ts";
 import { registerStudy } from "./study/register.ts";
+import { registerCopyRenderedPath } from "./rendered-path.ts";
 import { refreshShelf, registerShelf } from "./shelf/register.ts";
 import { refreshVisionBoard, registerVisionBoard } from "./vision/register.ts";
 import { LumiController } from "./lumi/controller.ts";
@@ -143,6 +144,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerWakeUpJake(this);
 		registerShop(this);
 		registerStudy(this);
+		registerCopyRenderedPath(this);
 		registerShelf(this);
 		registerVisionBoard(this);
 		registerLumi(this);

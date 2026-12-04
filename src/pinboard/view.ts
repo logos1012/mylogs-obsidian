@@ -176,6 +176,12 @@ export class PinboardView extends ItemView {
 		return VIEW_TYPE_PINBOARD;
 	}
 
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		const g = this.openId ? this.data?.goals.find((x) => x.id === this.openId) : undefined;
+		return [g?.path ?? normalizePath(this.folder())];
+	}
+
 	getDisplayText(): string {
 		return this.data?.year ? `Pinboard · ${this.data.year}` : "Pinboard";
 	}

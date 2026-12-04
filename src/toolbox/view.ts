@@ -70,6 +70,11 @@ export class ToolboxView extends ItemView {
 	getViewType(): string {
 		return VIEW_TYPE_TOOLBOX;
 	}
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		return [registryPath(this.plugin)];
+	}
+
 	getDisplayText(): string {
 		return "Toolbox";
 	}

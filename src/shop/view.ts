@@ -48,6 +48,11 @@ export class ShopStudioView extends ItemView {
 	getViewType(): string {
 		return VIEW_TYPE_SHOP;
 	}
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		return [this.openPath ?? this.projectPath];
+	}
+
 	getDisplayText(): string {
 		return this.d ? `판매 스튜디오 · ${this.d.project.title}` : "판매 스튜디오";
 	}

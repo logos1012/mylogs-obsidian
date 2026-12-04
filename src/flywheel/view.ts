@@ -10,6 +10,7 @@
  * files only. Nothing here moves a Pinboard goal.
  */
 
+import { flywheelPath } from "./model.ts";
 import { debounce, ItemView, Menu, moment, Notice, setIcon, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { mountAppNav } from "../ui/nav.ts";
@@ -53,6 +54,11 @@ export class FlywheelView extends ItemView {
 	getViewType(): string {
 		return VIEW_TYPE_FLYWHEEL;
 	}
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		return [this.data?.wheel.path ?? flywheelPath(this.plugin.settings.flywheelPath)];
+	}
+
 	getDisplayText(): string {
 		return "Flywheel";
 	}

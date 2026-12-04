@@ -116,6 +116,8 @@ export class ProjectFoldersView extends ItemView {
 	private workspaceComponent: Component | null = null;
 	/** 회사 업무함 건 화면 (id), or null. */
 	private requestId: string | null = null;
+	/** The 업무함 note on screen (for 「렌더 페이지 경로 복사」). */
+	private shownRequestPath: string | null = null;
 	private inboxState: InboxListState = { query: "", series: "", endedOpen: new Set() };
 	private requestStates = new Map<string, RequestState>();
 	private inboxComponent: Component | null = null;
@@ -129,6 +131,13 @@ export class ProjectFoldersView extends ItemView {
 
 	getViewType(): string {
 		return VIEW_TYPE_PROJECT_FOLDERS;
+	}
+
+	/** 「플러그인 렌더 페이지 경로 복사」: 지금 그리는 파일 (src/rendered-path.ts). */
+	renderedPaths(): string[] {
+		if (this.requestId) return [this.shownRequestPath ?? ""];
+		const p = this.selectedId ? this.data?.projects.find((x) => x.id === this.selectedId) : undefined;
+		return [p?.path ?? activeRoot(this.plugin)];
 	}
 
 	getDisplayText(): string {
@@ -640,6 +649,7 @@ export class ProjectFoldersView extends ItemView {
 				this.render();
 				return;
 			}
+			this.shownRequestPath = r.path;
 			const root = this.rootEl;
 			root.empty();
 			let st = this.requestStates.get(id);
