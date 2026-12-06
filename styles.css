@@ -254,6 +254,30 @@
 	align-items: center;
 	gap: 6px;
 }
+.mylogs-daily-pad .ml-side-seg {
+	display: inline-flex;
+	margin-right: 8px;
+}
+.mylogs-daily-pad .ml-side-seg button.ml-btn {
+	border-radius: 0;
+	margin-left: -1px;
+}
+.mylogs-daily-pad .ml-side-seg button.ml-btn:first-child {
+	border-radius: var(--radius-s) 0 0 var(--radius-s);
+	margin-left: 0;
+}
+.mylogs-daily-pad .ml-side-seg button.ml-btn:last-child {
+	border-radius: 0 var(--radius-s) var(--radius-s) 0;
+}
+.mylogs-daily-pad .ml-side-seg button.ml-btn.is-active {
+	position: relative;
+}
+.mylogs-daily-pad .ml-side-seg button.ml-btn.is-active[data-side="개인"] {
+	color: var(--mylogs-personal);
+}
+.mylogs-daily-pad .ml-side-seg button.ml-btn.is-active[data-side="회사"] {
+	color: var(--mylogs-work);
+}
 .mylogs-daily-pad input.ml-date-input {
 	height: 28px;
 	padding: 0 8px;

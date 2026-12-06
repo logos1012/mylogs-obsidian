@@ -1,4 +1,4 @@
-import { type ItemView, setIcon } from "obsidian";
+import { type App, type ItemView, setIcon } from "obsidian";
 import { tip } from "./tip.ts";
 import { mountLumiButton } from "../lumi/register.ts";
 import { mountMemoButton } from "../memo.ts";
@@ -47,7 +47,11 @@ export function mountAppNav(view: ItemView): void {
 		});
 	}
 	const plugin = (view as unknown as { plugin?: MyLogsPlugin }).plugin;
-	if (plugin) mountSideSwitch(nav, plugin);
+	if (plugin) {
+		// The band under the bar always shows the mode; the switch only where the page has none of its own.
+		nav.dataset.side = plugin.settings.sideMode;
+		if (!OWN_SIDE_SWITCH.has(current)) mountSideSwitch(nav, plugin);
+	}
 	// A mouse wheel scrolls the tabs sideways (the bar has no visible scrollbar and is wider than the window).
 	list.addEventListener(
 		"wheel",
@@ -66,6 +70,9 @@ export function mountAppNav(view: ItemView): void {
 	mountMemoButton(view, plugin);
 }
 
+/** Views with their own 개인 / 회사 / 전체 switch in the page, so the bar does not repeat it. */
+const OWN_SIDE_SWITCH = new Set(["mylogs-daily-pad", "mylogs-project-folders"]);
+
 const SIDE_TIP: Record<SideMode, string> = {
 	개인: "개인 모드 · 회사 일은 접어 두고 개인 일만 봐요. 새로 적는 일은 개인이에요",
 	회사: "회사 모드 · 회사 일만 봐요. 새로 적는 일에 #회사가 붙어요",
@@ -75,7 +82,6 @@ const SIDE_TIP: Record<SideMode, string> = {
 /** 개인 / 회사 / 전체 (`../side.ts`). Changed by hand only; the band under the bar shows the mode. */
 function mountSideSwitch(nav: HTMLElement, plugin: MyLogsPlugin): void {
 	const mode = plugin.settings.sideMode;
-	nav.dataset.side = mode;
 	const seg = nav.createDiv({ cls: "mylogs-side-switch", attr: { role: "radiogroup", "aria-label": "개인 / 회사" } });
 	for (const m of SIDE_MODES) {
 		const b = seg.createEl("button", { cls: "mylogs-side-btn", text: m, attr: { type: "button", role: "radio", "data-side": m } });
@@ -86,16 +92,21 @@ function mountSideSwitch(nav: HTMLElement, plugin: MyLogsPlugin): void {
 	}
 }
 
-/** Every open MyLogs view's switch and band to `m` (before the views reload). */
-export function syncSideSwitches(m: SideMode): void {
-	document.querySelectorAll<HTMLElement>(".mylogs-appnav").forEach((nav) => {
-		nav.dataset.side = m;
-		nav.querySelectorAll<HTMLElement>(".mylogs-side-btn").forEach((b) => {
+/**
+ * Every open MyLogs view's switch and band to `m` (before the views reload) — in every window,
+ * pop-outs included (a view in a pop-out window lives in that window's own document).
+ */
+export function syncSideSwitches(app: App, m: SideMode): void {
+	const docs = new Set<Document>([document]);
+	app.workspace.iterateAllLeaves((leaf) => docs.add(leaf.view.containerEl.ownerDocument));
+	for (const doc of docs) {
+		doc.querySelectorAll<HTMLElement>(".mylogs-appnav").forEach((nav) => (nav.dataset.side = m));
+		doc.querySelectorAll<HTMLElement>(".mylogs-side-btn, .ml-side-btn").forEach((b) => {
 			const on = b.dataset.side === m;
 			b.toggleClass("is-active", on);
 			b.setAttr("aria-checked", String(on));
 		});
-	});
+	}
 }
 
 async function goToView(from: ItemView, type: string): Promise<void> {

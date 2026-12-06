@@ -1139,6 +1139,15 @@ export class DailyPadView extends ItemView {
 		if (rel) h1.createSpan({ cls: `ml-rel${rel === "오늘" ? " is-today" : ""}`, text: rel });
 
 		const nav = h.createDiv({ cls: "ml-nav" });
+		// 개인 / 회사 / 전체 — the shared mode (`./side.ts`), also in the top bar. Like Project Folders.
+		const mode = this.plugin.settings.sideMode;
+		const seg = nav.createDiv({ cls: "ml-side-seg", attr: { role: "radiogroup", "aria-label": "개인 / 회사" } });
+		for (const m of ["전체", "개인", "회사"] as const) {
+			const b = seg.createEl("button", { cls: "ml-btn ml-side-btn", text: m, attr: { type: "button", role: "radio", "data-side": m } });
+			b.toggleClass("is-active", m === mode);
+			b.setAttr("aria-checked", String(m === mode));
+			b.addEventListener("click", () => void this.plugin.setSideMode(m));
+		}
 		const prev = nav.createEl("button", { cls: "ml-btn ml-btn-icon", attr: { type: "button", "aria-label": "이전 날" } });
 		prev.setText("◀");
 		prev.addEventListener("click", () => void this.goTo(addDays(this.date, -1)));

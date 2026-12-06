@@ -230,7 +230,7 @@ export default class MyLogsPlugin extends Plugin {
 	async setSideMode(m: SideMode): Promise<void> {
 		if (this.settings.sideMode === m) return;
 		this.settings.sideMode = m;
-		syncSideSwitches(m);
+		syncSideSwitches(this.app, m);
 		await this.saveSettings();
 	}
 
