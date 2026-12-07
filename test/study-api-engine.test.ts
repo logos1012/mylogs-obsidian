@@ -32,7 +32,7 @@ test("plain answer, default model, key header, no tools for none", async () => {
 	const { e, calls } = engine([text("답")]);
 	assert.equal(await e.ask({ ...base, prompt: "질문", tools: "none" }), "답");
 	assert.equal(calls[0].key, "sk-test");
-	assert.equal(calls[0].body.model, "claude-opus-5-5");
+	assert.equal(calls[0].body.model, "claude-sonnet-5-5");
 	assert.equal(calls[0].body.system, "SYS");
 	assert.equal(calls[0].body.tools, undefined);
 });

@@ -31,7 +31,7 @@ type Block = { type: string; text?: string; id?: string; name?: string; input?: 
 type Msg = { role: "user" | "assistant"; content: string | Block[] };
 
 export const API_URL = "https://api.anthropic.com/v1/messages";
-export const DEFAULT_API_MODEL = "claude-opus-5-5";
+export const DEFAULT_API_MODEL = "claude-sonnet-5-5";
 /** Tool rounds in one turn before giving up (a summary reads the source in a few calls). */
 const MAX_ROUNDS = 24;
 
