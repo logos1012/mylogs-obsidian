@@ -85,7 +85,7 @@ export function renderTaskOutline(list: HTMLElement, host: ProjectsHost, p: Proj
 	const adoptFor = (key: string): TaskChange["adopt"] => (isRowKey(key) && !adopted[key] ? { key, id: newTaskId() } : undefined);
 	for (const r of rows) if (!r.depth) r.kids = rows.filter((x) => x.task.parentId === r.id).length;
 	const shown = visibleTaskIds(
-		rows.map((r) => ({ id: r.id, parentId: r.depth ? (r.task.parentId ?? null) : null, done: r.task.state === "done", group: r.kids > 0 })),
+		rows.map((r) => ({ id: r.id, parentId: r.depth ? (r.task.parentId ?? null) : null, done: r.task.state === "done", cancelled: r.task.state === "cancelled", group: r.kids > 0 })),
 		!!state.hideDone,
 	);
 
@@ -335,13 +335,13 @@ export function renderTaskOutline(list: HTMLElement, host: ProjectsHost, p: Proj
 					if (r.kids) return;
 					const i = rows.indexOf(r);
 					delete texts[r.id];
-					// The caret goes to the previous row on screen (a hidden done row has no input).
+					// The caret goes to the previous row on screen (a hidden done / 놓아줌 row has no input).
 					queue(async () => ({ kind: "delete", id: ref(r.id) }), rows.slice(0, i).reverse().find((x) => shown.has(x.id))?.id);
 				},
 			}),
 		);
 		const meta = line.createSpan({ cls: "pf-ol-meta" });
-		if (t.group) meta.setText(`하위 ${rows.filter((x) => x.task.parentId === r.id && x.task.state === "done").length}/${r.kids}`);
+		if (t.group) meta.setText(`${t.state === "cancelled" ? "놓아줌 · " : ""}하위 ${rows.filter((x) => x.task.parentId === r.id && x.task.state === "done").length}/${r.kids}`);
 		else if (t.state === "cancelled") meta.setText("놓아줌");
 		else if (t.date || t.month || t.desk) meta.setText(t.date ?? (t.desk?.section === "alloc" ? `${t.desk.monday} 주` : `${+(t.month ?? "").slice(5, 7)}월 인박스`));
 		if (!p.archived && t.state !== "cancelled") {
@@ -367,7 +367,7 @@ export function renderTaskOutline(list: HTMLElement, host: ProjectsHost, p: Proj
 	};
 
 	for (const r of rows) {
-		// A hidden (done) row is not drawn, but a draft that follows it still goes in its place.
+		// A hidden (done / 놓아줌) row is not drawn, but a draft that follows it still goes in its place.
 		if (shown.has(r.id)) drawRow(r);
 		const d = state.draft;
 		if (!d || d.after !== r.id) continue;
@@ -391,8 +391,11 @@ export function renderTaskOutline(list: HTMLElement, host: ProjectsHost, p: Proj
 			state.draft = { after: null, child: false, text: "" };
 			renderDraft();
 		} else {
-			const hidden = rows.length - shown.size;
-			if (hidden) box.createDiv({ cls: "pf-ol-hidden", text: `완료 ${hidden}개 숨김` });
+			const gone = rows.filter((r) => !shown.has(r.id));
+			const cancelled = gone.filter((r) => r.task.state === "cancelled").length;
+			const done = gone.length - cancelled;
+			const label = [done ? `완료 ${done}개` : "", cancelled ? `놓아줌 ${cancelled}개` : ""].filter(Boolean).join(" · ");
+			if (label) box.createDiv({ cls: "pf-ol-hidden", text: `${label} 숨김` });
 			const add = box.createDiv({ cls: "pf-ol-row pf-ol-add", text: "+ 할 일", attr: { role: "button", tabindex: "0" } });
 			add.addEventListener("click", () => open(rows[rows.length - 1].id, false));
 		}

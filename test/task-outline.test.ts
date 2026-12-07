@@ -71,19 +71,31 @@ const ROWS = [
 	{ id: "g2a", parentId: "g2", done: true },
 	{ id: "t1", done: true },
 	{ id: "t2", done: false },
-	{ id: "g3", done: false, group: true }, // 묶음 with a 놓아줌 (not done) 하위
-	{ id: "g3a", parentId: "g3", done: false },
+	{ id: "g3", done: false, group: true }, // 묶음 with one 놓아줌 하위 and one open
+	{ id: "g3a", parentId: "g3", done: false, cancelled: true },
+	{ id: "g3b", parentId: "g3", done: false },
+	{ id: "g4", done: false, cancelled: true, group: true }, // 놓아준 묶음, every 하위 놓아줌
+	{ id: "g4a", parentId: "g4", done: false, cancelled: true },
+	{ id: "g4b", parentId: "g4", done: false, cancelled: true },
+	{ id: "g5", done: false, group: true }, // 묶음, 하위 one done and one 놓아줌
+	{ id: "g5a", parentId: "g5", done: true },
+	{ id: "g5b", parentId: "g5", done: false, cancelled: true },
+	{ id: "t3", done: false, cancelled: true }, // 놓아준 단독 할 일
 ];
 
 test("완료 숨김 off: every row", () => {
 	assert.deepEqual([...visibleTaskIds(ROWS, false)], ROWS.map((r) => r.id));
 });
 
-test("완료 숨김 on: done rows go, a 묶음 stays while a 하위 is open, goes when all are done", () => {
-	assert.deepEqual([...visibleTaskIds(ROWS, true)], ["g1", "g1b", "t2", "g3", "g3a"]);
+test("완료 숨김 on: done and 놓아줌 rows go, a 묶음 stays while a 하위 is open, goes when all are closed", () => {
+	assert.deepEqual([...visibleTaskIds(ROWS, true)], ["g1", "g1b", "t2", "g3", "g3b"]);
 	// A top-level row with no 하위 rows: shown unless done.
 	assert.deepEqual([...visibleTaskIds([{ id: "a", done: false }, { id: "b", done: true }], true)], ["a"]);
 	assert.deepEqual([...visibleTaskIds([], true)], []);
 	// A 묶음 marked done while a 하위 is still open stays, with that 하위.
 	assert.deepEqual([...visibleTaskIds([{ id: "g", done: true, group: true }, { id: "ga", parentId: "g", done: false }, { id: "gb", parentId: "g", done: true }], true)], ["g", "ga"]);
+	// A 놓아준 묶음 whose 하위 is still open stays, with that 하위 (same as a done 묶음).
+	assert.deepEqual([...visibleTaskIds([{ id: "g", done: false, cancelled: true, group: true }, { id: "ga", parentId: "g", done: false }], true)], ["g", "ga"]);
+	// A 놓아준 단독 할 일 goes; an open one stays.
+	assert.deepEqual([...visibleTaskIds([{ id: "a", done: false, cancelled: true }, { id: "b", done: false }], true)], ["b"]);
 });

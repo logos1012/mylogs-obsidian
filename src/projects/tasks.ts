@@ -319,16 +319,18 @@ export function missingTaskRefs(text:string,tasks:ProjectTask[]):string[] {
 
 /**
  * 「할 일·일정」 완료 숨김 (screen only): the row ids to draw. With `hideDone` off, every row.
- * On: a done row goes; a 묶음 stays while it has any 하위 할 일 not done (and a 묶음 with no 하위
- * rows stays unless it is done itself). A 놓아줌 (cancelled) row is not done, so it stays.
+ * On: a closed row goes — done, or 놓아줌 (`cancelled`), like Desk Calendar's 「완료 숨김」. A 묶음
+ * stays while it has any 하위 할 일 still open, and goes once every 하위 is closed (a 묶음 with no
+ * 하위 rows stays unless it is closed itself).
  */
-export function visibleTaskIds(rows: { id: string; parentId?: string | null; done: boolean; group?: boolean }[], hideDone: boolean): Set<string> {
+export function visibleTaskIds(rows: { id: string; parentId?: string | null; done: boolean; cancelled?: boolean; group?: boolean }[], hideDone: boolean): Set<string> {
  if(!hideDone)return new Set(rows.map(r=>r.id));
+ const closed=(r:{done:boolean;cancelled?:boolean})=>r.done||!!r.cancelled;
  const out=new Set<string>();
  for(const r of rows){
-  if(r.parentId){if(!r.done)out.add(r.id);continue;}
+  if(r.parentId){if(!closed(r))out.add(r.id);continue;}
   const kids=rows.filter(x=>x.parentId===r.id);
-  if(kids.length?kids.some(k=>!k.done):!r.done)out.add(r.id);
+  if(kids.length?kids.some(k=>!closed(k)):!closed(r))out.add(r.id);
  }
  return out;
 }
