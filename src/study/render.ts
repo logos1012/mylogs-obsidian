@@ -869,7 +869,7 @@ export function renderRight(el: HTMLElement, s: UiState, h: Handlers): void {
 	const body = div(el, "mst-rbody");
 	if (!s.canChat) {
 		const e = div(body, "mst-hint");
-		div(e, "", "채팅은 데스크톱 Obsidian에서 루미(Claude Code · Codex)로 동작해요. 읽기와 형광펜 표시는 어디서나 돼요.");
+		div(e, "", "채팅은 데스크톱에서는 루미(Claude Code · Codex)로, 휴대폰·태블릿에서는 설정 「Claude API 키」로 동작해요. 읽기와 형광펜 표시는 키 없이도 돼요.");
 	} else if (!s.chat.length) {
 		const hint = div(body, "mst-hint");
 		h.icon(div(hint, "mst-hint-ic"), "highlighter");

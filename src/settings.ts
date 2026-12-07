@@ -4,6 +4,8 @@ import { asSideMode, type SideMode } from "./side.ts";
 import { DEFAULT_S3_PREFIX, migrateS3Prefix } from "./studio/s3.ts";
 import { migrateRhythm, RHYTHM } from "./wakeupjake/model.ts";
 import { renderStudioSettings, renderYoutubeSettings } from "./studio/settings.ts";
+import { DEFAULT_API_MODEL } from "./study/api-engine.ts";
+import { loadApiKey, saveApiKey } from "./study/api-key.ts";
 
 export interface SectionNames {
 	pending: string;
@@ -112,6 +114,8 @@ export interface MyLogsSettings {
 	/** Model override ("" = the engine's default). */
 	lumiClaudeModel: string;
 	lumiCodexModel: string;
+	/** Study chat on the Claude API (phone · tablet, or a desktop without 루미): model id ("" = default). The key is per device (local storage). */
+	studyApiModel: string;
 	/** 루미 tabs open in the panel (restored on start); a tab's turns live in its session file. */
 	lumiTabs: { id: string; title: string; engine: "claude" | "codex"; model: string; path: string | null; engineSession: string | null }[];
 	lumiActiveTab: string;
@@ -224,6 +228,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	lumiClaudePath: "",
 	lumiCodexPath: "",
 	lumiClaudeModel: "",
+	studyApiModel: "",
 	lumiCodexModel: "",
 	lumiTabs: [],
 	lumiActiveTab: "",
@@ -339,6 +344,29 @@ export class MyLogsSettingTab extends PluginSettingTab {
 				);
 		model("Claude 모델", "lumiClaudeModel", "예: opus, sonnet");
 		model("Codex 모델", "lumiCodexModel", "예: gpt-5.5");
+
+		new Setting(containerEl).setName("Claude API (모바일 Study)").setHeading();
+		new Setting(containerEl)
+			.setName("Claude API 키")
+			.setDesc("휴대폰·태블릿처럼 루미가 돌지 않는 곳에서 Study 채팅·주석·정리를 이 키로 해요. 키는 이 기기에만 저장되고 볼트와 동기화되지 않아요. 기기마다 한 번 넣어 주세요.")
+			.addText((t) => {
+				t.inputEl.type = "password";
+				t.setPlaceholder("sk-ant-…")
+					.setValue(loadApiKey(this.app))
+					.onChange((v) => saveApiKey(this.app, v));
+			});
+		new Setting(containerEl)
+			.setName("Claude API 모델")
+			.setDesc(`비워 두면 ${DEFAULT_API_MODEL}을 써요.`)
+			.addText((t) =>
+				t
+					.setPlaceholder(DEFAULT_API_MODEL)
+					.setValue(s.studyApiModel)
+					.onChange(async (v) => {
+						s.studyApiModel = v.trim();
+						await this.plugin.saveSettings();
+					}),
+			);
 
 		new Setting(containerEl).setName("폴더").setHeading();
 		const folder = (name: string, desc: string, key: "dailyPadFolder" | "deskCalendarFolder" | "pinboardFolder" | "wallCalendarFolder" | "projectFoldersFolder" | "projectArchiveFolder" | "workInboxFolder" | "personalInboxFolder") =>

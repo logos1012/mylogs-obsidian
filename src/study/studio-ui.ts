@@ -32,7 +32,7 @@ export function renderStudio(body: HTMLElement, s: UiState, h: Handlers): void {
 	tile("clipboard-list", "브리핑", "한두 쪽으로 정리한 핵심 · 흐름 · 용어 · 자주 묻는 질문.", "만들기", () => h.studioMake("brief"), s.studioBusy.has("brief"), !s.canChat);
 	tile("layers", "플래시카드", "주장 · 숫자 · 용어를 앞뒤로 외우는 카드. 근거 번호가 달려요.", "만들기", () => h.studioMake("cards"), s.studioBusy.has("cards"), !s.canChat);
 	tile("help-circle", "퀴즈", "보기 4개 문제. 풀고 나면 해설과 원문 근거가 나와요.", "만들기", () => h.studioMake("quiz"), s.studioBusy.has("quiz"), !s.canChat);
-	div(body, "mst-sdim", s.canChat ? `만들기 대상: ${target}. 원문을 읽고 만들어서 한 편에 몇 분 걸려요. 만드는 동안 다른 일을 해도 돼요.` : "만들기는 데스크톱 Obsidian의 루미에서 돼요. 마인드맵과 만든 자료 보기는 어디서나 돼요.");
+	div(body, "mst-sdim", s.canChat ? `만들기 대상: ${target}. 원문을 읽고 만들어서 한 편에 몇 분 걸려요. 만드는 동안 다른 일을 해도 돼요.` : "만들기는 데스크톱의 루미, 또는 설정의 Claude API 키로 돼요. 마인드맵과 만든 자료 보기는 어디서나 돼요.");
 
 	const hd = div(body, "mst-shd");
 	span(hd, "", "만든 자료");

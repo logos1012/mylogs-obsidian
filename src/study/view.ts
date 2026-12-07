@@ -6,8 +6,13 @@
 import { ItemView, moment, normalizePath, Platform, requestUrl, setIcon, TFile, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { mountAppNav } from "../ui/nav.ts";
-import { LumiStudyEngine } from "./chat.ts";
-import { StudyController, type StudyHost } from "./controller.ts";
+import { z } from "zod";
+import { ApiStudyEngine, API_URL } from "./api-engine.ts";
+import { loadApiKey } from "./api-key.ts";
+import { CHAT_TOOLS, LumiStudyEngine } from "./chat.ts";
+import { STUDY_TOOLS } from "../lumi/tools-study.ts";
+import { recordingHost } from "../lumi/recorder.ts";
+import { StudyController, type ChatEngine, type StudyHost } from "./controller.ts";
 import { setFmField } from "./model.ts";
 import { obsidianFs } from "./obsidian-fs.ts";
 import { readPdf } from "./pdf.ts";
@@ -35,7 +40,7 @@ export class StudyView extends ItemView {
 	plugin: MyLogsPlugin;
 	private ctl: StudyController | null = null;
 	private styleEl: HTMLStyleElement | null = null;
-	private engine: LumiStudyEngine | null = null;
+	private engine: ChatEngine | null = null;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
@@ -62,11 +67,53 @@ export class StudyView extends ItemView {
 		await this.ctl?.openNotebook(path);
 	}
 
+	/** Where 루미 cannot run (phone, tablet): the Claude API with this device's key. */
+	private apiEngine(): ApiStudyEngine {
+		const app = this.app;
+		const plugin = this.plugin;
+		return new ApiStudyEngine({
+			key: () => loadApiKey(app),
+			model: () => plugin.settings.studyApiModel,
+			post: async (body, key) => {
+				const r = await requestUrl({
+					url: API_URL,
+					method: "POST",
+					contentType: "application/json",
+					headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+					body: JSON.stringify(body),
+					throw: false,
+				});
+				let json: unknown = null;
+				try {
+					json = r.json;
+				} catch {
+					json = null;
+				}
+				return { status: r.status, json };
+			},
+			tools: (mode) =>
+				STUDY_TOOLS.filter((t) => (mode === "study" ? t.name.startsWith("study_") : CHAT_TOOLS.has(t.name))).map((t) => {
+					const schema = z.toJSONSchema(z.object(t.shape)) as Record<string, unknown>;
+					delete schema.$schema;
+					return {
+						name: t.name,
+						description: t.description,
+						schema,
+						run: async (args) => {
+							const parsed = z.object(t.shape).safeParse(args);
+							if (!parsed.success) throw new Error(`입력이 올바르지 않아요: ${parsed.error.message}`);
+							return t.run({ host: recordingHost(app, plugin.settings), today: moment().format("YYYY-MM-DD"), plugin }, parsed.data as Record<string, unknown>);
+						},
+					};
+				}),
+		});
+	}
+
 	private host(): StudyHost {
 		const app = this.app;
 		const plugin = this.plugin;
 		const fs = obsidianFs(app);
-		this.engine = Platform.isDesktopApp ? new LumiStudyEngine(plugin) : null;
+		this.engine = Platform.isDesktopApp && plugin.lumi?.available ? new LumiStudyEngine(plugin) : this.apiEngine();
 		return {
 			fs,
 			root: (plugin.settings.studyPath || "13 Study").replace(/^\/+|\/+$/g, ""),

@@ -76,6 +76,8 @@ export interface StudyHost {
 const nameOf = (path: string) => path.replace(/\.md$/, "").split("/").pop() ?? path;
 let msgSeq = 0;
 const mid = () => `m${++msgSeq}`;
+/** A finger, not a mouse (phone, tablet). */
+const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
 export class StudyController {
 	s: UiState;
@@ -86,6 +88,7 @@ export class StudyController {
 	private pop: HTMLElement | null = null;
 	private sel: HTMLElement | null = null;
 	private psel: Selection | null = null;
+	private selTimer: ReturnType<typeof setTimeout> | null = null;
 	private reloadTimer = 0;
 	/** The block the user last clicked or dropped on: where a pasted picture goes. */
 	private lastAnchor: string | null = null;
@@ -150,6 +153,7 @@ export class StudyController {
 			this.off.push(() => document.removeEventListener(t, fn as EventListener));
 		};
 		on("mouseup", (e) => this.onMouseUp(e));
+		if (coarse()) on("selectionchange", () => this.onSelectionChange());
 		on("mousedown", (e) => {
 			if (!(e.target as HTMLElement).closest?.(".mst-seltool")) this.hideSel();
 			if (!(e.target as HTMLElement).closest?.(".mst-pop") && !(e.target as HTMLElement).closest?.("mark[data-h]")) this.closePop();
@@ -225,6 +229,8 @@ export class StudyController {
 
 	render(): void {
 		if (!this.root) return;
+		// A key put in the settings after Study opened turns chat on at the next render.
+		this.s.canChat = !!this.host.engine?.available;
 		this.root.classList.toggle("is-phone", this.s.phone);
 		if (this.s.screen === "home") {
 			this.panes = null;
@@ -454,35 +460,52 @@ export class StudyController {
 
 	private onMouseUp(e: MouseEvent): void {
 		if ((e.target as HTMLElement).closest?.(".mst-seltool, .mst-pop, .mst-modal, .mst-menu")) return;
-		setTimeout(() => {
-			this.hideSel();
-			const si = this.selectionInfo();
-			if (!si) return;
-			this.psel = { anchor: si.anchor, start: si.start, end: si.end, text: si.text };
-			const bar = node(document.body, "div", "mst-seltool");
-			const mk = (label: string, cls: string, on: () => void) => {
-				const b = node(bar, "button", cls, label);
-				b.type = "button";
-				b.addEventListener("mousedown", (ev) => ev.preventDefault());
-				b.addEventListener("click", () => {
-					const s = this.psel;
-					this.hideSel();
-					window.getSelection()?.removeAllRanges();
-					if (s) {
-						this.psel = s;
-						on();
-					}
-				});
-			};
-			if (this.s.canChat) {
-				mk("채팅으로 설명", "is-pri", () => void this.explain(this.psel!, null));
-				mk("질문 쓰기", "", () => this.startAsk(this.psel!));
-			}
-			mk("형광펜", "", () => void this.markOnly(this.psel!));
-			this.sel = bar;
-			bar.style.left = `${Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, si.rect.left + si.rect.width / 2 - bar.offsetWidth / 2))}px`;
-			bar.style.top = `${Math.max(8, si.rect.top - 46)}px`;
-		}, 10);
+		setTimeout(() => this.showSelTool(), 10);
+	}
+
+	/**
+	 * Touch screens select by long-press and handles, with no mouseup: follow the selection instead, once it
+	 * settles. A selection that collapses (a tap on the bar does that) leaves the bar alone; a tap elsewhere
+	 * hides it through mousedown.
+	 */
+	private onSelectionChange(): void {
+		if (this.selTimer) clearTimeout(this.selTimer);
+		this.selTimer = setTimeout(() => {
+			this.selTimer = null;
+			const sel = window.getSelection();
+			if (sel && !sel.isCollapsed) this.showSelTool();
+		}, 350);
+	}
+
+	private showSelTool(): void {
+		this.hideSel();
+		const si = this.selectionInfo();
+		if (!si) return;
+		this.psel = { anchor: si.anchor, start: si.start, end: si.end, text: si.text };
+		const bar = node(document.body, "div", "mst-seltool");
+		const mk = (label: string, cls: string, on: () => void) => {
+			const b = node(bar, "button", cls, label);
+			b.type = "button";
+			b.addEventListener("mousedown", (ev) => ev.preventDefault());
+			b.addEventListener("click", () => {
+				const s = this.psel;
+				this.hideSel();
+				window.getSelection()?.removeAllRanges();
+				if (s) {
+					this.psel = s;
+					on();
+				}
+			});
+		};
+		if (this.s.canChat) {
+			mk("채팅으로 설명", "is-pri", () => void this.explain(this.psel!, null));
+			mk("질문 쓰기", "", () => this.startAsk(this.psel!));
+		}
+		mk("형광펜", "", () => void this.markOnly(this.psel!));
+		this.sel = bar;
+		bar.style.left = `${Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, si.rect.left + si.rect.width / 2 - bar.offsetWidth / 2))}px`;
+		// On touch the system's own copy menu sits above the selection: go below it.
+		bar.style.top = coarse() ? `${Math.min(window.innerHeight - 52, si.rect.bottom + 14)}px` : `${Math.max(8, si.rect.top - 46)}px`;
 	}
 
 	private hideSel(): void {
@@ -626,7 +649,7 @@ export class StudyController {
 
 	private async runEngine(prompt: string, tools: "none" | "chat" | "study", step: string, instructions?: string): Promise<string> {
 		const eng = this.host.engine;
-		if (!eng) throw new Error("채팅은 데스크톱 Obsidian에서만 쓸 수 있어요.");
+		if (!eng?.available) throw new Error("채팅은 데스크톱의 루미, 또는 설정의 Claude API 키로 돼요.");
 		const think = { id: mid(), role: "think" as const, text: step };
 		this.s.chat.push(think);
 		this.s.running++;
@@ -687,6 +710,12 @@ export class StudyController {
 		this.pulse(hid);
 		this.s.ctx = null;
 		this.s.chat.push({ id: mid(), role: "quote", text: sel.text, hid }, { id: mid(), role: "user", text: q });
+		// On the phone the answer lands in the 채팅 tab: go there to see it coming.
+		if (this.s.phone) {
+			this.s.rightCollapsed = false;
+			this.s.pane = "right";
+			if (this.panes) setCols(this.panes.grid, this.s);
+		}
 		await this.answerFor(hid, q, sel);
 	}
 
