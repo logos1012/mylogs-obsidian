@@ -90,7 +90,8 @@ const MIRROR_PROPS = [
 /** Nearest ancestor that actually scrolls (overflow not visible and content taller than the box). */
 export function findScroller(el: HTMLElement): HTMLElement | null {
 	let node: HTMLElement | null = el.parentElement;
-	while (node && node !== document.body) {
+	const body = el.ownerDocument.body;
+	while (node && node !== body) {
 		const oy = getComputedStyle(node).overflowY;
 		if (oy !== "visible" && oy !== "clip" && node.scrollHeight > node.clientHeight + 1) return node;
 		node = node.parentElement;
@@ -102,18 +103,28 @@ export function findScroller(el: HTMLElement): HTMLElement | null {
  * On mobile (`body.is-mobile`), the pane's rect clipped to `window.visualViewport` — the keyboard
  * hides the rest. null on desktop, so the desktop caret follow is unchanged.
  */
-function mobileWindow(rect: DOMRect): { top: number; height: number } | null {
-	const vv = window.visualViewport;
-	if (!vv || !document.body.classList.contains("is-mobile")) return null;
+function mobileWindow(rect: DOMRect, win: Window): { top: number; height: number } | null {
+	const vv = win.visualViewport;
+	if (!vv || !win.document.body.classList.contains("is-mobile")) return null;
 	return visibleWindow(rect.top, rect.bottom, vv.offsetTop, vv.height);
 }
 
 export class AutoGrow {
 	private readonly ta: HTMLTextAreaElement;
+	/**
+	 * The textarea's own window. A view in a pop-out window must schedule frames there: the main
+	 * window's requestAnimationFrame stops while that window is hidden or minimized, and the
+	 * textarea then never grows.
+	 */
+	private get win(): Window {
+		return this.ta.ownerDocument.defaultView ?? window;
+	}
 	private readonly minHeight: number;
 	private readonly extra: number;
 	private readonly follow: boolean;
 	private frame: number | null = null;
+	/** Fallback for `frame`: animation frames stop while the window is hidden; a timer does not. */
+	private fallback: number | null = null;
 	private mirror: HTMLDivElement | null = null;
 	private mirrorSpan: HTMLSpanElement | null = null;
 	/** Length of the value at the last resize — a shorter value is the only time a shrink is possible. */
@@ -150,8 +161,10 @@ export class AutoGrow {
 		this.disposed = true;
 		this.ta.removeEventListener("keydown", this.onKeydown);
 		this.ta.removeEventListener("input", this.onInput);
-		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
+		if (this.frame !== null) this.win.cancelAnimationFrame(this.frame);
+		if (this.fallback !== null) this.win.clearTimeout(this.fallback);
 		this.frame = null;
+		this.fallback = null;
 		this.mirror?.remove();
 		this.mirror = null;
 		this.mirrorSpan = null;
@@ -163,15 +176,21 @@ export class AutoGrow {
 
 	private onInput(): void {
 		if (this.disposed || this.frame !== null) return;
-		this.frame = window.requestAnimationFrame(() => {
+		const win = this.win;
+		const run = () => {
+			if (this.frame !== null) win.cancelAnimationFrame(this.frame);
+			if (this.fallback !== null) win.clearTimeout(this.fallback);
 			this.frame = null;
+			this.fallback = null;
 			if (this.disposed || !this.ta.isConnected) return;
 			try {
 				this.tick();
 			} catch (err) {
 				console.error("[MyLogs] autogrow failed", err);
 			}
-		});
+		};
+		this.frame = win.requestAnimationFrame(run);
+		this.fallback = win.setTimeout(run, 120);
 	}
 
 	/** One frame: resize if needed, keep the pane stable, then follow the caret. */
@@ -206,7 +225,7 @@ export class AutoGrow {
 		const paneRect = pane.getBoundingClientRect();
 		const enterAtEnd = key === "Enter" && ta.selectionStart === len && ta.selectionEnd === len;
 		// Mobile: only the part of the pane above the on-screen keyboard counts (desktop: the whole pane).
-		const win = mobileWindow(paneRect) ?? { top: paneRect.top, height: paneRect.height };
+		const win = mobileWindow(paneRect, this.win) ?? { top: paneRect.top, height: paneRect.height };
 		const target = planCaretScroll({
 			scrollTop: pane.scrollTop,
 			paneHeight: win.height,
@@ -215,7 +234,7 @@ export class AutoGrow {
 			enterAtEnd,
 		});
 		if (target === null || Math.abs(target - pane.scrollTop) < 1) return;
-		const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+		const reduce = this.win.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 		pane.scrollTo({ top: target, behavior: reduce ? "auto" : "smooth" });
 	}
 
@@ -234,7 +253,8 @@ export class AutoGrow {
 		const ta = this.ta;
 		const cs = getComputedStyle(ta);
 		if (!this.mirror || !this.mirrorSpan) {
-			const m = document.createElement("div");
+			const doc = ta.ownerDocument;
+			const m = doc.createElement("div");
 			m.setAttribute("aria-hidden", "true");
 			m.style.position = "fixed";
 			m.style.top = "0";
@@ -247,8 +267,8 @@ export class AutoGrow {
 			m.style.boxSizing = "border-box";
 			m.style.border = "0";
 			m.style.margin = "0";
-			this.mirrorSpan = document.createElement("span");
-			document.body.appendChild(m);
+			this.mirrorSpan = doc.createElement("span");
+			doc.body.appendChild(m);
 			this.mirror = m;
 		}
 		const m = this.mirror;
