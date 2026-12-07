@@ -109,6 +109,7 @@ export class StudyView extends ItemView {
 					void plugin.saveSettingsQuiet();
 				},
 			},
+			phone: Platform.isPhone,
 			resourceUrl: (p) => {
 				const f = app.vault.getAbstractFileByPath(normalizePath(p));
 				return f instanceof TFile ? app.vault.getResourcePath(f) : "";

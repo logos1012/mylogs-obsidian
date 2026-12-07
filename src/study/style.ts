@@ -474,4 +474,37 @@ mark[data-h].is-pulse { animation: mst-pulse 1.2s 2; }
 .mst-qz-done { font-size: 22px; font-weight: 600; padding: 30px 0 6px; text-align: center; }
 .mst-modal .mst-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0 0; padding: 0; max-width: none; justify-content: flex-start; }
 .mst-modal .mst-chip { height: 22px; padding: 0 9px; border-radius: 11px; border: 0; background: var(--st-accsoft); color: var(--st-acc); font-size: 11.5px; cursor: pointer; }
+
+/* 휴대폰: 세 칸을 나란히 둘 수 없어 한 칸씩 화면 가득, 위의 탭(목차 · 본문 · 채팅)으로 오간다.
+   아래 Obsidian 메뉴바(떠 있음)에 가리지 않게 화면을 그 높이만큼 올린다. */
+/* margin, not calc(): the variable can be a bare 0, which would make calc() invalid and the panel grow to its content. */
+.mst.is-phone { bottom: 8px; margin-bottom: var(--view-bottom-spacing, 0px); font-size: 15px; }
+.mst.is-phone .mst-bar { height: 46px; gap: 4px; padding: 0 6px 0 4px; }
+.mst.is-phone .mst-bar-emoji { font-size: 18px; }
+.mst.is-phone .mst-bar-title { font-size: 15.5px; min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 0; }
+.mst.is-phone .mst-bar > .mst-grow { display: none; }
+.mst.is-phone .mst-vtabs { margin-left: 4px; flex: none; }
+.mst.is-phone .mst-vtab { padding: 0 10px; }
+.mst.is-phone .mst-bar .mst-pill { width: 34px; padding: 0; justify-content: center; border: 0; flex: none; }
+.mst.is-phone .mst-bar .mst-pill > span:not(.mst-ic) { display: none; }
+.mst-ptabs { flex: none; display: flex; gap: 4px; margin: 0 10px 8px; padding: 3px; background: var(--st-hover); border-radius: 14px; }
+.mst .mst-ptab { flex: 1; height: 34px; border: 0; border-radius: 11px; background: none; box-shadow: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: var(--st-muted); cursor: pointer; }
+.mst .mst-ptab .mst-ic, .mst .mst-ptab .mst-ic svg { width: 16px; height: 16px; }
+.mst .mst-ptab.is-on { background: var(--st-panel); color: var(--st-text); font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.mst-nb.is-phone { display: flex; padding: 0 8px; gap: 0; }
+.mst-nb.is-phone > .mst-panel { flex: 1; width: 100%; border-radius: 16px; }
+.mst-nb.is-phone[data-pane="left"] > .mst-panel:not(.mst-left),
+.mst-nb.is-phone[data-pane="center"] > .mst-panel:not(.mst-center),
+.mst-nb.is-phone[data-pane="right"] > .mst-panel:not(.mst-right) { display: none; }
+.mst-nb.is-phone .mst-ph { padding-left: 14px; }
+.mst-nb.is-phone :is(.mst-srow, .mst-frow, .mst-allrow) { min-height: 42px; }
+.mst-nb.is-phone .mst-nm, .mst-nb.is-phone .mst-trow { font-size: 14.5px; }
+.mst-nb.is-phone .mst-trow { min-height: 40px; }
+.mst-nb.is-phone .mst-more { display: inline-grid !important; position: static; background: none !important; }
+.mst-nb.is-phone .mst-mhead { padding: 0 8px 0 14px; }
+.mst.is-phone .mst-home { padding: 18px 16px 40px; }
+.mst.is-phone .mst-home-title { font-size: 26px; }
+.mst.is-phone .mst-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mst.is-phone .mst-dash { padding: 4px 12px 32px; }
+body.is-phone .mst-toast { left: 12px; right: 12px; bottom: 20px; margin-bottom: var(--view-bottom-spacing, 0px); }
 `;

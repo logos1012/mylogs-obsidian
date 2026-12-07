@@ -69,6 +69,8 @@ export interface StudyHost {
 	pickImages(): Promise<File[]>;
 	/** An address the page can load for a vault file (the 대시보드 배경). */
 	resourceUrl(path: string): string;
+	/** A phone: the notebook shows one panel at a time with tabs (소스 · 목차 / 본문 / 채팅). */
+	phone?: boolean;
 }
 
 const nameOf = (path: string) => path.replace(/\.md$/, "").split("/").pop() ?? path;
@@ -113,6 +115,8 @@ export class StudyController {
 			revealed: new Set(),
 			leftCollapsed: false,
 			rightCollapsed: false,
+			phone: !!host.phone,
+			pane: "left",
 			tip: host.prefs.get("tipClosed") !== "1",
 			srcOpen: true,
 			chat: [],
@@ -221,6 +225,7 @@ export class StudyController {
 
 	render(): void {
 		if (!this.root) return;
+		this.root.classList.toggle("is-phone", this.s.phone);
 		if (this.s.screen === "home") {
 			this.panes = null;
 			renderHome(this.root, this.s, this.h);
@@ -381,6 +386,7 @@ export class StudyController {
 		this.closePop();
 		const fromDash = this.s.view === "dash";
 		this.s.view = "study";
+		this.s.pane = "center";
 		this.host.prefs.set("lastSource", path);
 		const newDoc = this.s.doc?.path !== path;
 		await this.loadDoc(path, tab, { raw: o.raw });
@@ -401,6 +407,7 @@ export class StudyController {
 		this.renderLeft();
 		if (newDoc && this.panes) this.panes.center.replaceChildren();
 		this.renderCenter();
+		if (this.panes && !this.panes.dash) setCols(this.panes.grid, this.s);
 	}
 
 	/** Re-read the open note (after a write), keeping the place. */
@@ -486,6 +493,7 @@ export class StudyController {
 	private startAsk(sel: Selection): void {
 		this.s.ctx = { kind: "sel", sel };
 		this.s.rightCollapsed = false;
+		this.s.pane = "right";
 		if (this.panes) setCols(this.panes.grid, this.s);
 		this.renderRight();
 	}
@@ -1087,6 +1095,7 @@ export class StudyController {
 		const where = after.startsWith("g") ? `${placeLabel(d.note, after)} 절의 맨 위` : `「${plainOf(parseInline(allItems(d.note).find((i) => i.id === after)?.md ?? "")).slice(0, 60)}」 문단 아래`;
 		const before = new Set(allItems(d.note).filter((i) => i.image).map((i) => i.id));
 		this.s.rightCollapsed = false;
+		this.s.pane = "right";
 		const um = { id: mid(), role: "user" as const, text: `도식 만들기 · ${where}${brief ? `\n${brief}` : ""}` };
 		this.s.chat.push(um);
 		try {
@@ -1518,6 +1527,7 @@ export class StudyController {
 			askAbout: (id) => {
 				self.s.ctx = { kind: "hl", hid: id };
 				self.s.rightCollapsed = false;
+				self.s.pane = "right";
 				self.renderPanes();
 			},
 			dropHighlight: async (id) => {
@@ -1575,6 +1585,7 @@ export class StudyController {
 				const last = hl?.thread[hl.thread.length - 1];
 				if (!hl || !last) return;
 				self.s.rightCollapsed = false;
+				self.s.pane = "right";
 				self.renderPanes();
 				self.s.chat.push({ id: mid(), role: "quote", text: hl.text, hid: id }, { id: mid(), role: "user", text: last.q });
 				void self.answerFor(id, last.q, null);

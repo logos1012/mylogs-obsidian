@@ -92,6 +92,9 @@ export interface UiState {
 	revealed: Set<string>;
 	leftCollapsed: boolean;
 	rightCollapsed: boolean;
+	/** Phone layout: one panel at a time, picked by the tabs under the bar. */
+	phone: boolean;
+	pane: "left" | "center" | "right";
 	tip: boolean;
 	srcOpen: boolean;
 	chat: ChatMsg[];
@@ -328,17 +331,50 @@ export function renderFrame(root: HTMLElement, s: UiState, h: Handlers): Panes {
 		const dash = div(root, "mst-dash");
 		return { left: dash, center: dash, right: dash, grid: dash, dash };
 	}
+	if (s.phone) phoneTabs(root, s, h);
 	const grid = div(root, "mst-nb");
 	setCols(grid, s);
 	const left = div(grid, "mst-panel mst-left");
 	const center = div(grid, "mst-panel mst-center");
 	const right = div(grid, "mst-panel mst-right");
-	colHandle(grid, s, h, "left");
-	colHandle(grid, s, h, "right");
+	if (!s.phone) {
+		colHandle(grid, s, h, "left");
+		colHandle(grid, s, h, "right");
+	}
 	return { left, center, right, grid };
 }
 
+/** Phone: the three panels don't fit side by side, so tabs pick the one that fills the screen. */
+const PHONE_TABS = [["left", "목차", "list-tree"], ["center", "본문", "book-open-text"], ["right", "채팅", "message-square"]] as const;
+
+function phoneTabs(root: HTMLElement, s: UiState, h: Handlers): void {
+	const bar = div(root, "mst-ptabs");
+	bar.setAttribute("role", "tablist");
+	for (const [p, label, icon] of PHONE_TABS) {
+		const b = btn(bar, h, icon, "mst-ptab", label, "", () => {
+			s.pane = p;
+			const grid = root.querySelector<HTMLElement>(".mst-nb");
+			if (grid) setCols(grid, s);
+		});
+		b.type = "button";
+		b.dataset.pane = p;
+		b.setAttribute("role", "tab");
+		if (p === "right" && s.running) span(b, "mst-vtab-n", String(s.running));
+	}
+}
+
 export function setCols(grid: HTMLElement, s: UiState): void {
+	if (s.phone) {
+		grid.classList.add("is-phone");
+		grid.dataset.pane = s.pane;
+		const tabs = grid.parentElement?.querySelector(".mst-ptabs");
+		tabs?.querySelectorAll<HTMLElement>(".mst-ptab").forEach((b) => {
+			const on = b.dataset.pane === s.pane;
+			b.classList.toggle("is-on", on);
+			b.setAttribute("aria-selected", String(on));
+		});
+		return;
+	}
 	grid.style.setProperty("--cs", s.leftCollapsed ? "52px" : s.ui.left + "px");
 	grid.style.setProperty("--cr", s.rightCollapsed ? "52px" : s.ui.right + "px");
 	grid.classList.toggle("no-lh", s.leftCollapsed);
@@ -435,7 +471,7 @@ export function renderLeft(el: HTMLElement, s: UiState, h: Handlers): void {
 	const head = div(el, "mst-ph");
 	div(head, "mst-ph-t", "소스 · 목차");
 	if (!s.leftCollapsed) iconBtn(head, h, "folder-plus", "새 폴더", () => h.newFolder(s.nb ? `${s.nb.info.path}/01 자료` : ""));
-	iconBtn(head, h, "panel-left", "패널 접기", () => h.toggleLeft());
+	if (!s.phone) iconBtn(head, h, "panel-left", "패널 접기", () => h.toggleLeft());
 	if (s.leftCollapsed || !s.nb) return;
 	const split = div(el, "mst-lsplit");
 	split.style.setProperty("--split", String(s.ui.split));
@@ -824,7 +860,7 @@ export function renderRight(el: HTMLElement, s: UiState, h: Handlers): void {
 	}
 	div(head, "mst-grow");
 	if (!s.rightCollapsed && s.rightTab === "chat" && s.chat.length) iconBtn(head, h, "eraser", "대화 지우기 (주석은 남아요)", () => h.clearChat());
-	iconBtn(head, h, "panel-right", "패널 접기", () => h.toggleRight());
+	if (!s.phone) iconBtn(head, h, "panel-right", "패널 접기", () => h.toggleRight());
 	if (s.rightCollapsed) return;
 	if (s.rightTab === "studio") {
 		renderStudio(div(el, "mst-rbody mst-studio"), s, h);
