@@ -495,7 +495,7 @@ mark[data-h].is-pulse { animation: mst-pulse 1.2s 2; }
 .mst-nb.is-phone > .mst-panel { flex: 1; width: 100%; border-radius: 16px; }
 .mst-nb.is-phone[data-pane="left"] > .mst-panel:not(.mst-left),
 .mst-nb.is-phone[data-pane="center"] > .mst-panel:not(.mst-center),
-.mst-nb.is-phone[data-pane="right"] > .mst-panel:not(.mst-right) { display: none; }
+.mst-nb.is-phone[data-pane="right"] > .mst-panel:not(.mst-right) { position: absolute; top: 0; bottom: 0; left: 8px; right: 8px; width: auto; visibility: hidden; pointer-events: none; }
 .mst-nb.is-phone .mst-ph { padding-left: 14px; }
 .mst-nb.is-phone :is(.mst-srow, .mst-frow, .mst-allrow) { min-height: 42px; }
 .mst-nb.is-phone .mst-nm, .mst-nb.is-phone .mst-trow { font-size: 14.5px; }
