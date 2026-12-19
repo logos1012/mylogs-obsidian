@@ -36,6 +36,7 @@ import { createWork, listWorks, type WorkSummary, worksDir } from "./work/store.
 import { openWork } from "./work/view.ts";
 import { createMindmap, type MindmapBack, openMindmap } from "../mindmap/view.ts";
 import { WRITING_CSS } from "./style.ts";
+import { PromptsPanel } from "./prompt-view.ts";
 import { FocusScene } from "./scene.ts";
 import { focusBackgroundUrl, loadFocusPrefs, saveFocusPrefs } from "./focus-env.ts";
 
@@ -45,6 +46,7 @@ const LIB_MODES: [LibraryMode, string, string][] = [
 	["card", "카드", "layout-grid"],
 	["list", "리스트", "list"],
 	["date", "날짜", "calendar-days"],
+	["prompts", "주제", "lightbulb"],
 	["works", "작품", "book-open"],
 	["maps", "마인드맵", "git-fork"],
 ];
@@ -88,10 +90,21 @@ export class WritingView extends ItemView {
 	private sideEl: HTMLElement | null = null;
 	private colEl: HTMLElement | null = null;
 	private pendingPath: string | null = null;
+	/** Above the editor: the 글쓰기 주제 of the open piece (prompt-view.ts). */
+	private bannerEl: HTMLElement | null = null;
+	private readonly prompts: PromptsPanel;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
 		this.plugin = plugin;
+		this.prompts = new PromptsPanel({
+			app: this.app,
+			plugin,
+			element: () => this.d?.element ?? null,
+			pieces: () => this.d?.pieces ?? [],
+			openPiece: (path) => this.openPiece(path),
+			rerender: () => this.rerenderPrompts(),
+		});
 	}
 	getViewType(): string {
 		return VIEW_TYPE_WRITING;
@@ -116,12 +129,15 @@ export class WritingView extends ItemView {
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		const s = (state ?? {}) as WritingViewState;
-		if (s.lib === "card" || s.lib === "list" || s.lib === "date" || s.lib === "works" || s.lib === "maps") this.lib = s.lib;
+		if (s.lib === "card" || s.lib === "list" || s.lib === "date" || s.lib === "prompts" || s.lib === "works" || s.lib === "maps") this.lib = s.lib;
 		if (typeof s.month === "string" && /^\d{4}-\d{2}$/.test(s.month)) this.month = s.month;
 		if (typeof s.side === "boolean") this.sideOpen = s.side;
 		if (s.screen === "write" && typeof s.path === "string") {
 			this.pendingPath = s.path;
 			if (this.loaded) await this.openPiece(s.path);
+		} else if (this.loaded && s.screen === "library" && this.screen === "library") {
+			if (this.lib === "prompts") await this.prompts.load();
+			this.render();
 		}
 		await super.setState(state, result);
 	}
@@ -132,6 +148,10 @@ export class WritingView extends ItemView {
 		mountAppNav(this);
 		const onFile = (f: TAbstractFile, kind: "modify" | "create" | "delete") => {
 			const e = this.d?.element;
+			if (f instanceof TFile && this.prompts.isRecord(f.path)) {
+				if (Date.now() > this.prompts.ownUntil) void this.prompts.reread().then(() => this.rerenderPrompts(true));
+				return;
+			}
 			if (e && f instanceof TFile && f.path.startsWith(worksDir(e) + "/") && this.screen === "library" && this.lib === "works") return this.scheduleReload();
 			if (e && f instanceof TFile && f.path.startsWith(mapsDir(e) + "/")) return this.screen === "library" && this.lib === "maps" ? this.scheduleReload() : undefined;
 			if (!e || !(f instanceof TFile) || !isPiecePath(e, f.path)) return;
@@ -166,6 +186,7 @@ export class WritingView extends ItemView {
 				void this.editor.flush();
 			}
 		});
+		this.registerInterval(window.setInterval(() => this.prompts.tick(this.contentEl), 1000));
 		await this.reload();
 		this.loaded = true;
 		if (this.pendingPath) await this.openPiece(this.pendingPath);
@@ -173,6 +194,7 @@ export class WritingView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		await this.prompts.flushNotes();
 		this.scene?.destroy();
 		this.scene = null;
 		await this.editor?.flush();
@@ -186,6 +208,7 @@ export class WritingView extends ItemView {
 			this.d = await loadWriting(this.plugin);
 			this.works = this.d ? await listWorks(this.app, this.d.element) : [];
 			this.maps = this.d ? await listMaps(this.app, this.d.element) : [];
+			if (this.d) await (this.screen === "library" && this.lib === "prompts" ? this.prompts.load() : this.prompts.peek());
 		} catch (e) {
 			new Notice(`글쓰기 스튜디오를 읽지 못했어요: ${(e as Error).message}`);
 		}
@@ -218,6 +241,22 @@ export class WritingView extends ItemView {
 		if (this.editor) this.editor.path = next;
 		this.app.workspace.requestSaveLayout();
 		this.scheduleReload();
+	}
+
+	/** The 주제 panel changed: redraw the 서재 body, or just the banner over the editor. */
+	private rerenderPrompts(external = false): void {
+		if (this.screen === "write" && this.editor) {
+			const b = this.bannerEl;
+			if (!b) return;
+			b.empty();
+			const p = this.d?.pieces.find((x) => x.path === this.editor?.path);
+			this.prompts.renderBanner(b, this.editor.path, p?.prompt ?? "");
+			return;
+		}
+		if (this.screen !== "library" || this.lib !== "prompts") return;
+		// Typing in a 준비 box: an outside change must not pull the text from under the cursor.
+		if (external && this.contentEl.querySelector(".mlwp-prep textarea:focus")) return;
+		this.render();
 	}
 
 	remountEditor(): void {
@@ -341,6 +380,7 @@ export class WritingView extends ItemView {
 		const st = monthStats(thisMonth(), d.pieces);
 		if (this.lib === "works") h.createSpan({ cls: "mlw-chip", text: `작품 ${this.works.length}편 · ${fmtNum(this.works.reduce((n, x) => n + x.chars, 0))}자` });
 		else if (this.lib === "maps") h.createSpan({ cls: "mlw-chip", text: `마인드맵 ${this.maps.length}개` });
+		else if (this.lib === "prompts") h.createSpan({ cls: "mlw-chip", text: `받은 주제 ${this.prompts.rec?.days.length ?? 0}개 · 주제로 쓴 글 ${d.pieces.filter((p) => p.prompt).length}편` });
 		else h.createSpan({ cls: "mlw-chip", text: `전체 ${d.pieces.length}편 · 이번 달 ${st.pieces}편 · ${fmtNum(st.chars)}자` });
 		const add = head.createEl("button", { cls: "mod-cta mlw-new", attr: { type: "button" } });
 		setIcon(add.createSpan({ cls: "mlw-ic" }), "plus");
@@ -353,13 +393,15 @@ export class WritingView extends ItemView {
 			const b = seg.createEl("button", { cls: `mlw-seg-btn${this.lib === m ? " is-on" : ""}`, attr: { type: "button", role: "tab", "aria-selected": String(this.lib === m) } });
 			setIcon(b.createSpan({ cls: "mlw-ic" }), icon);
 			b.appendText(label);
-			b.addEventListener("click", () => {
+			b.addEventListener("click", async () => {
+				await this.prompts.flushNotes();
 				this.lib = m;
+				if (m === "prompts") await this.prompts.load();
 				this.render();
 				this.app.workspace.requestSaveLayout();
 			});
 		}
-		if (this.lib !== "date" && this.lib !== "works" && this.lib !== "maps") {
+		if (this.lib !== "date" && this.lib !== "prompts" && this.lib !== "works" && this.lib !== "maps") {
 			const search = bar.createEl("input", { cls: "mlw-search", attr: { type: "search", placeholder: "제목·본문 찾기" } });
 			search.value = this.q;
 			search.addEventListener("input", () => {
@@ -378,6 +420,7 @@ export class WritingView extends ItemView {
 		body.empty();
 		if (this.lib === "works") return this.renderWorks(body);
 		if (this.lib === "maps") return this.renderMaps(body);
+		if (this.lib === "prompts") return this.prompts.render(body);
 		const all = this.d!.pieces;
 		if (!all.length) {
 			const e = body.createDiv({ cls: "mlw-empty" });
@@ -543,6 +586,7 @@ export class WritingView extends ItemView {
 		for (const p of pieces) {
 			const c = grid.createDiv({ cls: "mlw-card", attr: { tabindex: "0", role: "button" } });
 			c.createDiv({ cls: `mlw-card-title${p.title ? "" : " is-untitled"}`, text: titleOf(p) });
+			if (p.prompt) c.createDiv({ cls: "mlw-card-prompt", text: `주제 · ${p.prompt}` });
 			c.createDiv({ cls: "mlw-card-text", text: p.excerpt || "(빈 글)" });
 			const f = c.createDiv({ cls: "mlw-card-foot" });
 			f.createSpan({ text: this.dateLabel(p) });
@@ -703,6 +747,8 @@ export class WritingView extends ItemView {
 		const col = this.colEl;
 		if (!col || !this.editor) return;
 		col.empty();
+		this.bannerEl = col.createDiv({ cls: "mlwp-banner-slot" });
+		this.rerenderPrompts();
 		this.editor.mount(col);
 	}
 

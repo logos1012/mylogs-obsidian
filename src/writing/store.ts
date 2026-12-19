@@ -78,13 +78,13 @@ function namesIn(app: App, dir: string): string[] {
 }
 
 /** A new empty piece written now. Returns its path. */
-export async function createPiece(app: App, e: FlywheelElement, now = new Date()): Promise<string> {
+export async function createPiece(app: App, e: FlywheelElement, now = new Date(), prompt?: { topic: string; date: string }): Promise<string> {
 	const dir = outputDir(e);
 	await ensureFolder(app, dir);
 	const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 	const name = pieceBaseName(date, "", namesIn(app, dir));
 	const path = `${dir}/${name}.md`;
-	await app.vault.create(path, newPieceText(now));
+	await app.vault.create(path, newPieceText(now, "", prompt));
 	return path;
 }
 

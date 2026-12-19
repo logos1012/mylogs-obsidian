@@ -256,4 +256,76 @@ export const WRITING_CSS = `
 	.mlwf, .mlwf-bg, .mlwf-card { transition-duration: .01s !important; transition-delay: 0s !important; }
 	.mlwf-ink { animation: none; }
 }
+
+/* ───────── 주제 (prompt-view.ts) ───────── */
+.mlw-card-prompt { font-size: .78em; color: var(--text-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlwp { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; padding-bottom: 60px; }
+.mlwp-today { position: relative; padding: 26px 30px 24px; border-radius: 6px; background: #fbf8f1; color: #24201a; border: 1px solid #e4dccb;
+	box-shadow: 0 1px 0 #efe8d8, 0 10px 30px rgba(60,45,20,.08);
+	background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgba(120,140,170,.16) 31px 32px); background-position: 0 14px; }
+.mlwp-today::before { content: ""; position: absolute; left: 22px; top: 0; bottom: 0; width: 1px; background: rgba(190,80,70,.28); }
+.mlwp-today > * { position: relative; margin-left: 14px; }
+.theme-dark .mlwp-today { background-color: #1f1d19; color: #ece6da; border-color: #3a352c; background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgba(160,170,190,.10) 31px 32px); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+.mlwp-top { display: flex; align-items: center; gap: 8px; font-size: .82em; color: #7b715f; }
+.theme-dark .mlwp-top { color: #a39a88; }
+.mlwp-date { letter-spacing: .02em; }
+.mlwp-genre { font-size: .78em; padding: 1px 8px; border-radius: 99px; border: 1px solid currentColor; opacity: .85; white-space: nowrap; }
+.mlwp-src { font-size: .72em; padding: 1px 6px; border-radius: 4px; background: rgba(120,90,200,.12); color: #6a4fc4; }
+.mlwp-topic { margin-top: 14px; font-family: 'Gowun Batang', 'Nanum Myeongjo', var(--font-text), serif; font-size: 1.9em; font-weight: 700; line-height: 1.45; letter-spacing: -.01em; word-break: keep-all; }
+.mlwp-hint { margin-top: 6px; font-size: .88em; color: #8a8170; }
+.mlwp-swapped { margin-top: 4px; font-size: .78em; color: #a39a88; text-decoration: line-through; }
+.mlwp-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.mlwp-acts button { display: inline-flex; align-items: center; gap: 6px; }
+.mlwp-timer-row { display: flex; align-items: baseline; gap: 10px; margin-top: 18px; }
+.mlwp-timer-label { font-size: .85em; color: #7b715f; }
+.mlwp-clock { font-family: var(--font-monospace); font-size: 1.6em; font-weight: 600; letter-spacing: .03em; font-variant-numeric: tabular-nums; transition: color .3s; }
+.mlwp-clock.is-near { color: #c2782a; }
+.mlwp-clock.is-over { color: #c0392b; }
+.mlwp-clock.is-small { font-size: 1em; margin-left: auto; }
+.mlwp-chars { font-size: .85em; color: #7b715f; }
+.mlwp-prep { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+.mlwp-q-label { font-weight: 650; font-size: .92em; }
+.mlwp-q-ask { font-size: .8em; color: #8a8170; margin: 2px 0 6px; }
+.mlwp-q-ta { width: 100%; resize: none; overflow: hidden; min-height: 2.6em; padding: 8px 10px; border-radius: 6px; border: 1px solid #e0d7c4; background: rgba(255,255,255,.7); color: inherit; font-family: 'Gowun Batang', var(--font-text), serif; font-size: .98em; line-height: 1.7; }
+.mlwp-q.is-outline .mlwp-q-ta { min-height: 7em; }
+.theme-dark .mlwp-q-ta { background: rgba(0,0,0,.2); border-color: #3a352c; }
+.mlwp-q-ta:focus { border-color: #b08a4a; box-shadow: 0 0 0 2px rgba(176,138,74,.15); outline: none; }
+.mlwp-done { margin-top: 16px; font-size: .95em; color: #3d6b3a; font-weight: 600; }
+.theme-dark .mlwp-done { color: #8fc48a; }
+.mlwp-faint { font-size: .8em; color: var(--text-faint); }
+.mlwp-today .mlwp-faint { color: #a39a88; margin-top: 8px; }
+.mlwp-notes { margin-top: 14px; font-size: .9em; }
+.mlwp-notes summary { cursor: pointer; color: #7b715f; font-size: .88em; }
+.mlwp-note { margin-top: 8px; }
+.mlwp-note-text { white-space: pre-wrap; line-height: 1.65; font-family: 'Gowun Batang', var(--font-text), serif; }
+.mlwp-info { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mlwp-link, .mlwp-ai { display: inline-flex; align-items: center; gap: 6px; font-size: .85em; }
+.mlwp-link { background: none !important; box-shadow: none !important; color: var(--text-muted); padding: 2px 6px; }
+.mlwp-link:hover { color: var(--text-normal); }
+.mlwp-sec { display: flex; flex-direction: column; gap: 2px; }
+.mlwp-sec-h { display: flex; align-items: baseline; gap: 10px; font-weight: 650; padding: 0 6px 6px; border-bottom: 1px solid var(--background-modifier-border); margin-bottom: 4px; }
+.mlwp-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 6px; cursor: pointer; }
+.mlwp-row:hover, .mlwp-row:focus-visible { background: var(--background-modifier-hover); outline: none; }
+.mlwp-row.is-queued { cursor: default; }
+.mlwp-row-date { width: 3.4em; flex: none; font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: .85em; }
+.mlwp-row .mlwp-genre { color: var(--text-muted); }
+.mlwp-row-topic { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mlwp-row.is-given .mlwp-row-topic, .mlwp-row.is-prep .mlwp-row-topic { color: var(--text-muted); }
+.mlwp-row-st { flex: none; font-size: .8em; color: var(--text-faint); }
+.mlwp-row-notes:empty { display: none; }
+.mlwp-row-notes { padding: 0 12px 10px 4.4em; }
+.mlwp-banner-slot:empty { display: none; }
+.mlwp-banner { margin: 0 0 22px; padding: 10px 14px; border-radius: 8px; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); }
+.mlwp-banner-row { display: flex; align-items: center; gap: 10px; }
+.mlwp-banner-k { flex: none; font-size: .75em; color: var(--text-muted); }
+.mlwp-banner-topic { flex: 1; min-width: 0; font-family: 'Gowun Batang', var(--font-text), serif; font-weight: 650; }
+.mlwp-banner-done { font-size: .8em; color: var(--text-success); }
+.mlwp-fin { display: inline-flex; align-items: center; gap: 4px; font-size: .8em; }
+.mlwp-banner .mlwp-notes summary { color: var(--text-muted); }
+@media (max-width: 700px) {
+	.mlwp-today { padding: 20px 18px 18px; }
+	.mlwp-today::before { left: 12px; }
+	.mlwp-today > * { margin-left: 8px; }
+	.mlwp-topic { font-size: 1.5em; }
+}
 `;

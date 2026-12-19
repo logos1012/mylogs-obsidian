@@ -18,7 +18,7 @@ export const OUTPUT_DIR = "02 산출물";
 export const UNTITLED = "제목 없음";
 export const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
-export type LibraryMode = "card" | "list" | "date" | "works" | "maps";
+export type LibraryMode = "card" | "list" | "date" | "prompts" | "works" | "maps";
 
 export interface Piece {
 	path: string;
@@ -35,6 +35,8 @@ export interface Piece {
 	/** Characters without whitespace. */
 	chars: number;
 	excerpt: string;
+	/** The 글쓰기 주제 this piece was written for (frontmatter `prompt`), "" when none. */
+	prompt?: string;
 }
 
 // ───────────────────────── names ─────────────────────────
@@ -88,9 +90,10 @@ export function stampOf(d: Date): string {
 	return `${toIsoDate(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** A new piece: frontmatter only, empty body. */
-export function newPieceText(now: Date, title = ""): string {
-	return `---\ntype: writing\ntitle: ${title ? yamlScalar(title) : '""'}\ncreated: ${stampOf(now)}\nupdated: ${toIsoDate(now)}\n---\n\n`;
+/** A new piece: frontmatter only, empty body. `prompt` = the day's 글쓰기 주제 it answers. */
+export function newPieceText(now: Date, title = "", prompt?: { topic: string; date: string }): string {
+	const p = prompt ? `prompt: ${yamlScalar(prompt.topic.replace(/\s+/g, " "))}\nprompt_date: ${prompt.date}\n` : "";
+	return `---\ntype: writing\ntitle: ${title ? yamlScalar(title) : '""'}\n${p}created: ${stampOf(now)}\nupdated: ${toIsoDate(now)}\n---\n\n`;
 }
 
 // ───────────────────────── reading ─────────────────────────
@@ -152,6 +155,7 @@ export function parsePiece(path: string, name: string, text: string): Piece {
 		updated: valueToString(data["updated"]),
 		chars: countChars(body),
 		excerpt: excerptOf(body),
+		prompt: valueToString(data["prompt"]).trim(),
 	};
 }
 
