@@ -30,10 +30,11 @@ import {
 	UNTITLED,
 	WEEKDAYS_KO,
 } from "./model.ts";
-import { createPiece, isPiecePath, loadWriting, readPiece, renameToTitle, savePiece, trashPiece, type WritingData } from "./store.ts";
+import { createPiece, isPiecePath, listMaps, loadWriting, type MapSummary, mapsDir, readPiece, renameToTitle, savePiece, trashPiece, type WritingData } from "./store.ts";
 import { type EditorIO, PieceEditor } from "./editor.ts";
 import { createWork, listWorks, type WorkSummary, worksDir } from "./work/store.ts";
 import { openWork } from "./work/view.ts";
+import { createMindmap, type MindmapBack, openMindmap } from "../mindmap/view.ts";
 import { WRITING_CSS } from "./style.ts";
 import { FocusScene } from "./scene.ts";
 import { focusBackgroundUrl, loadFocusPrefs, saveFocusPrefs } from "./focus-env.ts";
@@ -45,6 +46,7 @@ const LIB_MODES: [LibraryMode, string, string][] = [
 	["list", "리스트", "list"],
 	["date", "날짜", "calendar-days"],
 	["works", "작품", "book-open"],
+	["maps", "마인드맵", "git-fork"],
 ];
 const WEEK_MONDAY = ["월", "화", "수", "목", "금", "토", "일"];
 
@@ -71,6 +73,7 @@ export class WritingView extends ItemView {
 	};
 	private d: WritingData | null = null;
 	private works: WorkSummary[] = [];
+	private maps: MapSummary[] = [];
 	private loaded = false;
 	private screen: "library" | "write" = "library";
 	private lib: LibraryMode = "card";
@@ -113,7 +116,7 @@ export class WritingView extends ItemView {
 
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		const s = (state ?? {}) as WritingViewState;
-		if (s.lib === "card" || s.lib === "list" || s.lib === "date" || s.lib === "works") this.lib = s.lib;
+		if (s.lib === "card" || s.lib === "list" || s.lib === "date" || s.lib === "works" || s.lib === "maps") this.lib = s.lib;
 		if (typeof s.month === "string" && /^\d{4}-\d{2}$/.test(s.month)) this.month = s.month;
 		if (typeof s.side === "boolean") this.sideOpen = s.side;
 		if (s.screen === "write" && typeof s.path === "string") {
@@ -130,6 +133,7 @@ export class WritingView extends ItemView {
 		const onFile = (f: TAbstractFile, kind: "modify" | "create" | "delete") => {
 			const e = this.d?.element;
 			if (e && f instanceof TFile && f.path.startsWith(worksDir(e) + "/") && this.screen === "library" && this.lib === "works") return this.scheduleReload();
+			if (e && f instanceof TFile && f.path.startsWith(mapsDir(e) + "/")) return this.screen === "library" && this.lib === "maps" ? this.scheduleReload() : undefined;
 			if (!e || !(f instanceof TFile) || !isPiecePath(e, f.path)) return;
 			if (kind === "modify" && this.editor && f.path === this.editor.path) void this.checkExternal(f);
 			this.scheduleReload();
@@ -181,6 +185,7 @@ export class WritingView extends ItemView {
 		try {
 			this.d = await loadWriting(this.plugin);
 			this.works = this.d ? await listWorks(this.app, this.d.element) : [];
+			this.maps = this.d ? await listMaps(this.app, this.d.element) : [];
 		} catch (e) {
 			new Notice(`글쓰기 스튜디오를 읽지 못했어요: ${(e as Error).message}`);
 		}
@@ -335,11 +340,12 @@ export class WritingView extends ItemView {
 		h.createEl("h2", { text: "글쓰기" });
 		const st = monthStats(thisMonth(), d.pieces);
 		if (this.lib === "works") h.createSpan({ cls: "mlw-chip", text: `작품 ${this.works.length}편 · ${fmtNum(this.works.reduce((n, x) => n + x.chars, 0))}자` });
+		else if (this.lib === "maps") h.createSpan({ cls: "mlw-chip", text: `마인드맵 ${this.maps.length}개` });
 		else h.createSpan({ cls: "mlw-chip", text: `전체 ${d.pieces.length}편 · 이번 달 ${st.pieces}편 · ${fmtNum(st.chars)}자` });
 		const add = head.createEl("button", { cls: "mod-cta mlw-new", attr: { type: "button" } });
 		setIcon(add.createSpan({ cls: "mlw-ic" }), "plus");
-		add.appendText(this.lib === "works" ? "새 작품" : "새 글");
-		add.addEventListener("click", () => void (this.lib === "works" ? this.newWork() : this.newPiece()));
+		add.appendText(this.lib === "works" ? "새 작품" : this.lib === "maps" ? "새 마인드맵" : "새 글");
+		add.addEventListener("click", () => void (this.lib === "works" ? this.newWork() : this.lib === "maps" ? this.newMap() : this.newPiece()));
 
 		const bar = wrap.createDiv({ cls: "mlw-bar" });
 		const seg = bar.createDiv({ cls: "mlw-seg", attr: { role: "tablist" } });
@@ -353,7 +359,7 @@ export class WritingView extends ItemView {
 				this.app.workspace.requestSaveLayout();
 			});
 		}
-		if (this.lib !== "date" && this.lib !== "works") {
+		if (this.lib !== "date" && this.lib !== "works" && this.lib !== "maps") {
 			const search = bar.createEl("input", { cls: "mlw-search", attr: { type: "search", placeholder: "제목·본문 찾기" } });
 			search.value = this.q;
 			search.addEventListener("input", () => {
@@ -371,6 +377,7 @@ export class WritingView extends ItemView {
 	private renderLibBody(body: HTMLElement): void {
 		body.empty();
 		if (this.lib === "works") return this.renderWorks(body);
+		if (this.lib === "maps") return this.renderMaps(body);
 		const all = this.d!.pieces;
 		if (!all.length) {
 			const e = body.createDiv({ cls: "mlw-empty" });
@@ -387,6 +394,76 @@ export class WritingView extends ItemView {
 		}
 		if (this.lib === "card") this.renderCards(body, pieces);
 		else this.renderList(body, pieces);
+	}
+
+	// ─────────── 마인드맵 ───────────
+
+	private mapBack(): MindmapBack {
+		return { label: "서재", type: VIEW_TYPE_WRITING, state: { screen: "library", lib: "maps" } };
+	}
+
+	private renderMaps(body: HTMLElement): void {
+		if (!this.maps.length) {
+			const e = body.createDiv({ cls: "mlw-empty" });
+			e.createEl("p", { text: "생각을 가지로 펼쳐 보는 곳이에요." });
+			e.createEl("p", { cls: "mlw-faint", text: "Tab으로 하위 생각, Enter로 옆 생각을 바로 이어 가요. 파일은 마크다운 목록이라 어디서나 읽혀요." });
+			const b = e.createEl("button", { cls: "mod-cta", text: "첫 마인드맵 만들기", attr: { type: "button" } });
+			b.addEventListener("click", () => void this.newMap());
+			return;
+		}
+		const grid = body.createDiv({ cls: "mlw-cards mlw-works" });
+		for (const m of this.maps) {
+			const c = grid.createDiv({ cls: "mlw-card mlw-work mlw-map", attr: { tabindex: "0", role: "button" } });
+			const top = c.createDiv({ cls: "mlw-work-top" });
+			setIcon(top.createSpan({ cls: "mlw-ic" }), "git-fork");
+			top.createSpan({ cls: "mlw-work-status", text: `${m.nodes}개 생각` });
+			c.createDiv({ cls: "mlw-card-title", text: m.title });
+			const chips = c.createDiv({ cls: "mlw-map-chips" });
+			for (const t of m.branches) chips.createSpan({ cls: "mlw-map-chip", text: t || "·" });
+			if (!m.branches.length) chips.createSpan({ cls: "mlw-faint", text: "아직 가지가 없어요" });
+			c.createDiv({ cls: "mlw-card-foot" }).createSpan({ text: `고친 날 ${moment(m.mtime).format("YYYY-MM-DD")}` });
+			const open = () => void openMindmap(this.plugin, m.path, this.leaf, this.mapBack());
+			c.addEventListener("click", open);
+			c.addEventListener("keydown", (e) => {
+				if (e.key === "Enter") open();
+			});
+			c.addEventListener("contextmenu", (e) => {
+				e.preventDefault();
+				const menu = new Menu();
+				menu.addItem((i) => i.setTitle("열기").setIcon("git-fork").onClick(open));
+				menu.addItem((i) => i.setTitle("새 탭에서 열기").setIcon("file-plus").onClick(() => void openMindmap(this.plugin, m.path)));
+				menu.addItem((i) => i.setTitle("마크다운으로 열기").setIcon("file-text").onClick(() => void this.app.workspace.openLinkText(m.path, "", "tab")));
+				menu.addSeparator();
+				menu.addItem((i) =>
+					i
+						.setTitle("지우기")
+						.setIcon("trash-2")
+						.setWarning(true)
+						.onClick(async () => {
+							const f = this.app.vault.getAbstractFileByPath(m.path);
+							if (!(f instanceof TFile)) return;
+							const ans = await confirmDelete(this.app, { title: "마인드맵 지우기", removes: [m.path], footer: "파일은 휴지통으로 가서 되살릴 수 있어요." });
+							if (ans !== "delete") return;
+							await this.app.fileManager.trashFile(f);
+						}),
+				);
+				menu.showAtMouseEvent(e);
+			});
+		}
+	}
+
+	async newMap(): Promise<void> {
+		const e = this.d?.element;
+		if (!e) return;
+		const v = await askForm(this.app, {
+			title: "새 마인드맵",
+			desc: "가운데 들어갈 주제를 적어 주세요. 나중에 바꿔도 돼요.",
+			fields: [{ key: "title", label: "중심 주제", type: "text", value: "", placeholder: "예: 다음 책 구상" }],
+			cta: "만들기",
+			validate: (x) => (!x.title ? ["주제를 적어 주세요."] : []),
+		});
+		if (!v) return;
+		await createMindmap(this.plugin, mapsDir(e), v.title, { leaf: this.leaf, back: this.mapBack() });
 	}
 
 	// ─────────── 작품 ───────────

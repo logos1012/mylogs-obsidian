@@ -203,4 +203,7 @@ export const WORK_CSS = `
 	.mlww-binder { position: absolute; left: 0; top: 0; bottom: 0; width: 240px; z-index: 4; box-shadow: 4px 0 14px rgba(0,0,0,.1); }
 	.mlww-mid.has-ref { flex-direction: column; }
 }
+.mlww-mapbox { height: 100%; min-height: 460px; display: flex; flex-direction: column; }
+.mlww-mapbox.is-ref { min-height: 360px; }
+.mlww-map { flex: 1; min-height: 0; border: 2px solid #1f1b16; border-radius: 12px; overflow: hidden; }
 `;

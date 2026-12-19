@@ -18,7 +18,7 @@ export const OUTPUT_DIR = "02 산출물";
 export const UNTITLED = "제목 없음";
 export const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
-export type LibraryMode = "card" | "list" | "date" | "works";
+export type LibraryMode = "card" | "list" | "date" | "works" | "maps";
 
 export interface Piece {
 	path: string;

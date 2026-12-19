@@ -17,6 +17,7 @@ import {
 	docBodyOf,
 	DRAFT_DIR,
 	fileDoc,
+	mapDoc,
 	flatten,
 	insertNode,
 	type Loc,
@@ -44,6 +45,7 @@ import {
 	type LogEntry,
 } from "./model.ts";
 import { parseFrontmatterText, valueToString } from "../../pinboard/model.ts";
+import { isMindmapText, newMindmapText, parseMindmap } from "../../mindmap/model.ts";
 import { toIsoDate } from "../../parser.ts";
 
 export const worksDir = (e: FlywheelElement) => normalizePath(`${outputDir(e)}/${WORKS_DIR}`);
@@ -158,7 +160,10 @@ export async function loadWork(app: App, hubPath: string, fix = true): Promise<W
 	for (const p of binderPaths(binder)) {
 		const f = fileOf(app, p);
 		if (!f) continue;
-		if (f.extension === "md") docs.set(p, parseDoc(p, f.basename, await app.vault.cachedRead(f)));
+		if (f.extension === "md") {
+			const text = await app.vault.cachedRead(f);
+			docs.set(p, isMindmapText(text) ? mapDoc(p, f.basename, parseMindmap(text, f.basename).root.topic) : parseDoc(p, f.basename, text));
+		}
 		else docs.set(p, fileDoc(p, f.name));
 	}
 	const logFile = fileOf(app, `${meta.folder}/${LOG_FILE}`);
@@ -217,6 +222,18 @@ export async function createDoc(app: App, w: Work, title: string, loc: Loc): Pro
 	const name = docBaseName(title, namesIn(app, dir));
 	const path = normalizePath(`${dir}/${name}.md`);
 	await app.vault.create(path, newDocText(title, new Date(), newDocId(), loc.section === "자료" ? "note" : "doc"));
+	insertNode(w.binder, path, loc);
+	await saveBinder(app, w.meta.path, w.binder);
+	return path;
+}
+
+/** A new mind map in 자료/ placed at `loc`. Returns its path. */
+export async function createMapDoc(app: App, w: Work, title: string, loc: Loc): Promise<string> {
+	const dir = `${w.meta.folder}/${RESEARCH_DIR}`;
+	await ensureFolder(app, dir);
+	const name = docBaseName(title || "마인드맵", namesIn(app, dir));
+	const path = normalizePath(`${dir}/${name}.md`);
+	await app.vault.create(path, newMindmapText(title || name, new Date()));
 	insertNode(w.binder, path, loc);
 	await saveBinder(app, w.meta.path, w.binder);
 	return path;

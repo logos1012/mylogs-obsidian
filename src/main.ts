@@ -14,6 +14,7 @@ import { refreshFlywheel, registerFlywheel } from "./flywheel/register.ts";
 import { registerStudio } from "./studio/register.ts";
 import { registerEnglish } from "./english/register.ts";
 import { registerWriting } from "./writing/register.ts";
+import { registerMindmap } from "./mindmap/register.ts";
 import { registerWakeUpJake } from "./wakeupjake/register.ts";
 import { registerShop } from "./shop/register.ts";
 import { registerStudy } from "./study/register.ts";
@@ -143,6 +144,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerStudio(this);
 		registerEnglish(this);
 		registerWriting(this);
+		registerMindmap(this);
 		registerWakeUpJake(this);
 		registerShop(this);
 		registerStudy(this);

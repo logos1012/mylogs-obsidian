@@ -321,6 +321,8 @@ export interface WorkDoc {
 	notes: string;
 	chars: number;
 	isMarkdown: boolean;
+	/** A `type: mindmap` note (src/mindmap): shown as a live map, never compiled or counted. */
+	isMindmap?: boolean;
 }
 
 const NOTES_RE = /\n*%%\s*메모\s*\n([\s\S]*?)\n?%%\s*$/;
@@ -377,6 +379,11 @@ export function parseDoc(path: string, name: string, text: string): WorkDoc {
 /** A file in the binder that is not markdown (PDF, image…). */
 export function fileDoc(path: string, name: string): WorkDoc {
 	return { path, name, id: "", title: name, rawTitle: "", synopsis: "", status: "", label: "", keywords: [], target: 0, compile: false, created: "", updated: "", body: "", notes: "", chars: 0, isMarkdown: false };
+}
+
+/** A mind map note in the binder (title = its center topic, else the file name). */
+export function mapDoc(path: string, name: string, center: string): WorkDoc {
+	return { ...fileDoc(path, name), title: center.trim() || name, isMindmap: true };
 }
 
 /** A short random id for snapshots (`D-` + 6 base36). */

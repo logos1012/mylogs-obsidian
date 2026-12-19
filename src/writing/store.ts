@@ -7,6 +7,7 @@ import { normalizePath, TFile, TFolder, type App } from "obsidian";
 import type { MyLogsSettings } from "../settings.ts";
 import { loadWheel, loadWheelCached } from "../flywheel/actions.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
+import { branchTopics, countNodes, parseMindmap } from "../mindmap/model.ts";
 import { compareNewest, nameMatchesTitle, newPieceText, OUTPUT_DIR, parsePiece, pieceBaseName, sameText, withPiece, bodyOfPiece, type Piece } from "./model.ts";
 
 export interface WritingHost {
@@ -27,12 +28,16 @@ export async function writingElement(h: WritingHost, fresh = false): Promise<Fly
 
 export const outputDir = (e: FlywheelElement) => normalizePath(`${e.folder}/${OUTPUT_DIR}`);
 
-/** Is `path` a piece of this element (any `.md` under `02 산출물/`; 첨부 and 작품 excluded)? */
+/** Mind maps of the 서재: `02 산출물/마인드맵/` (src/mindmap). */
+export const MAPS_DIR = "마인드맵";
+export const mapsDir = (e: FlywheelElement) => normalizePath(`${outputDir(e)}/${MAPS_DIR}`);
+
+/** Is `path` a piece of this element (any `.md` under `02 산출물/`; 첨부 · 작품 · 마인드맵 excluded)? */
 export function isPiecePath(e: FlywheelElement, path: string): boolean {
 	const dir = outputDir(e) + "/";
 	if (!path.startsWith(dir) || !path.endsWith(".md")) return false;
 	const rest = path.slice(dir.length);
-	return !rest.startsWith("첨부/") && !rest.startsWith("작품/");
+	return !rest.startsWith("첨부/") && !rest.startsWith("작품/") && !rest.startsWith(`${MAPS_DIR}/`);
 }
 
 function fileOf(app: App, path: string): TFile | null {
@@ -127,4 +132,26 @@ export async function renameToTitle(app: App, path: string, date: string, title:
 export async function trashPiece(app: App, path: string): Promise<void> {
 	const f = fileOf(app, path);
 	if (f) await app.fileManager.trashFile(f);
+}
+
+export interface MapSummary {
+	path: string;
+	title: string;
+	nodes: number;
+	branches: string[];
+	/** Last change, ms. */
+	mtime: number;
+}
+
+/** The mind maps in `02 산출물/마인드맵/`, newest change first. */
+export async function listMaps(app: App, e: FlywheelElement): Promise<MapSummary[]> {
+	const dir = mapsDir(e) + "/";
+	const files = app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(dir));
+	const out = await Promise.all(
+		files.map(async (f) => {
+			const doc = parseMindmap(await app.vault.cachedRead(f), f.basename);
+			return { path: f.path, title: doc.root.topic || f.basename, nodes: countNodes(doc.root), branches: branchTopics(doc.root), mtime: f.stat.mtime };
+		}),
+	);
+	return out.sort((a, b) => b.mtime - a.mtime);
 }

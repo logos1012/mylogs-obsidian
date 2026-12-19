@@ -38,6 +38,9 @@ export const WRITING_CSS = `
 .mlw-work-top { display: flex; align-items: center; justify-content: space-between; color: var(--text-muted); }
 .mlw-work-status { font-size: .74em; padding: 1px 8px; border-radius: 99px; background: var(--background-modifier-hover); }
 .mlw-work .mlw-card-title { font-size: 1.2em; }
+.mlw-map { min-height: 160px; background-image: linear-gradient(90deg, rgba(124,191,107,.6) 0 5px, transparent 5px); }
+.mlw-map-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 4px; }
+.mlw-map-chip { font-size: .78em; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--background-modifier-border); color: var(--text-muted); max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mlw-work-bar { height: 4px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
 .mlw-work-fill { height: 100%; background: var(--interactive-accent); border-radius: 99px; }
 

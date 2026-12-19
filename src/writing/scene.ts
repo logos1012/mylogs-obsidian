@@ -401,7 +401,7 @@ interface Shooting {
 }
 
 /** Canvas weather: snow, twinkling stars (+ a shooting star now and then), rain. Frame-rate independent. */
-class Particles {
+export class Particles {
 	private ctx: CanvasRenderingContext2D | null;
 	private w = 0;
 	private h = 0;
@@ -612,7 +612,7 @@ class Particles {
 
 // ───────────────────────── bits ─────────────────────────
 
-function ensureFonts(doc: Document): void {
+export function ensureFonts(doc: Document): void {
 	if (doc.getElementById(FONT_LINK_ID)) return;
 	const l = doc.head.createEl("link", { attr: { id: FONT_LINK_ID, rel: "stylesheet", href: FONT_URL } });
 	l.addEventListener("error", () => l.remove());

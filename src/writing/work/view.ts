@@ -45,6 +45,7 @@ import {
 } from "./model.ts";
 import {
 	createDoc,
+	createMapDoc,
 	deleteSnapshot,
 	type DocPatch,
 	draftChars,
@@ -65,6 +66,8 @@ import {
 	type Work,
 } from "./store.ts";
 import { canPdf, exportMarkdown, exportPdf } from "./compile.ts";
+import { MindmapEditor } from "../../mindmap/editor.ts";
+import { openMindmap } from "../../mindmap/view.ts";
 
 export const VIEW_TYPE_WORK = "mylogs-writing-work";
 export const VIEW_TYPE_WRITING_LIB = "mylogs-writing";
@@ -94,6 +97,7 @@ const docTitle = (d: WorkDoc | undefined, fallback = UNTITLED) => (d ? d.title |
 
 function fileIcon(d: WorkDoc | undefined, hasChildren: boolean): string {
 	if (!d) return "file-question";
+	if (d.isMindmap) return "git-fork";
 	if (!d.isMarkdown) return /\.(png|jpe?g|gif|webp|svg)$/i.test(d.path) ? "image" : /\.pdf$/i.test(d.path) ? "file-type" : "paperclip";
 	return hasChildren ? "folder-open" : "file-text";
 }
@@ -112,6 +116,7 @@ export class WorkView extends ItemView {
 	private refPath: string | null = null;
 	private collapsed = new Set<string>();
 	/** Open editors by path (편집: one; 이어 보기: several). */
+	private maps = new Map<string, { host: HTMLElement; ed: MindmapEditor; path: string }>();
 	private editors = new Map<string, PieceEditor>();
 	private scene: FocusScene | null = null;
 	private styleEl: HTMLStyleElement | null = null;
@@ -179,6 +184,8 @@ export class WorkView extends ItemView {
 			if (kind === "modify") {
 				const ed = this.editors.get(f.path);
 				if (ed) void this.checkExternal(ed, f);
+				const maps = [...this.maps.values()].filter((m) => m.path === f.path);
+				if (maps.length) void this.app.vault.read(f).then((text) => maps.forEach((m) => m.ed.load(text)));
 			}
 			if (kind === "delete") this.dropEditor(f.path);
 			this.scheduleReload();
@@ -208,6 +215,7 @@ export class WorkView extends ItemView {
 		this.scene?.destroy();
 		this.scene = null;
 		await this.closeEditors();
+		this.closeMaps();
 		await this.saveLog();
 		this.styleEl?.remove();
 		if (this.reloadTimer) window.clearTimeout(this.reloadTimer);
@@ -253,7 +261,8 @@ export class WorkView extends ItemView {
 		const active = this.containerEl.ownerDocument.activeElement;
 		if (this.els.insp && !this.els.insp.contains(active)) this.renderInspector();
 		if ((this.mode === "cork" || this.mode === "outline") && this.els.main && !this.els.main.contains(active)) this.renderMain();
-		else if (this.mode === "edit" && !this.scene && (!this.sel || !this.editors.has(this.sel))) this.renderMain();
+		// a live map is kept as is: moving it would end the node being typed
+		else if (this.mode === "edit" && !this.scene && (!this.sel || (!this.editors.has(this.sel) && !this.maps.has(`main:${this.sel}`)))) this.renderMain();
 		if (this.refPath && this.els.ref && !this.w.docs.has(this.refPath)) this.renderRef();
 	}
 
@@ -451,6 +460,91 @@ export class WorkView extends ItemView {
 		}
 	}
 
+	private async addMap(loc: Loc): Promise<void> {
+		const w = this.w;
+		if (!w) return;
+		const v = await askForm(this.app, {
+			title: "새 마인드맵",
+			desc: "자료에 마인드맵을 하나 둬요. 인물 관계, 세계관, 줄거리 가지치기에 좋아요.",
+			fields: [{ key: "title", label: "중심 주제", type: "text", value: "", placeholder: "예: 인물 관계" }],
+			cta: "만들기",
+			validate: (x) => (!x.title ? ["주제를 적어 주세요."] : []),
+		});
+		if (!v) return;
+		try {
+			if (loc.parent) this.collapsed.delete(loc.parent);
+			const path = await createMapDoc(this.app, w, v.title, loc);
+			await this.reload();
+			await this.select(path, "edit");
+		} catch (e) {
+			new Notice(`마인드맵을 만들지 못했어요: ${(e as Error).message}`);
+		}
+	}
+
+	private async openMapFull(path: string): Promise<void> {
+		for (const m of this.maps.values()) m.ed.flush();
+		await openMindmap(this.plugin, path, this.leaf, { label: this.w?.meta.title ?? "작품", type: VIEW_TYPE_WORK, state: this.getState() });
+	}
+
+	/**
+	 * A live mind map in the edit area (`main`) or the reference pane (`ref`). The map outlives
+	 * re-renders: its element is moved into the new container, so selection and zoom stay.
+	 */
+	private mountMap(box: HTMLElement, d: WorkDoc, slot: "main" | "ref"): void {
+		const key = `${slot}:${d.path}`;
+		for (const [k, m] of this.maps)
+			if (k.startsWith(`${slot}:`) && k !== key) {
+				m.ed.destroy();
+				this.maps.delete(k);
+			}
+		const have = this.maps.get(key);
+		if (have) {
+			box.appendChild(have.host);
+			return;
+		}
+		const host = box.createDiv({ cls: "mlww-map" });
+		const path = d.path;
+		const ed = new MindmapEditor(
+			{
+				app: this.app,
+				fallbackTitle: () => d.name,
+				backgroundUrl: (t) => focusBackgroundUrl(this.app, this.element, t),
+				changed: (text) => void this.saveMap(path, text),
+				toolbarStart: (bar) => {
+					const t = bar.createSpan({ cls: "mlmm-title", text: docTitle(this.w?.docs.get(path) ?? d) });
+					tip(t, path);
+				},
+				moreMenu: (m) => {
+					m.addItem((i) => i.setTitle("크게 열기").setIcon("maximize-2").onClick(() => void this.openMapFull(path)));
+					m.addItem((i) => i.setTitle("마크다운으로 열기").setIcon("file-text").onClick(() => void this.app.workspace.openLinkText(path, "", "tab")));
+				},
+			},
+			host,
+		);
+		this.maps.set(key, { host, ed, path });
+		const f = fileOf(this.app, path);
+		if (f) void this.app.vault.read(f).then((text) => ed.load(text));
+	}
+
+	private async saveMap(path: string, text: string): Promise<void> {
+		const f = fileOf(this.app, path);
+		if (!f) return;
+		await this.app.vault.process(f, () => text);
+		const center = /^#\s+(.+)$/m.exec(text.replace(/^---\n[\s\S]*?\n---\n?/, ""))?.[1]?.trim();
+		const d = this.w?.docs.get(path);
+		if (d && center && center !== d.title) {
+			d.title = center;
+			this.renderBinder();
+		}
+		// the other pane showing the same map
+		for (const m of this.maps.values()) if (m.path === path && m.ed.lastText !== text) m.ed.load(text);
+	}
+
+	private closeMaps(): void {
+		for (const m of this.maps.values()) m.ed.destroy();
+		this.maps.clear();
+	}
+
 	/** Where 「새 문서」 goes: after the selected one (same parent), else the end of 원고. */
 	private nextLoc(asChild = false): Loc {
 		const w = this.w!;
@@ -546,11 +640,16 @@ export class WorkView extends ItemView {
 		const l = locate(w.binder, path);
 		const m = new Menu();
 		if (d?.isMarkdown) m.addItem((i) => i.setTitle("편집").setIcon("pen-line").onClick(() => void this.select(path, "edit")));
+		if (d?.isMindmap) {
+			m.addItem((i) => i.setTitle("마인드맵 고치기").setIcon("git-fork").onClick(() => void this.select(path, "edit")));
+			m.addItem((i) => i.setTitle("마인드맵 크게 열기").setIcon("maximize-2").onClick(() => void this.openMapFull(path)));
+		}
 		m.addItem((i) => i.setTitle("참고 창에 열기").setIcon("columns-2").onClick(() => this.openRef(path)));
 		if (l && l.section !== "휴지통") {
 			m.addSeparator();
 			m.addItem((i) => i.setTitle("아래에 새 문서").setIcon("file-plus").onClick(() => void this.addDoc({ section: l.section, parent: l.parent, index: l.index + 1 })));
 			m.addItem((i) => i.setTitle("안에 새 문서").setIcon("folder-plus").onClick(() => void this.addDoc({ section: l.section, parent: path, index: l.node.children.length })));
+			if (l.section === "자료") m.addItem((i) => i.setTitle("아래에 새 마인드맵").setIcon("git-fork").onClick(() => void this.addMap({ section: l.section, parent: l.parent, index: l.index + 1 })));
 		}
 		if (d?.isMarkdown) {
 			m.addSeparator();
@@ -747,7 +846,12 @@ export class WorkView extends ItemView {
 				setIcon(add, "plus");
 				add.addEventListener("click", (e) => {
 					e.stopPropagation();
-					void this.addDoc({ section: s, parent: null, index: w.binder[s].length });
+					const loc = { section: s, parent: null, index: w.binder[s].length };
+					if (s !== "자료") return void this.addDoc(loc);
+					const m = new Menu();
+					m.addItem((i) => i.setTitle("새 자료 노트").setIcon("file-plus").onClick(() => void this.addDoc(loc)));
+					m.addItem((i) => i.setTitle("새 마인드맵").setIcon("git-fork").onClick(() => void this.addMap(loc)));
+					m.showAtMouseEvent(e);
 				});
 			} else {
 				const clear = h.createEl("button", { cls: "mlww-b-clear", text: "비우기", attr: { type: "button" } });
@@ -795,7 +899,8 @@ export class WorkView extends ItemView {
 			if (d?.isMarkdown && section === "원고") row.createSpan({ cls: "mlww-b-n", text: d.chars ? fmtNum(d.chars) : "" });
 			tip(row, `${docTitle(d)}${d?.synopsis ? `\n${d.synopsis}` : ""}${d?.isMarkdown ? `\n${fmtNum(d.chars)}자${d.status ? ` · ${d.status}` : ""}${d.label ? ` · ${d.label}` : ""}` : ""}`);
 			row.addEventListener("click", () => {
-				if (d && !d.isMarkdown) this.openRef(n.path);
+				if (d?.isMindmap) void this.select(n.path, "edit");
+				else if (d && !d.isMarkdown) this.openRef(n.path);
 				else void this.select(n.path);
 			});
 			row.addEventListener("dblclick", () => {
@@ -928,6 +1033,7 @@ export class WorkView extends ItemView {
 			b.addEventListener("click", () => void this.addDoc(this.nextLoc()));
 			return;
 		}
+		if (d.isMindmap) return this.mountMap(el.createDiv({ cls: "mlww-mapbox" }), d, "main");
 		if (!d.isMarkdown) return this.renderFilePreview(el.createDiv({ cls: "mlww-filebox" }), d);
 		const col = el.createDiv({ cls: "mlw-col mlww-col" });
 		const c = this.crumbs(d.path);
@@ -1276,6 +1382,7 @@ export class WorkView extends ItemView {
 			body.createDiv({ cls: "mlw-faint", text: "문서를 찾지 못했어요." });
 			return;
 		}
+		if (d.isMindmap) return this.mountMap(body.createDiv({ cls: "mlww-mapbox is-ref" }), d, "ref");
 		if (!d.isMarkdown) return this.renderFilePreview(body, d);
 		body.createEl("h2", { cls: "mlww-ref-title", text: docTitle(d) });
 		if (d.synopsis) body.createDiv({ cls: "mlww-ref-syn", text: d.synopsis });
