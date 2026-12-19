@@ -117,3 +117,41 @@ test("month grid: Monday start, whole weeks, pieces on their day", () => {
 	const sun = monthGrid("2026-01", [], false);
 	assert.equal(sun[0][0].iso, "2025-12-28");
 });
+
+import { applyInk, diffText, inkPieces, INK_MS, parsePrefs, DEFAULT_PREFS, postmarkDate } from "../src/writing/focus-model.ts";
+
+test("focus prefs: defaults, bad values, clamped volume", () => {
+	assert.deepEqual(parsePrefs(null), DEFAULT_PREFS);
+	assert.deepEqual(parsePrefs({ theme: "rain", music: false, volume: 3, font: "x", keys: "yes" }), { ...DEFAULT_PREFS, theme: "rain", music: false, volume: 1 });
+	assert.equal(parsePrefs({ theme: "moon" }).theme, "snow");
+	assert.equal(postmarkDate("2026-12-19"), "2026.12.19");
+});
+
+test("ink: diff of typing, deleting, replacing", () => {
+	assert.deepEqual(diffText("abc", "abXc"), { at: 2, removed: 0, inserted: 1 });
+	assert.deepEqual(diffText("abc", "ac"), { at: 1, removed: 1, inserted: 0 });
+	assert.deepEqual(diffText("가나", "가낙"), { at: 1, removed: 1, inserted: 1 });
+	assert.deepEqual(diffText("", "안녕"), { at: 0, removed: 0, inserted: 2 });
+});
+
+test("ink: runs move with edits, fade out, and split the text", () => {
+	let runs = applyInk([], diffText("ab", "abc"), 0); // c typed at t=0
+	assert.deepEqual(runs, [{ start: 2, len: 1, t: 0 }]);
+	runs = applyInk(runs, diffText("abc", "Xabc"), 100); // X typed before it
+	assert.deepEqual(runs, [{ start: 0, len: 1, t: 100 }, { start: 3, len: 1, t: 0 }]);
+	assert.deepEqual(inkPieces("Xabc", runs, 200), [{ text: "X", age: 100 }, { text: "ab", age: null }, { text: "c", age: 200 }]);
+	// IME: the syllable being composed is replaced in place → one fresh run, the old one dropped
+	runs = applyInk([{ start: 1, len: 1, t: 0 }], diffText("가나", "가낙"), 50);
+	assert.deepEqual(runs, [{ start: 1, len: 1, t: 50 }]);
+	// old runs are dropped
+	assert.deepEqual(applyInk([{ start: 0, len: 1, t: 0 }], diffText("a", "ab"), INK_MS + 1), [{ start: 1, len: 1, t: INK_MS + 1 }]);
+	// runs past the end are clipped
+	assert.deepEqual(inkPieces("ab", [{ start: 1, len: 5, t: 0 }], 10), [{ text: "a", age: null }, { text: "b", age: 10 }]);
+});
+
+test("focus prefs: paper", () => {
+	assert.equal(parsePrefs(null).paper, "postcard");
+	assert.equal(parsePrefs({ paper: "glass" }).paper, "glass");
+	assert.equal(parsePrefs({ paper: "원고지" }).paper, "postcard");
+	assert.equal(parsePrefs({ font: "typewriter" }).font, "typewriter");
+});

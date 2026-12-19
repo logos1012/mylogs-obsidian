@@ -12,7 +12,7 @@
  * it creates empty pieces and saves what the user typed.
  */
 
-import { ItemView, Menu, Notice, Platform, setIcon, type ViewStateResult, type WorkspaceLeaf, type TAbstractFile, TFile, moment } from "obsidian";
+import { ItemView, Menu, normalizePath, Notice, Platform, setIcon, type ViewStateResult, type WorkspaceLeaf, type TAbstractFile, TFile, moment } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { mountAppNav } from "../ui/nav.ts";
 import { tip } from "../ui/tip.ts";
@@ -36,10 +36,14 @@ import {
 } from "./model.ts";
 import { ConflictError, createPiece, isPiecePath, loadWriting, readPiece, renameToTitle, savePiece, trashPiece, type WritingData } from "./store.ts";
 import { WRITING_CSS } from "./style.ts";
+import { FocusScene, InkMirror } from "./scene.ts";
+import { parsePrefs, type FocusPrefs, type FocusTheme, themeDef } from "./focus-model.ts";
 
 export const VIEW_TYPE_WRITING = "mylogs-writing";
 
 const SAVE_DEBOUNCE_MS = 900;
+const PREFS_KEY = "mylogs-writing-focus";
+const BG_DIR = "99 작업실/배경";
 const LIB_MODES: [LibraryMode, string, string][] = [
 	["card", "카드", "layout-grid"],
 	["list", "리스트", "list"],
@@ -52,7 +56,6 @@ interface WritingViewState {
 	lib?: LibraryMode;
 	path?: string;
 	month?: string;
-	focus?: boolean;
 	side?: boolean;
 }
 
@@ -98,12 +101,17 @@ class PieceEditor {
 		return !sameText(this.body, this.baseBody) || this.title.trim() !== this.baseTitle.trim();
 	}
 
-	mount(col: HTMLElement): void {
+	/**
+	 * Build the fields inside `col`. With `card` the piece is written on the focus-mode postcard
+	 * (handwriting, ruled lines, ink fading in); otherwise the plain column.
+	 */
+	mount(col: HTMLElement, card?: FocusScene): void {
+		const pc = !!card;
 		const bar = col.createDiv({ cls: "mlw-conflict" });
 		this.barEl = bar;
 		this.renderConflict();
 
-		const title = col.createEl("textarea", { cls: "mlw-title", attr: { rows: "1", placeholder: "제목", spellcheck: "false", "aria-label": "제목" } });
+		const title = col.createEl("textarea", { cls: pc ? "mlwf-title" : "mlw-title", attr: { rows: "1", placeholder: pc ? "제목" : "제목", spellcheck: "false", "aria-label": "제목" } });
 		title.value = this.title;
 		const fitTitle = () => {
 			title.style.height = "auto";
@@ -124,31 +132,64 @@ class PieceEditor {
 		});
 		title.addEventListener("blur", () => void this.commitTitle());
 
-		const meta = col.createDiv({ cls: "mlw-meta" });
 		const d = this.date ? moment(this.date, "YYYY-MM-DD") : null;
-		meta.createSpan({ text: d ? `${d.format("YYYY년 M월 D일")} (${WEEKDAYS_KO[d.day()]})${this.time ? ` ${this.time}` : ""}` : "날짜 없음" });
-		this.countEl = meta.createSpan({ cls: "mlw-count" });
-		this.statusEl = meta.createSpan({ cls: "mlw-status" });
+		if (pc) {
+			const mood = col.createDiv({ cls: "mlwf-mood" });
+			const setMood = () => mood.setText(`${d ? d.format("YYYY년 M월 D일") + ", " : ""}${themeDef(card.theme).mood}`);
+			setMood();
+			card.root.addEventListener("mlwf-theme", setMood);
+		} else {
+			const meta = col.createDiv({ cls: "mlw-meta" });
+			meta.createSpan({ text: d ? `${d.format("YYYY년 M월 D일")} (${WEEKDAYS_KO[d.day()]})${this.time ? ` ${this.time}` : ""}` : "날짜 없음" });
+			this.countEl = meta.createSpan({ cls: "mlw-count" });
+			this.statusEl = meta.createSpan({ cls: "mlw-status" });
+		}
 
-		const ta = col.createEl("textarea", { cls: "mlw-body", attr: { placeholder: "쓰고 싶은 것을 쓰세요.", spellcheck: "false", "aria-label": "본문" } });
+		const host = pc ? col.createDiv({ cls: "mlwf-paper" }) : col;
+		const mirror = pc ? host.createDiv({ cls: "mlwf-mirror mlwf-text", attr: { "aria-hidden": "true" } }) : null;
+		const ta = host.createEl("textarea", { cls: pc ? "mlwf-body mlwf-text" : "mlw-body", attr: { placeholder: pc ? "마음에 있는 말을 천천히 적어 보세요." : "쓰고 싶은 것을 쓰세요.", spellcheck: "false", "aria-label": "본문" } });
 		ta.value = this.body;
 		this.ta = ta;
 		this.grow?.dispose();
-		this.grow = new AutoGrow(ta, { minHeight: 360 });
+		this.grow = new AutoGrow(ta, { minHeight: pc ? 320 : 360 });
+		if (mirror) new InkMirror(ta, mirror);
 		ta.addEventListener("input", () => {
 			this.body = ta.value;
 			this.changed();
 		});
 		ta.addEventListener("blur", () => void this.flush());
-		ta.addEventListener("keydown", (e) => {
-			if (e.key === "Escape") {
-				e.preventDefault();
-				void this.flush();
-				ta.blur();
-			}
-		});
+		if (!pc)
+			ta.addEventListener("keydown", (e) => {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					void this.flush();
+					ta.blur();
+				}
+			});
+		if (pc) {
+			const foot = col.createDiv({ cls: "mlwf-foot" });
+			this.countEl = foot.createSpan({ cls: "mlw-count" });
+			this.statusEl = foot.createSpan({ cls: "mlw-status" });
+			// Fonts arrive late and change line wrapping: size again when they do.
+			const refit = () => {
+				fitTitle();
+				this.grow?.fit();
+			};
+			card.root.addEventListener("mlwf-font", () => window.setTimeout(refit, 60));
+			void col.ownerDocument.fonts?.ready.then(refit);
+			window.setTimeout(refit, 1200);
+		}
 		this.updateCount();
-		if (!this.body && !this.title) window.setTimeout(() => title.focus(), 30);
+		if (!this.body && !this.title) window.setTimeout(() => title.focus(), pc ? 900 : 30);
+		else if (pc) window.setTimeout(() => this.focusEnd(), 900);
+	}
+
+	/** Caret at the end of the body. */
+	focusEnd(): void {
+		const ta = this.ta;
+		if (!ta) return;
+		ta.focus();
+		ta.setSelectionRange(ta.value.length, ta.value.length);
 	}
 
 	focusBody(): void {
@@ -272,7 +313,8 @@ export class WritingView extends ItemView {
 	private lib: LibraryMode = "card";
 	private q = "";
 	private month = thisMonth();
-	private focus = false;
+	/** The focus-mode scene while it is open. */
+	private scene: FocusScene | null = null;
 	private sideOpen = true;
 	private editor: PieceEditor | null = null;
 	private styleEl: HTMLStyleElement | null = null;
@@ -301,7 +343,7 @@ export class WritingView extends ItemView {
 	}
 
 	getState(): Record<string, unknown> {
-		const s: WritingViewState = { screen: this.screen, lib: this.lib, month: this.month, focus: this.focus, side: this.sideOpen };
+		const s: WritingViewState = { screen: this.screen, lib: this.lib, month: this.month, side: this.sideOpen };
 		if (this.editor) s.path = this.editor.path;
 		return { ...super.getState(), ...s };
 	}
@@ -310,7 +352,6 @@ export class WritingView extends ItemView {
 		const s = (state ?? {}) as WritingViewState;
 		if (s.lib === "card" || s.lib === "list" || s.lib === "date") this.lib = s.lib;
 		if (typeof s.month === "string" && /^\d{4}-\d{2}$/.test(s.month)) this.month = s.month;
-		if (typeof s.focus === "boolean") this.focus = s.focus;
 		if (typeof s.side === "boolean") this.sideOpen = s.side;
 		if (s.screen === "write" && typeof s.path === "string") {
 			this.pendingPath = s.path;
@@ -334,6 +375,8 @@ export class WritingView extends ItemView {
 		this.registerEvent(
 			this.app.vault.on("delete", (f) => {
 				if (this.editor && f.path === this.editor.path) {
+					this.scene?.destroy();
+					this.scene = null;
 					this.editor.dispose();
 					this.editor = null;
 					this.screen = "library";
@@ -362,6 +405,8 @@ export class WritingView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.scene?.destroy();
+		this.scene = null;
 		await this.editor?.flush();
 		this.editor?.dispose();
 		this.styleEl?.remove();
@@ -434,6 +479,8 @@ export class WritingView extends ItemView {
 
 	async openPiece(path: string): Promise<void> {
 		this.pendingPath = null;
+		// The postcard belongs to the piece that was open: leave focus mode before switching.
+		if (this.scene && this.editor?.path !== path) await this.exitFocus();
 		if (this.editor && this.editor.path !== path) {
 			if (this.blockedByConflict()) return;
 			await this.editor.flush();
@@ -463,7 +510,6 @@ export class WritingView extends ItemView {
 			this.editor = null;
 		}
 		this.screen = "library";
-		this.focus = false;
 		await this.reload();
 		this.render();
 		this.app.workspace.requestSaveLayout();
@@ -504,7 +550,6 @@ export class WritingView extends ItemView {
 		root.empty();
 		root.addClass("mlw");
 		root.toggleClass("is-write", this.screen === "write");
-		root.toggleClass("is-focus", this.screen === "write" && this.focus);
 		root.toggleClass("is-mobile", Platform.isMobile);
 		this.sideEl = this.colEl = null;
 		if (!this.d) {
@@ -717,16 +762,11 @@ export class WritingView extends ItemView {
 		const add = top.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "새 글" } });
 		setIcon(add, "plus");
 		add.addEventListener("click", () => void this.newPiece());
-		const focus = top.createEl("button", { cls: `mlw-focus-btn${this.focus ? " is-on" : ""}`, attr: { type: "button", "aria-pressed": String(this.focus) } });
-		setIcon(focus.createSpan({ cls: "mlw-ic" }), this.focus ? "minimize-2" : "maximize-2");
-		focus.appendText(this.focus ? "집중 끝" : "집중");
-		tip(focus, "글만 남기고 나머지를 숨겨요");
-		focus.addEventListener("click", () => {
-			this.focus = !this.focus;
-			this.render();
-			this.editor?.focusBody();
-			this.app.workspace.requestSaveLayout();
-		});
+		const focus = top.createEl("button", { cls: "mlw-focus-btn", attr: { type: "button" } });
+		setIcon(focus.createSpan({ cls: "mlw-ic" }), "maximize-2");
+		focus.appendText("집중");
+		tip(focus, "눈 · 별 · 비 풍경 속 엽서에 글만 남겨요 (음악 · 타자 소리)");
+		focus.addEventListener("click", () => void this.enterFocus(focus));
 		const more = top.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "더 보기" } });
 		setIcon(more, "more-horizontal");
 		more.addEventListener("click", (ev) => {
@@ -745,10 +785,80 @@ export class WritingView extends ItemView {
 	}
 
 	private renderCol(): void {
+		if (this.scene && this.editor) {
+			this.scene.slot.empty();
+			this.editor.mount(this.scene.slot, this.scene);
+			return;
+		}
 		const col = this.colEl;
 		if (!col || !this.editor) return;
 		col.empty();
 		this.editor.mount(col);
+	}
+
+	// ─────────── focus mode ───────────
+
+	private loadPrefs(): FocusPrefs {
+		const raw = this.app.loadLocalStorage(PREFS_KEY) as unknown;
+		try {
+			return parsePrefs(typeof raw === "string" ? JSON.parse(raw) : raw);
+		} catch {
+			return parsePrefs(null);
+		}
+	}
+
+	/** The theme picture `{요소}/99 작업실/배경/{설원|별밤|비}.(jpg|jpeg|png|webp)`. */
+	private backgroundUrl(t: FocusTheme): string | null {
+		const e = this.d?.element;
+		if (!e) return null;
+		for (const ext of ["jpg", "jpeg", "png", "webp"]) {
+			const f = this.app.vault.getAbstractFileByPath(normalizePath(`${e.folder}/${BG_DIR}/${themeDef(t).image}.${ext}`));
+			if (f instanceof TFile) return this.app.vault.getResourcePath(f);
+		}
+		return null;
+	}
+
+	/** Open the scene growing out of `from` (the 집중 button). */
+	async enterFocus(from?: HTMLElement): Promise<void> {
+		const ed = this.editor;
+		if (!ed || this.scene) return;
+		if (this.blockedByConflict()) return;
+		await ed.flush();
+		const r = from?.getBoundingClientRect();
+		const scene = new FocusScene(
+			this.containerEl.ownerDocument,
+			{
+				prefs: this.loadPrefs(),
+				savePrefs: (p) => this.app.saveLocalStorage(PREFS_KEY, JSON.stringify(p)),
+				backgroundUrl: (t) => this.backgroundUrl(t),
+				requestExit: () => void this.exitFocus(),
+				date: ed.date,
+			},
+			r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null,
+		);
+		this.scene = scene;
+		this.colEl?.empty();
+		ed.dispose();
+		ed.mount(scene.slot, scene);
+		scene.open();
+	}
+
+	async exitFocus(): Promise<void> {
+		const scene = this.scene;
+		const ed = this.editor;
+		if (!scene || scene.isClosed) return;
+		if (ed) {
+			await ed.flush();
+			await ed.commitTitle();
+		}
+		const closing = scene.close();
+		this.scene = null;
+		if (ed && this.colEl) {
+			ed.dispose();
+			this.renderCol();
+		}
+		await closing;
+		this.renderSide();
 	}
 
 	private renderSide(): void {
