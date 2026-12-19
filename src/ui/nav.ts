@@ -29,7 +29,7 @@ export const APP_VIEWS: { type: string; label: string; icon: string; desc: strin
  */
 export function mountAppNav(view: ItemView): void {
 	// The 콘텐츠 스튜디오 and 글쓰기 스튜디오 live under Flywheel.
-	const current = view.getViewType() === "mylogs-studio" || view.getViewType() === "mylogs-writing" ? "mylogs-flywheel" : view.getViewType();
+	const current = view.getViewType() === "mylogs-studio" || view.getViewType() === "mylogs-writing" || view.getViewType() === "mylogs-writing-work" ? "mylogs-flywheel" : view.getViewType();
 	view.containerEl.querySelectorAll(":scope > .mylogs-appnav").forEach((e) => e.remove());
 	const nav = createDiv({ cls: "mylogs-appnav", attr: { role: "navigation", "aria-label": "MyLogs 화면" } });
 	view.contentEl.before(nav);

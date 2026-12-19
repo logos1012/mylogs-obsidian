@@ -27,10 +27,12 @@ export async function writingElement(h: WritingHost, fresh = false): Promise<Fly
 
 export const outputDir = (e: FlywheelElement) => normalizePath(`${e.folder}/${OUTPUT_DIR}`);
 
-/** Is `path` a piece of this element (any `.md` under `02 산출물/`, 첨부 excluded)? */
+/** Is `path` a piece of this element (any `.md` under `02 산출물/`; 첨부 and 작품 excluded)? */
 export function isPiecePath(e: FlywheelElement, path: string): boolean {
 	const dir = outputDir(e) + "/";
-	return path.startsWith(dir) && path.endsWith(".md") && !path.slice(dir.length).startsWith("첨부/");
+	if (!path.startsWith(dir) || !path.endsWith(".md")) return false;
+	const rest = path.slice(dir.length);
+	return !rest.startsWith("첨부/") && !rest.startsWith("작품/");
 }
 
 function fileOf(app: App, path: string): TFile | null {

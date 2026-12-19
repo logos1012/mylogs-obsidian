@@ -33,6 +33,14 @@ export const WRITING_CSS = `
 .mlw-card-foot { display: flex; justify-content: space-between; color: var(--text-faint); font-size: .78em; }
 .is-untitled { color: var(--text-faint); font-weight: 500; }
 
+/* 작품 */
+.mlw-work { min-height: 190px; background-image: linear-gradient(90deg, rgba(var(--interactive-accent-rgb, 120,100,220), .55) 0 5px, transparent 5px); }
+.mlw-work-top { display: flex; align-items: center; justify-content: space-between; color: var(--text-muted); }
+.mlw-work-status { font-size: .74em; padding: 1px 8px; border-radius: 99px; background: var(--background-modifier-hover); }
+.mlw-work .mlw-card-title { font-size: 1.2em; }
+.mlw-work-bar { height: 4px; border-radius: 99px; background: var(--background-modifier-border); overflow: hidden; }
+.mlw-work-fill { height: 100%; background: var(--interactive-accent); border-radius: 99px; }
+
 /* 리스트 */
 .mlw-month { margin-bottom: 22px; }
 .mlw-month-h { display: flex; align-items: baseline; gap: 10px; padding: 0 4px 6px; border-bottom: 1px solid var(--background-modifier-border); margin-bottom: 4px; font-weight: 650; }
