@@ -18,6 +18,7 @@ import { isPlaceholder } from "./ops.ts";
 import { addRecordLine, changeElement, coverSrc, IMAGE_EXT, renameElement, setCover, setDay, setElementGoals, todayIso } from "./actions.ts";
 import { activateStudio } from "../studio/view.ts";
 import { activateEnglish } from "../english/view.ts";
+import { activateWriting } from "../writing/view.ts";
 import { activateWakeUpJake } from "../wakeupjake/view.ts";
 import { type ElementStats, loadScreen, markOf, type ScreenData } from "./screen-data.ts";
 import type { FlywheelElement } from "./model.ts";
@@ -144,6 +145,7 @@ class ElementModal extends Modal {
 		this.renderRecords(main, d, s);
 		if (e.workspace === "studio") this.renderStudio(main, s);
 		if (e.workspace === "english") this.renderEnglish(main);
+		if (e.workspace === "writing") this.renderWriting(main);
 		if (e.workspace === "youtube") this.renderWakeUpJake(main);
 		this.renderInfo(main, e);
 		this.renderGoals(side, d, e);
@@ -256,6 +258,20 @@ class ElementModal extends Modal {
 		b.addEventListener("click", () => {
 			this.close();
 			void activateEnglish(this.plugin);
+		});
+	}
+
+	/** `workspace: writing` (글쓰기): 글은 `02 산출물/`에 한 편씩, 글쓰기 스튜디오에서 쓰고 본다. */
+	private renderWriting(main: HTMLElement): void {
+		const box = main.createDiv({ cls: "fw3-ws-sec fw3-studio-box" });
+		box.createEl("h2", { text: "글쓰기 스튜디오" });
+		box.createDiv({ cls: "fw3-small fw3-muted", text: "글에만 집중하는 쓰기 화면. 쓴 글은 카드 · 리스트 · 날짜(달력)로 모아 봐요. 한 편이 `02 산출물/` 파일 하나예요." });
+		const b = box.createEl("button", { cls: "fw3-btn mod-cta", attr: { type: "button" } });
+		setIcon(b.createSpan({ cls: "fw3-ic" }), "pen-line");
+		b.appendText("스튜디오 열기");
+		b.addEventListener("click", () => {
+			this.close();
+			void activateWriting(this.plugin);
 		});
 	}
 

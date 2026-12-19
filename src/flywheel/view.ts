@@ -23,6 +23,7 @@ import { isPlaceholder } from "./ops.ts";
 import { addRecordLine, coverSrc, createElement, migrateFolders, nowHm, setDay, wheelRoot } from "./actions.ts";
 import { activateStudio } from "../studio/view.ts";
 import { activateEnglish } from "../english/view.ts";
+import { activateWriting } from "../writing/view.ts";
 import { activateWakeUpJake } from "../wakeupjake/view.ts";
 import { loadScreen, markOf, type ElementStats, type ScreenData } from "./screen-data.ts";
 import { SOURCE_LABEL } from "./wheel.ts";
@@ -298,6 +299,13 @@ export class FlywheelView extends ItemView {
 			en.appendText("영어 스튜디오");
 			en.createSpan({ cls: "fw3-faint", text: " 복습 · 물어보기 · 퀴즈 →" });
 			en.addEventListener("click", () => void activateEnglish(this.plugin, this.leaf));
+		}
+		if (e.workspace === "writing") {
+			const wr = card.createEl("button", { cls: "fw3-studio-btn", attr: { type: "button" } });
+			setIcon(wr.createSpan({ cls: "fw3-ic" }), "pen-line");
+			wr.appendText("글쓰기 스튜디오");
+			wr.createSpan({ cls: "fw3-faint", text: " 쓰기 · 카드 · 리스트 · 날짜 →" });
+			wr.addEventListener("click", () => void activateWriting(this.plugin, this.leaf));
 		}
 		if (e.workspace === "youtube") {
 			const wj = card.createEl("button", { cls: "fw3-studio-btn", attr: { type: "button" } });
