@@ -732,7 +732,7 @@ export const MINDMAP_CSS = `
 .mlmm[data-mood="snow"] .mlmm-shade { background: rgba(255,255,255,.12); }
 .mlmm[data-mood="night"] .mlmm-shade, .mlmm[data-mood="rain"] .mlmm-shade { background: rgba(0,0,0,.18); }
 .mlmm[data-mood="paper"] .mlmm-shade { box-shadow: inset 0 0 120px rgba(120,90,50,.18); }
-.mlmm-map { position: absolute; inset: 0; }
+.mlmm-map { position: absolute !important; inset: 0; } /* Mind Elixir sets inline position: relative on its el */
 .mlmm-bar { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 4; display: flex; align-items: center; gap: 8px; pointer-events: none; }
 .mlmm-bar > * { pointer-events: auto; }
 .mlmm-spacer { flex: 1; pointer-events: none !important; }
