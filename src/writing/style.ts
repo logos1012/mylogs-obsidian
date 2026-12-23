@@ -283,13 +283,14 @@ export const WRITING_CSS = `
 .mlwp-clock.is-over { color: #c0392b; }
 .mlwp-clock.is-small { font-size: 1em; margin-left: auto; }
 .mlwp-chars { font-size: .85em; color: #7b715f; }
-.mlwp-prep { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
-.mlwp-q-label { font-weight: 650; font-size: .92em; }
-.mlwp-q-ask { font-size: .8em; color: #8a8170; margin: 2px 0 6px; }
-.mlwp-q-ta { width: 100%; resize: none; overflow: hidden; min-height: 2.6em; padding: 8px 10px; border-radius: 6px; border: 1px solid #e0d7c4; background: rgba(255,255,255,.7); color: inherit; font-family: 'Gowun Batang', var(--font-text), serif; font-size: .98em; line-height: 1.7; }
-.mlwp-q.is-outline .mlwp-q-ta { min-height: 7em; }
-.theme-dark .mlwp-q-ta { background: rgba(0,0,0,.2); border-color: #3a352c; }
-.mlwp-q-ta:focus { border-color: #b08a4a; box-shadow: 0 0 0 2px rgba(176,138,74,.15); outline: none; }
+.mlwp-map { margin-top: 18px; padding: 14px 16px; border-radius: 8px; border: 1px dashed #d4c8ae; background: rgba(255,255,255,.45); }
+.mlwp-map.has-map { border-style: solid; }
+.theme-dark .mlwp-map { background: rgba(0,0,0,.18); border-color: #3a352c; }
+.mlwp-map-h { display: flex; align-items: center; gap: 6px; font-weight: 650; font-size: .92em; }
+.mlwp-map-n { margin-left: auto; font-weight: 400; font-size: .85em; color: #8a8170; }
+.mlwp-map-ask { margin: 6px 0 2px; font-size: .85em; color: #8a8170; line-height: 1.6; }
+.mlwp-map .mlw-map-chips { margin: 10px 0 2px; }
+.mlwp-map-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; }
 .mlwp-done { margin-top: 16px; font-size: .95em; color: #3d6b3a; font-weight: 600; }
 .theme-dark .mlwp-done { color: #8fc48a; }
 .mlwp-faint { font-size: .8em; color: var(--text-faint); }

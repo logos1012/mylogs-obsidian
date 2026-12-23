@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BANK_SIZE, generatePrompt, GENRES, genreOf, seeded, waGwa } from "../src/writing/prompt-bank.ts";
-import { canSwap, clock, dayState, emptyRecord, newDay, parseAiTopics, parseRecord, recentTopics, secondsLeft, serializeRecord, spanMin, stampMs, streak } from "../src/writing/prompt-model.ts";
+import { canSwap, clock, dayMapText, dayState, emptyRecord, mapFileName, newDay, parseAiTopics, parseRecord, recentTopics, secondsLeft, serializeRecord, spanMin, stampMs, streak } from "../src/writing/prompt-model.ts";
 import { newPieceText, parsePiece } from "../src/writing/model.ts";
+import { isMindmapText, parseMindmap } from "../src/mindmap/model.ts";
+import { parseFrontmatterText } from "../src/pinboard/model.ts";
 
 test("generator: same seed, same topic; different days differ; avoids recent", () => {
 	const a = generatePrompt("2026-01-09");
@@ -52,6 +54,7 @@ test("record round trip", () => {
 	d.prepStart = "2026-01-09T21:03:10";
 	d.writeStart = "2026-01-09T21:13:00";
 	d.piece = "12 Flywheel/글쓰기/02 산출물/2026-01-09 기억";
+	d.map = "12 Flywheel/글쓰기/02 산출물/마인드맵/2026-01-09 기억은 믿을 만한가";
 	d.notes = [
 		{ label: "내 입장", text: "반쯤 믿는다.\n# 이건 제목이 아니다" },
 		{ label: "개요", text: "1. 처음\n2. 끝" },
@@ -124,4 +127,29 @@ test("a prompt piece carries its topic", () => {
 	const p = parsePiece("x.md", "2026-01-09 제목 없음", text);
 	assert.equal(p.prompt, "단어 하나로 쓰기: 「틈」");
 	assert.equal(parsePiece("y.md", "2026-01-09 a", newPieceText(new Date())).prompt, "");
+});
+
+test("map link is read and written after the piece", () => {
+	const rec = parseRecord("## 2026-01-09\n- topic:: 주제\n- map:: [[마인드맵/2026-01-09 주제|지도]]\n");
+	assert.equal(rec.days[0].map, "마인드맵/2026-01-09 주제");
+	assert.equal(rec.days[0].piece, "");
+	const text = serializeRecord(rec, new Date(2026, 0, 9));
+	assert.match(text, /- map:: \[\[마인드맵\/2026-01-09 주제\]\]/);
+	const none = serializeRecord(parseRecord("## 2026-01-09\n- topic:: 주제\n"), new Date(2026, 0, 9));
+	assert.doesNotMatch(none, /map::/);
+});
+
+test("day mind map: file name and starting text", () => {
+	assert.equal(mapFileName({ date: "2026-01-09", topic: "기억은 믿을 만한가?" }), "2026-01-09 기억은 믿을 만한가");
+	assert.equal(mapFileName({ date: "2026-01-09", topic: "A/B: #태그 [[링크]]" }), "2026-01-09 A B 태그 링크");
+	const long = mapFileName({ date: "2026-01-09", topic: "가".repeat(60) });
+	assert.ok(long.endsWith("…") && long.length < 60);
+	const text = dayMapText({ date: "2026-01-09", topic: "성실함은: 재능인가" }, new Date(2026, 0, 9));
+	assert.ok(isMindmapText(text));
+	const { data } = parseFrontmatterText(text);
+	assert.equal(data["prompt"], "성실함은: 재능인가");
+	assert.equal(String(data["prompt_date"]), "2026-01-09");
+	const doc = parseMindmap(text);
+	assert.equal(doc.root.topic, "성실함은: 재능인가");
+	assert.equal(doc.root.children.length, 0);
 });

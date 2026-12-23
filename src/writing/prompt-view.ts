@@ -2,8 +2,8 @@
  * 글쓰기 서재 「주제」 — 하루 한 주제를 받고, 정해진 시간 동안 준비하고, 정해진 시간 동안 쓴다.
  *
  *   받음     오늘의 주제(내장 생성기 또는 AI 대기 주제). 하루 한 번 「다른 주제」.
- *   준비     타이머(기본 10분) + 갈래별 생각 질문 · 개요 (99 작업실/주제 기록.md에 그대로 저장)
- *   쓰기     타이머(기본 40분). 새 글(`prompt:` frontmatter)이 열리고, 글 위에 주제 · 남은 시간 · 준비 메모
+ *   준비     타이머(기본 10분) + 마인드맵. 주제를 가운데 둔 마인드맵(02 산출물/마인드맵/)을 그리고, 그 모양이 글의 얼개가 된다
+ *   쓰기     타이머(기본 40분). 새 글(`prompt:` frontmatter)이 열리고, 글 위에 주제 · 남은 시간 · 「마인드맵」(옆 칸에 띄우기)
  *   끝       준비 n분 · 쓰기 n분 · n자
  *
  * Time limits are soft: when time is up a bell rings and the clock turns red, counting the overtime.
@@ -14,9 +14,12 @@ import type MyLogsPlugin from "../main.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
 import { askForm, confirmDelete } from "../ui/modals.ts";
 import { tip } from "../ui/tip.ts";
-import { BANK_SIZE, GENRE_DEFS, OUTLINE_LABEL } from "./prompt-bank.ts";
-import { canSwap, clock, dayState, findDay, type PromptDay, type PromptNote, type PromptRecord, recentTopics, secondsLeft, spanMin, streak } from "./prompt-model.ts";
-import { addQueue, dropQueued, ensureDay, finishDay, loadRecord, pieceOf, recordPath, saveNotes, setTimes, startPrep, startWriting, swapDay } from "./prompt-store.ts";
+import { BANK_SIZE, GENRE_DEFS } from "./prompt-bank.ts";
+import { canSwap, clock, dayState, findDay, type PromptDay, type PromptRecord, recentTopics, secondsLeft, spanMin, streak } from "./prompt-model.ts";
+import { addQueue, dropQueued, ensureDay, ensureDayMap, finishDay, loadRecord, mapOf, pieceOf, recordPath, setTimes, startPrep, startWriting, swapDay } from "./prompt-store.ts";
+import { bell } from "./bell.ts";
+import type { MapSummary } from "./store.ts";
+import type { MindmapBack } from "../mindmap/view.ts";
 import { aiAvailable, makeAiTopics } from "./prompt-ai.ts";
 import { fmtNum, type Piece, WEEKDAYS_KO } from "./model.ts";
 import { ensureFonts } from "./scene.ts";
@@ -27,47 +30,22 @@ export interface PromptsHost {
 	element(): FlywheelElement | null;
 	pieces(): Piece[];
 	openPiece(path: string): Promise<void>;
+	/** The mind maps of 서재 「마인드맵」 (for the 가지 shown on the card). */
+	maps(): MapSummary[];
+	/** Open a mind map in this tab; 「← 주제」 comes back. `timer` = the 준비 clock to keep showing. */
+	openMap(path: string, timer?: MindmapBack["timer"]): Promise<void>;
+	/** Open a mind map in a pane beside the writing. */
+	openMapBeside(path: string): Promise<void>;
 	/** Re-render whatever shows the panel (the 서재 body, the write banner). */
 	rerender(): void;
 }
 
 const today = () => moment().format("YYYY-MM-DD");
-const SAVE_MS = 700;
-
-/** A short two-note bell (no files). */
-function bell(): void {
-	try {
-		const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-		if (!Ctx) return;
-		const ctx = new Ctx();
-		const t0 = ctx.currentTime;
-		for (const [f, at] of [
-			[880, 0],
-			[1320, 0.18],
-		] as const) {
-			const o = ctx.createOscillator();
-			const g = ctx.createGain();
-			o.type = "sine";
-			o.frequency.value = f;
-			g.gain.setValueAtTime(0.0001, t0 + at);
-			g.gain.exponentialRampToValueAtTime(0.25, t0 + at + 0.02);
-			g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.6);
-			o.connect(g).connect(ctx.destination);
-			o.start(t0 + at);
-			o.stop(t0 + at + 1.7);
-		}
-		window.setTimeout(() => void ctx.close(), 2200);
-	} catch {
-		/* no sound */
-	}
-}
 
 export class PromptsPanel {
 	rec: PromptRecord | null = null;
 	private date = today();
 	private loading: Promise<void> | null = null;
-	private saveTimer: number | null = null;
-	private pendingNotes: { date: string; notes: PromptNote[] } | null = null;
 	/** Our own writes: a `modify` of the record before this time is ours. */
 	ownUntil = 0;
 	private aiBusy = false;
@@ -132,25 +110,6 @@ export class PromptsPanel {
 			new Notice(`${fail}: ${(err as Error).message}`);
 		}
 		this.h.rerender();
-	}
-
-	async flushNotes(): Promise<void> {
-		if (this.saveTimer) window.clearTimeout(this.saveTimer);
-		this.saveTimer = null;
-		const p = this.pendingNotes;
-		const e = this.e;
-		this.pendingNotes = null;
-		if (!p || !e) return;
-		this.mark();
-		try {
-			this.rec = await saveNotes(this.h.app, e, p.date, p.notes);
-		} catch (err) {
-			new Notice(`준비 메모를 저장하지 못했어요: ${(err as Error).message}`);
-		}
-	}
-
-	dispose(): void {
-		void this.flushNotes();
 	}
 
 	// ─────────── 1-second tick ───────────
@@ -234,16 +193,21 @@ export class PromptsPanel {
 		const e = this.e!;
 		const app = this.h.app;
 		const swap = async () => {
-			await this.flushNotes();
-			const hasNotes = (findDay(this.rec ?? rec, d.date) ?? d).notes.some((n) => n.text.trim());
-			if (hasNotes) {
-				const ans = await confirmDelete(app, { title: "다른 주제로 바꾸기", removes: ["지금까지 쓴 준비 메모"], footer: "주제는 오늘 한 번만 바꿀 수 있어요.", cta: "바꾸기" });
+			const cur = findDay(this.rec ?? rec, d.date) ?? d;
+			const hasNotes = cur.notes.some((n) => n.text.trim());
+			const map = this.mapFile(cur);
+			if (hasNotes || map) {
+				const ans = await confirmDelete(app, {
+					title: "다른 주제로 바꾸기",
+					removes: hasNotes ? ["지금까지 쓴 준비 메모"] : [],
+					footer: `${map ? "지금 마인드맵은 서재 「마인드맵」에 남고, 새 주제로 새로 그려요. " : ""}주제는 오늘 한 번만 바꿀 수 있어요.`,
+					cta: "바꾸기",
+				});
 				if (ans !== "delete") return;
 			}
 			void this.run(() => swapDay(app, e, d.date), "주제를 바꾸지 못했어요");
 		};
 		const write = async () => {
-			await this.flushNotes();
 			try {
 				this.mark();
 				const path = await startWriting(app, e, d.date);
@@ -255,7 +219,7 @@ export class PromptsPanel {
 		};
 
 		if (st === "given") {
-			btn(`준비 시작 · ${rec.prepMin}분`, "timer", true, () => void this.run(() => startPrep(app, e, d.date), "준비를 시작하지 못했어요"), "생각 질문에 답하고 개요를 잡아요");
+			btn(`마인드맵 그리기 · 준비 ${rec.prepMin}분`, "git-fork", true, () => void this.drawMap(d, true), "주제를 가운데 두고 생각을 가지로 펼쳐요. 준비 시간이 같이 시작돼요");
 			btn("준비 없이 쓰기", "pen-line", false, () => void write(), `바로 ${rec.writeMin}분 쓰기를 시작해요`);
 			if (canSwap(d)) btn("다른 주제 (오늘 한 번)", "shuffle", false, () => void swap());
 			return;
@@ -265,12 +229,14 @@ export class PromptsPanel {
 			t.createSpan({ cls: "mlwp-timer-label", text: "준비" });
 			const clk = t.createSpan({ cls: "mlwp-clock", attr: { "data-mlw-timer": `${d.date}:prep`, "data-start": d.prepStart, "data-limit": String(rec.prepMin) } });
 			clk.setText(clock(secondsLeft(d.prepStart, rec.prepMin, Date.now())));
-			this.renderPrepForm(card, d);
+			this.renderMapCard(card, d);
 			card.appendChild(acts);
 			btn(`쓰기 시작 · ${rec.writeMin}분`, "pen-line", true, () => void write());
 			if (canSwap(d)) btn("다른 주제 (오늘 한 번)", "shuffle", false, () => void swap());
+			if (d.notes.some((n) => n.text.trim())) this.renderNotesView(card, d, true);
 			return;
 		}
+		const map = this.mapFile(d);
 		const file = this.piecePath(d);
 		const piece = file ? this.h.pieces().find((p) => p.path === file.path) : undefined;
 		if (st === "writing") {
@@ -281,6 +247,7 @@ export class PromptsPanel {
 			if (piece) t.createSpan({ cls: "mlwp-chars", text: `${fmtNum(piece.chars)}자` });
 			card.appendChild(acts);
 			btn("이어 쓰기", "pen-line", true, () => void write());
+			if (map) btn("마인드맵 보기", "git-fork", false, () => void this.h.openMap(map.path));
 			btn("끝내기", "check", false, () => void this.run(() => finishDay(app, e, d.date), "끝내지 못했어요"));
 		} else {
 			const parts: string[] = [];
@@ -292,42 +259,56 @@ export class PromptsPanel {
 			card.createDiv({ cls: "mlwp-done", text: `다 썼어요${parts.length ? ` · ${parts.join(" · ")}` : ""}` });
 			card.appendChild(acts);
 			if (file) btn("글 열기", "file-text", true, () => void this.h.openPiece(file.path));
+			if (map) btn("마인드맵 보기", "git-fork", false, () => void this.h.openMap(map.path));
 			card.createDiv({ cls: "mlwp-faint", text: "내일 새 주제가 와요." });
 		}
 		if (d.notes.some((n) => n.text.trim())) this.renderNotesView(card, d, true);
 	}
 
-	private renderPrepForm(card: HTMLElement, d: PromptDay): void {
-		const g = GENRE_DEFS[d.genre];
-		const form = card.createDiv({ cls: "mlwp-prep" });
-		const labels = [...g.prep.map((q) => q.label), OUTLINE_LABEL];
-		const asks = new Map(g.prep.map((q) => [q.label, q.ask]));
-		asks.set(OUTLINE_LABEL, "쓸 순서를 서너 줄로. 처음 · 가운데 · 끝에 무엇을 둘까?");
-		// Notes under other labels (from a swapped genre, or typed in the file) stay, shown after.
-		const extra = d.notes.filter((n) => !labels.includes(n.label)).map((n) => n.label);
-		const boxes: { label: string; ta: HTMLTextAreaElement }[] = [];
-		const collect = (): PromptNote[] => boxes.map((b) => ({ label: b.label, text: b.ta.value }));
-		for (const label of [...labels, ...extra]) {
-			const box = form.createDiv({ cls: `mlwp-q${label === OUTLINE_LABEL ? " is-outline" : ""}` });
-			box.createDiv({ cls: "mlwp-q-label", text: label });
-			const ask = asks.get(label);
-			if (ask) box.createDiv({ cls: "mlwp-q-ask", text: ask });
-			const ta = box.createEl("textarea", { cls: "mlwp-q-ta", attr: { rows: label === OUTLINE_LABEL ? "5" : "2", spellcheck: "false" } });
-			ta.value = d.notes.find((n) => n.label === label)?.text ?? "";
-			const fit = () => {
-				ta.style.height = "auto";
-				if (ta.scrollHeight) ta.style.height = `${ta.scrollHeight + 2}px`;
-			};
-			window.requestAnimationFrame(fit);
-			ta.addEventListener("input", () => {
-				fit();
-				this.pendingNotes = { date: d.date, notes: collect() };
-				if (this.saveTimer) window.clearTimeout(this.saveTimer);
-				this.saveTimer = window.setTimeout(() => void this.flushNotes(), SAVE_MS);
-			});
-			ta.addEventListener("blur", () => void this.flushNotes());
-			boxes.push({ label, ta });
+	private mapFile(d: PromptDay): TFile | null {
+		const e = this.e;
+		return e ? mapOf(this.h.app, e, d) : null;
+	}
+
+	/** Make (or find) the day's mind map and open it here. `prep`: start the 준비 clock first. */
+	private async drawMap(d: PromptDay, prep: boolean): Promise<void> {
+		const e = this.e;
+		if (!e) return;
+		const app = this.h.app;
+		try {
+			this.mark();
+			if (prep) await startPrep(app, e, d.date);
+			const path = await ensureDayMap(app, e, d.date);
+			await this.reread();
+			const rec = this.rec;
+			const day = (rec && findDay(rec, d.date)) || d;
+			const timer = rec && dayState(day) === "prep" ? { label: "준비", start: day.prepStart, limit: rec.prepMin } : undefined;
+			await this.h.openMap(path, timer);
+		} catch (err) {
+			new Notice(`마인드맵을 열지 못했어요: ${(err as Error).message}`);
+			this.h.rerender();
 		}
+	}
+
+	/** 준비: the day's mind map — a button to start it, or its 가지 and 「이어 그리기」. */
+	private renderMapCard(card: HTMLElement, d: PromptDay): void {
+		const file = this.mapFile(d);
+		const box = card.createDiv({ cls: `mlwp-map${file ? " has-map" : ""}` });
+		const h = box.createDiv({ cls: "mlwp-map-h" });
+		setIcon(h.createSpan({ cls: "mlw-ic" }), "git-fork");
+		h.createSpan({ text: "마인드맵" });
+		const sum = file ? this.h.maps().find((m) => m.path === file.path) : undefined;
+		if (sum?.nodes) h.createSpan({ cls: "mlwp-map-n", text: `${sum.nodes}개 생각` });
+		if (file && sum?.branches.length) {
+			const chips = box.createDiv({ cls: "mlw-map-chips" });
+			for (const t of sum.branches) chips.createSpan({ cls: "mlw-map-chip", text: t || "·" });
+		} else {
+			box.createDiv({ cls: "mlwp-map-ask", text: file ? "아직 가지가 없어요. 주제에서 떠오르는 생각을 하나씩 이어 보세요." : "주제를 가운데 두고 떠오르는 생각을 가지로 펼쳐 보세요. 다 그린 모양이 글의 얼개가 돼요." });
+		}
+		const b = box.createEl("button", { cls: "mlwp-map-btn", attr: { type: "button" } });
+		setIcon(b.createSpan({ cls: "mlw-ic" }), file ? "pencil" : "git-fork");
+		b.appendText(file ? "이어 그리기" : "마인드맵 그리기");
+		b.addEventListener("click", () => void this.drawMap(d, false));
 	}
 
 	private renderNotesView(parent: HTMLElement, d: PromptDay, collapsed: boolean): void {
@@ -437,12 +418,14 @@ export class PromptsPanel {
 			r.createSpan({ cls: "mlwp-row-date", text: m.year() === moment().year() ? m.format("M/D") : m.format("YY/M/D") });
 			r.createSpan({ cls: "mlwp-genre", text: GENRE_DEFS[d.genre].label });
 			r.createSpan({ cls: "mlwp-row-topic", text: d.topic });
-			r.createSpan({ cls: "mlwp-row-st", text: piece ? `${fmtNum(piece.chars)}자` : st === "prep" ? "준비만" : st === "given" ? "안 씀" : "" });
+			const map = this.mapFile(d);
+			r.createSpan({ cls: "mlwp-row-st", text: piece ? `${fmtNum(piece.chars)}자` : map ? "마인드맵만" : st === "prep" ? "준비만" : st === "given" ? "안 씀" : "" });
 			const hasNotes = d.notes.some((n) => n.text.trim());
 			const notesBox = r.parentElement!.createDiv({ cls: "mlwp-row-notes" });
 			if (this.open.has(d.date) && hasNotes) this.renderNotesView(notesBox, d, false);
 			const go = () => {
 				if (file) void this.h.openPiece(file.path);
+				else if (map) void this.h.openMap(map.path);
 				else if (hasNotes) {
 					if (this.open.has(d.date)) this.open.delete(d.date);
 					else this.open.add(d.date);
@@ -457,7 +440,18 @@ export class PromptsPanel {
 				ev.preventDefault();
 				const menu = new Menu();
 				if (file) menu.addItem((i) => i.setTitle("글 열기").setIcon("pen-line").onClick(() => void this.h.openPiece(file.path)));
-				if (hasNotes) menu.addItem((i) => i.setTitle(this.open.has(d.date) ? "준비 메모 닫기" : "준비 메모 보기").setIcon("notebook-pen").onClick(go));
+				if (map) menu.addItem((i) => i.setTitle("마인드맵 열기").setIcon("git-fork").onClick(() => void this.h.openMap(map.path)));
+				if (hasNotes)
+					menu.addItem((i) =>
+						i
+							.setTitle(this.open.has(d.date) ? "준비 메모 닫기" : "준비 메모 보기")
+							.setIcon("notebook-pen")
+							.onClick(() => {
+								if (this.open.has(d.date)) this.open.delete(d.date);
+								else this.open.add(d.date);
+								this.h.rerender();
+							}),
+					);
 				menu.addItem((i) => i.setTitle("주제 기록 파일 열기").setIcon("file-text").onClick(() => void this.h.app.workspace.openLinkText(recordPath(this.e!), "", "tab")));
 				menu.showAtMouseEvent(ev);
 			});
@@ -473,7 +467,7 @@ export class PromptsPanel {
 		return null;
 	}
 
-	/** Above the editor of a piece written for a topic: the topic, the clock, 준비 메모, 끝내기. */
+	/** Above the editor of a piece written for a topic: the topic, the clock, 「마인드맵」 (beside), 끝내기. */
 	renderBanner(col: HTMLElement, path: string, prompt: string): void {
 		const d = this.dayOfPiece(path);
 		const topic = d?.topic || prompt;
@@ -485,6 +479,14 @@ export class PromptsPanel {
 		row.createSpan({ cls: "mlwp-banner-topic", text: topic });
 		if (!d || !rec) return;
 		const st = dayState(d);
+		const map = this.mapFile(d);
+		if (map) {
+			const mb = row.createEl("button", { cls: "mlwp-fin mlwp-mapbtn", attr: { type: "button" } });
+			setIcon(mb.createSpan({ cls: "mlw-ic" }), "git-fork");
+			mb.appendText("마인드맵");
+			tip(mb, "준비 때 그린 마인드맵을 옆 칸에 띄워 보면서 써요");
+			mb.addEventListener("click", () => void this.h.openMapBeside(map.path));
+		}
 		if (st === "writing") {
 			const clk = row.createSpan({ cls: "mlwp-clock is-small", attr: { "data-mlw-timer": `${d.date}:write`, "data-start": d.writeStart, "data-limit": String(rec.writeMin) } });
 			clk.setText(clock(secondsLeft(d.writeStart, rec.writeMin, Date.now())));

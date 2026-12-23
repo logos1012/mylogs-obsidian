@@ -34,7 +34,7 @@ import { createPiece, isPiecePath, listMaps, loadWriting, type MapSummary, mapsD
 import { type EditorIO, PieceEditor } from "./editor.ts";
 import { createWork, listWorks, type WorkSummary, worksDir } from "./work/store.ts";
 import { openWork } from "./work/view.ts";
-import { createMindmap, type MindmapBack, openMindmap } from "../mindmap/view.ts";
+import { createMindmap, type MindmapBack, openMindmap, VIEW_TYPE_MINDMAP } from "../mindmap/view.ts";
 import { WRITING_CSS } from "./style.ts";
 import { PromptsPanel } from "./prompt-view.ts";
 import { FocusScene } from "./scene.ts";
@@ -103,6 +103,9 @@ export class WritingView extends ItemView {
 			element: () => this.d?.element ?? null,
 			pieces: () => this.d?.pieces ?? [],
 			openPiece: (path) => this.openPiece(path),
+			maps: () => this.maps,
+			openMap: (path, timer) => openMindmap(this.plugin, path, this.leaf, { label: "주제", type: VIEW_TYPE_WRITING, state: { screen: "library", lib: "prompts" }, ...(timer ? { timer } : {}) }),
+			openMapBeside: (path) => this.openMapBeside(path),
 			rerender: () => this.rerenderPrompts(),
 		});
 	}
@@ -149,11 +152,11 @@ export class WritingView extends ItemView {
 		const onFile = (f: TAbstractFile, kind: "modify" | "create" | "delete") => {
 			const e = this.d?.element;
 			if (f instanceof TFile && this.prompts.isRecord(f.path)) {
-				if (Date.now() > this.prompts.ownUntil) void this.prompts.reread().then(() => this.rerenderPrompts(true));
+				if (Date.now() > this.prompts.ownUntil) void this.prompts.reread().then(() => this.rerenderPrompts());
 				return;
 			}
 			if (e && f instanceof TFile && f.path.startsWith(worksDir(e) + "/") && this.screen === "library" && this.lib === "works") return this.scheduleReload();
-			if (e && f instanceof TFile && f.path.startsWith(mapsDir(e) + "/")) return this.screen === "library" && this.lib === "maps" ? this.scheduleReload() : undefined;
+			if (e && f instanceof TFile && f.path.startsWith(mapsDir(e) + "/")) return this.screen === "library" && (this.lib === "maps" || this.lib === "prompts") ? this.scheduleReload() : undefined;
 			if (!e || !(f instanceof TFile) || !isPiecePath(e, f.path)) return;
 			if (kind === "modify" && this.editor && f.path === this.editor.path) void this.checkExternal(f);
 			this.scheduleReload();
@@ -194,7 +197,6 @@ export class WritingView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
-		await this.prompts.flushNotes();
 		this.scene?.destroy();
 		this.scene = null;
 		await this.editor?.flush();
@@ -244,7 +246,7 @@ export class WritingView extends ItemView {
 	}
 
 	/** The 주제 panel changed: redraw the 서재 body, or just the banner over the editor. */
-	private rerenderPrompts(external = false): void {
+	private rerenderPrompts(): void {
 		if (this.screen === "write" && this.editor) {
 			const b = this.bannerEl;
 			if (!b) return;
@@ -254,9 +256,22 @@ export class WritingView extends ItemView {
 			return;
 		}
 		if (this.screen !== "library" || this.lib !== "prompts") return;
-		// Typing in a 준비 box: an outside change must not pull the text from under the cursor.
-		if (external && this.contentEl.querySelector(".mlwp-prep textarea:focus")) return;
 		this.render();
+	}
+
+	/** A mind map in the pane beside this one (the one already open there, else a new split); the writing keeps the focus. */
+	private async openMapBeside(path: string): Promise<void> {
+		const ws = this.app.workspace;
+		let found: WorkspaceLeaf | null = null;
+		ws.iterateRootLeaves((l) => {
+			if (!found && l !== this.leaf && l.view.getViewType() === VIEW_TYPE_MINDMAP && (l.view as unknown as { file?: TFile | null }).file?.path === path) found = l;
+		});
+		if (found) {
+			await ws.revealLeaf(found);
+			return;
+		}
+		const leaf = ws.createLeafBySplit(this.leaf, "vertical");
+		await leaf.setViewState({ type: VIEW_TYPE_MINDMAP, state: { file: path }, active: false });
 	}
 
 	remountEditor(): void {
@@ -394,7 +409,6 @@ export class WritingView extends ItemView {
 			setIcon(b.createSpan({ cls: "mlw-ic" }), icon);
 			b.appendText(label);
 			b.addEventListener("click", async () => {
-				await this.prompts.flushNotes();
 				this.lib = m;
 				if (m === "prompts") await this.prompts.load();
 				this.render();

@@ -10,6 +10,8 @@ import { type Layout, newMindmapText } from "./model.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
 import { writingElement } from "../writing/store.ts";
 import { focusBackgroundUrl } from "../writing/focus-env.ts";
+import { clock, secondsLeft } from "../writing/prompt-model.ts";
+import { bell } from "../writing/bell.ts";
 
 export const VIEW_TYPE_MINDMAP = "mylogs-mindmap";
 
@@ -18,6 +20,8 @@ export interface MindmapBack {
 	label: string;
 	type: string;
 	state: Record<string, unknown>;
+	/** 글쓰기 주제의 준비 시간: the clock keeps running in the toolbar while the map is drawn. */
+	timer?: { label: string; start: string; limit: number };
 }
 
 /** Leaves the user switched to markdown (path they did it for). */
@@ -28,6 +32,8 @@ export class MindmapView extends TextFileView {
 	private back: MindmapBack | null = null;
 	/** The 글쓰기 element: its `99 작업실/배경/` holds the 설원 · 별밤 · 비 pictures. */
 	private element: FlywheelElement | null = null;
+	private clockEl: HTMLElement | null = null;
+	private lastLeft: number | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -57,12 +63,29 @@ export class MindmapView extends TextFileView {
 				if (leaf && leaf !== this.leaf && leaf.getRoot() === this.leaf.getRoot()) this.editor?.sleep();
 			}),
 		);
+		this.registerInterval(window.setInterval(() => this.tick(), 1000));
 		void writingElement(this.plugin)
 			.then((e) => {
 				this.element = e;
 				this.editor?.refreshBackground();
 			})
 			.catch(() => undefined);
+	}
+
+	/** The 준비 clock (when opened from a 글쓰기 주제): rings once when time is up, then counts the overtime. */
+	private tick(): void {
+		const t = this.back?.timer;
+		const el = this.clockEl;
+		if (!t || !el || !el.isConnected) return;
+		const left = secondsLeft(t.start, t.limit, Date.now());
+		el.setText(`${t.label} ${clock(left)}`);
+		el.toggleClass("is-over", left < 0);
+		el.toggleClass("is-near", left >= 0 && left <= 60);
+		if (this.lastLeft !== null && this.lastLeft > 0 && left <= 0) {
+			bell();
+			new Notice(`${t.label} 시간이 끝났어요. 이제 써 볼까요?`);
+		}
+		this.lastLeft = left;
 	}
 
 	async onClose(): Promise<void> {
@@ -97,6 +120,9 @@ export class MindmapView extends TextFileView {
 	async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		const b = (state as { back?: MindmapBack } | null)?.back;
 		this.back = b && typeof b.type === "string" && typeof b.label === "string" ? b : null;
+		const t = this.back?.timer;
+		if (t && (typeof t.start !== "string" || typeof t.limit !== "number" || typeof t.label !== "string")) delete this.back!.timer;
+		this.lastLeft = null;
 		await super.setState(state, result);
 	}
 
@@ -132,6 +158,10 @@ export class MindmapView extends TextFileView {
 						setIcon(b.createSpan({ cls: "mlmm-ic" }), "arrow-left");
 						b.appendText(this.back.label);
 						b.addEventListener("click", () => void this.goBack());
+						if (this.back.timer) {
+							this.clockEl = bar.createSpan({ cls: "mlmm-clock" });
+							this.tick();
+						}
 					},
 					moreMenu: (m) => {
 						m.addItem((i) => i.setTitle("마크다운으로 보기").setIcon("file-text").onClick(() => void this.asMarkdown()));

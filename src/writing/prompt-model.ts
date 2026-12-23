@@ -21,19 +21,19 @@
  *   - write_start:: 2026-01-09T21:12
  *   - done:: 2026-01-09T21:52
  *   - piece:: [[12 Flywheel/글쓰기/02 산출물/2026-01-09 제목]]
+ *   - map:: [[12 Flywheel/글쓰기/02 산출물/마인드맵/2026-01-09 주제]]   준비 때 그린 마인드맵
  *
- *   ### 내 입장               준비 메모 (사용자가 쓴 그대로)
- *   …
- *   ### 개요
+ *   ### 개요                  예전 준비 메모 (0.75 — 지금은 마인드맵으로 준비해요. 남은 메모는 그대로 보여요)
  *   …
  *
- * The plugin writes topics, times and the link; the 준비 메모 is the user's own text, kept as typed
+ * The plugin writes topics, times and the links; old 준비 메모 are the user's own text, kept as typed
  * (a line starting with `#` is stored with a leading `\` so it cannot become a heading).
  */
 
 import { parseFrontmatterText, valueToString } from "../pinboard/model.ts";
 import { pad2, toIsoDate } from "../parser.ts";
 import { type Genre, genreOf, GENRES } from "./prompt-bank.ts";
+import { newMindmapText, setFmRaw, yamlScalar } from "../mindmap/model.ts";
 
 export const PROMPTS_FILE = "99 작업실/주제 기록.md";
 export const DEFAULT_PREP_MIN = 10;
@@ -61,6 +61,8 @@ export interface PromptDay {
 	done: string;
 	/** Link target inside `[[ ]]` (no alias), "" when no piece yet. */
 	piece: string;
+	/** The day's mind map, link target inside `[[ ]]` (no alias), "" when none yet. */
+	map: string;
 	notes: PromptNote[];
 }
 
@@ -79,7 +81,7 @@ export function emptyRecord(): PromptRecord {
 }
 
 export function newDay(date: string, topic: string, genre: Genre, source: "builtin" | "ai"): PromptDay {
-	return { date, topic, genre, source, swapped: "", prepStart: "", writeStart: "", done: "", piece: "", notes: [] };
+	return { date, topic, genre, source, swapped: "", prepStart: "", writeStart: "", done: "", piece: "", map: "", notes: [] };
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -87,6 +89,9 @@ const minutes = (v: unknown, d: number) => {
 	const n = Number(valueToString(v));
 	return Number.isFinite(n) && n >= 1 && n <= 600 ? Math.round(n) : d;
 };
+
+/** `[[target|alias]]` → `target` ("" when no link). */
+const linkTarget = (v: string) => /\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/.exec(v)?.[1].trim() ?? "";
 
 const FIELD_RE = /^- ([a-z_]+)::\s?(.*)$/;
 const QUEUE_RE = /^- (.+?)(?:\s+\(genre::\s*([a-z]+)\))?\s*$/;
@@ -167,11 +172,12 @@ export function parseRecord(text: string): PromptRecord {
 			case "done":
 				day.done = v;
 				break;
-			case "piece": {
-				const m = /\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/.exec(v);
-				day.piece = m ? m[1].trim() : "";
+			case "piece":
+				day.piece = linkTarget(v);
 				break;
-			}
+			case "map":
+				day.map = linkTarget(v);
+				break;
 		}
 	}
 	endNote();
@@ -190,7 +196,7 @@ export function serializeRecord(rec: PromptRecord, now: Date): string {
 		"---",
 		"# 글쓰기 주제",
 		"",
-		"글쓰기 서재 「주제」가 쓰는 파일이에요. 하루에 주제 하나, 준비 메모, 쓴 글이 남아요.",
+		"글쓰기 서재 「주제」가 쓰는 파일이에요. 하루에 주제 하나, 준비 때 그린 마인드맵, 쓴 글이 남아요.",
 		"",
 		`## ${QUEUE_H}`,
 		"",
@@ -206,6 +212,7 @@ export function serializeRecord(rec: PromptRecord, now: Date): string {
 		if (d.writeStart) out.push(`- write_start:: ${d.writeStart}`);
 		if (d.done) out.push(`- done:: ${d.done}`);
 		if (d.piece) out.push(`- piece:: [[${d.piece}]]`);
+		if (d.map) out.push(`- map:: [[${d.map}]]`);
 		out.push("");
 		for (const n of d.notes) {
 			const text = n.text.replace(/\r\n/g, "\n").replace(/\s+$/, "");
@@ -219,6 +226,23 @@ export function serializeRecord(rec: PromptRecord, now: Date): string {
 }
 
 // ───────────────────────── days ─────────────────────────
+
+/** File name (no extension) of a day's mind map: `2026-01-09 주제` (characters a file name can't hold become spaces). */
+export function mapFileName(d: Pick<PromptDay, "date" | "topic">): string {
+	const t = d.topic.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+	const short = t.length > 40 ? `${t.slice(0, 40).trim()}…` : t;
+	return `${d.date} ${short || "주제"}`.trim();
+}
+
+/** A new mind map for the day: the topic in the center, and `prompt` · `prompt_date` so it still knows its day if the link breaks. */
+export function dayMapText(d: Pick<PromptDay, "date" | "topic">, now: Date): string {
+	const text = newMindmapText(oneLine(d.topic), now);
+	const end = text.indexOf("\n---\n", 4) + 5;
+	let head = text.slice(0, end);
+	head = setFmRaw(head, "prompt", yamlScalar(oneLine(d.topic)));
+	head = setFmRaw(head, "prompt_date", d.date);
+	return head + text.slice(end);
+}
 
 export function dayState(d: PromptDay): DayState {
 	if (d.done) return "done";

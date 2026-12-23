@@ -6,8 +6,8 @@
 import { normalizePath, TFile, TFolder, type App } from "obsidian";
 import type { FlywheelElement } from "../flywheel/model.ts";
 import { generatePrompt } from "./prompt-bank.ts";
-import { emptyRecord, findDay, newDay, parseRecord, PROMPTS_FILE, type PromptDay, type PromptNote, type PromptRecord, type QueuedPrompt, recentTopics, serializeRecord, stampSec } from "./prompt-model.ts";
-import { createPiece } from "./store.ts";
+import { dayMapText, emptyRecord, findDay, mapFileName, newDay, parseRecord, PROMPTS_FILE, type PromptDay, type PromptNote, type PromptRecord, type QueuedPrompt, recentTopics, serializeRecord, stampSec } from "./prompt-model.ts";
+import { createPiece, mapsDir } from "./store.ts";
 
 export const recordPath = (e: FlywheelElement) => normalizePath(`${e.folder}/${PROMPTS_FILE}`);
 
@@ -81,6 +81,8 @@ export async function swapDay(app: App, e: FlywheelElement, date: string): Promi
 		d.source = n.source;
 		d.notes = [];
 		d.prepStart = "";
+		// The map drawn for the old topic stays in 서재 「마인드맵」; the new topic gets its own.
+		d.map = "";
 		return true;
 	});
 }
@@ -165,4 +167,44 @@ export async function dropQueued(app: App, e: FlywheelElement, topic: string): P
 export function pieceOf(app: App, e: FlywheelElement, d: PromptDay): TFile | null {
 	if (!d.piece) return null;
 	return app.metadataCache.getFirstLinkpathDest(d.piece, recordPath(e));
+}
+
+/** The day's mind map, if it still exists. A broken link falls back to the map that says it is this day's. */
+export function mapOf(app: App, e: FlywheelElement, d: PromptDay): TFile | null {
+	if (d.map) {
+		const f = app.metadataCache.getFirstLinkpathDest(d.map, recordPath(e));
+		if (f) return f;
+	}
+	const dir = mapsDir(e) + "/";
+	for (const f of app.vault.getMarkdownFiles()) {
+		if (!f.path.startsWith(dir)) continue;
+		const fm = app.metadataCache.getFileCache(f)?.frontmatter;
+		if (fm && String(fm["prompt_date"] ?? "") === d.date && String(fm["prompt"] ?? "").trim() === d.topic.trim()) return f;
+	}
+	return null;
+}
+
+/** The day's mind map: the one already drawn, or a new one with the topic in the center. Returns its path. */
+export async function ensureDayMap(app: App, e: FlywheelElement, date: string, now = new Date()): Promise<string> {
+	const rec = await loadRecord(app, e);
+	const d = findDay(rec, date);
+	if (!d) throw new Error("오늘 주제를 찾지 못했어요.");
+	let file = mapOf(app, e, d);
+	if (!file) {
+		const dir = mapsDir(e);
+		await ensureFolder(app, dir);
+		const base = mapFileName(d);
+		let path = normalizePath(`${dir}/${base}.md`);
+		for (let n = 2; app.vault.getAbstractFileByPath(path); n++) path = normalizePath(`${dir}/${base} ${n}.md`);
+		file = await app.vault.create(path, dayMapText(d, now));
+	}
+	const link = file.path.replace(/\.md$/, "");
+	if (d.map !== link)
+		await updateRecord(app, e, (r) => {
+			const x = findDay(r, date);
+			if (!x || x.map === link) return false;
+			x.map = link;
+			return true;
+		});
+	return file.path;
 }

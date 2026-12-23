@@ -791,5 +791,8 @@ export const MINDMAP_CSS = `
 .mlmm-kbd { font-family: var(--font-monospace); color: #6b6158; white-space: nowrap; }
 .mlmm .mlmm-back { display: inline-flex; align-items: center; gap: 5px; background: rgba(255,250,240,.82) !important; box-shadow: 0 3px 12px rgba(0,0,0,.12) !important; border: 1.5px solid rgba(31,27,22,.85); color: #1f1b16 !important; padding: 5px 11px; height: auto; font-size: .86em; border-radius: 12px; cursor: pointer; backdrop-filter: blur(6px); }
 .mlmm .mlmm-back:hover { background: #fffaf0 !important; }
+.mlmm-clock { margin-left: 8px; padding: 5px 11px; border-radius: 12px; background: rgba(255,250,240,.82); border: 1.5px solid rgba(31,27,22,.85); color: #1f1b16; font-family: var(--font-monospace); font-size: .86em; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; backdrop-filter: blur(6px); transition: color .3s; }
+.mlmm-clock.is-near { color: #c2782a; }
+.mlmm-clock.is-over { color: #c0392b; }
 .mlmm-title { font-weight: 700; padding: 5px 12px; border-radius: 12px; background: rgba(255,250,240,.82); border: 1.5px solid rgba(31,27,22,.85); color: #1f1b16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; font-family: var(--mlmm-font); }
 `;

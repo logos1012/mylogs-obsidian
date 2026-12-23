@@ -1,7 +1,7 @@
 /**
  * 글쓰기 주제 — the built-in topic generator (pure, unit-tested). Works offline, always.
  *
- * Five 갈래 (genres), each with its own 준비 questions. A topic comes from a curated bank or from a
+ * Five 갈래 (genres). A topic comes from a curated bank or from a
  * template filled with words (thousands of combinations). The pick is deterministic for a seed
  * (the date, `2026-01-09`; the day's swap is `2026-01-09#2`), so two devices that open the same
  * day before the record syncs get the same topic.
@@ -15,8 +15,6 @@ export interface GenreDef {
 	label: string;
 	/** One line under the topic: what kind of writing this asks for. */
 	hint: string;
-	/** 준비 questions (the 개요 box comes after them for every genre). */
-	prep: { label: string; ask: string }[];
 }
 
 export const GENRE_DEFS: Record<Genre, GenreDef> = {
@@ -24,60 +22,28 @@ export const GENRE_DEFS: Record<Genre, GenreDef> = {
 		id: "essay",
 		label: "에세이",
 		hint: "내 경험에서 출발해 생각까지 가는 글",
-		prep: [
-			{ label: "떠오르는 장면", ask: "이 주제를 들었을 때 가장 먼저 떠오른 장면 하나. 언제, 어디서, 누구와?" },
-			{ label: "그때의 마음", ask: "그 장면 속 나는 무엇을 느꼈고, 무엇을 몰랐나?" },
-			{ label: "지금 다시 보면", ask: "시간이 지나 지금은 어떻게 보이나? 달라진 것은?" },
-			{ label: "한 줄로", ask: "이 글이 결국 하고 싶은 말을 한 문장으로." },
-		],
 	},
 	opinion: {
 		id: "opinion",
 		label: "생각",
 		hint: "입장을 정하고 근거로 설득하는 글",
-		prep: [
-			{ label: "내 입장", ask: "나는 어느 쪽인가? 망설여진다면 왜?" },
-			{ label: "근거", ask: "그렇게 생각하는 이유 두 가지. 가능하면 겪은 일 하나를 붙여서." },
-			{ label: "반대 생각", ask: "가장 그럴듯한 반론은? 그 반론에 나는 뭐라고 답하나?" },
-			{ label: "한 줄 결론", ask: "읽는 사람이 기억했으면 하는 한 문장." },
-		],
 	},
 	scene: {
 		id: "scene",
 		label: "묘사",
 		hint: "설명하지 말고 보여 주는 글",
-		prep: [
-			{ label: "무엇을 보여 줄까", ask: "이 장면의 중심에 놓을 것 하나(사람 · 사물 · 빛)." },
-			{ label: "감각", ask: "보이는 것 말고 들리는 것 · 냄새 · 촉감 중 둘." },
-			{ label: "작은 디테일", ask: "남들이 지나칠 만한, 그러나 진짜처럼 만드는 디테일 하나." },
-			{ label: "남길 인상", ask: "다 읽은 사람에게 남을 기분을 한 단어로." },
-		],
 	},
 	fiction: {
 		id: "fiction",
 		label: "상상",
 		hint: "설정 하나로 짧은 이야기를 만드는 글",
-		prep: [
-			{ label: "설정", ask: "이 세계의 규칙을 한 줄로." },
-			{ label: "인물", ask: "누구의 이야기인가? 그 사람이 원하는 것은?" },
-			{ label: "전환", ask: "무엇이 일어나 이야기가 꺾이나?" },
-			{ label: "마지막 장면", ask: "끝나는 장면을 미리 한 컷으로." },
-		],
 	},
 	letter: {
 		id: "letter",
 		label: "편지",
 		hint: "한 사람(또는 무언가)에게 건네는 글",
-		prep: [
-			{ label: "받는 이", ask: "구체적으로 누구(무엇)에게? 그와 나의 거리는?" },
-			{ label: "꼭 할 말", ask: "이 편지가 아니면 끝내 못 할 말 하나." },
-			{ label: "함께 떠올릴 기억", ask: "둘만 아는 장면 하나." },
-			{ label: "맺는 말", ask: "마지막 문장을 어떻게 닫을까?" },
-		],
 	},
 };
-
-export const OUTLINE_LABEL = "개요";
 
 /** Genre from a stored value (id or label); unknown → essay. */
 export function genreOf(v: string): Genre {
