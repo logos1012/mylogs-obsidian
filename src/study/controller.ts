@@ -111,6 +111,7 @@ export class StudyController {
 			open: new Set(),
 			checked: new Set(),
 			tocClosed: new Set(),
+			tocMode: "doc",
 			doc: null,
 			spy: { item: null, sec: null },
 			scope: "this",
@@ -1527,6 +1528,10 @@ export class StudyController {
 				self.renderTocOnly();
 			},
 			tocOpen: (n) => self.tocOpen(n),
+			setTocMode: (mode) => {
+				self.s.tocMode = mode;
+				self.renderLeft();
+			},
 			setTab: (t) => {
 				const d = self.s.doc;
 				if (!d) return;

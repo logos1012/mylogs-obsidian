@@ -84,6 +84,8 @@ export interface UiState {
 	open: Set<string>;
 	checked: Set<string>;
 	tocClosed: Set<string>;
+	/** Left panel 목차: the open source's own sections, or the notebook's whole 지식 체계. */
+	tocMode: "doc" | "map";
 	doc: DocState | null;
 	/** What the reader is looking at now (updated by scrolling). */
 	spy: { item: string | null; sec: string | null };
@@ -137,6 +139,7 @@ export interface Handlers {
 	moveSource(path: string, folder: string): void;
 	// toc
 	tocToggle(key: string): void;
+	setTocMode(mode: "doc" | "map"): void;
 	tocOpen(n: MapNode): void;
 	// doc
 	setTab(t: DocTab): void;
@@ -503,7 +506,10 @@ export function renderLeft(el: HTMLElement, s: UiState, h: Handlers): void {
 	// 목차
 	const tw = div(split, "mst-tocwrap");
 	const th = div(tw, "mst-shead");
-	span(th, "mst-shead-t is-static", "목차 · 지식 체계");
+	const tabs = div(th, "mst-vtabs is-sm mst-toctabs");
+	for (const [mode, label] of [["doc", "이 소스 목차"], ["map", "전체 지식 체계"]] as const) {
+		btn(tabs, h, "", `mst-vtab${s.tocMode === mode ? " is-on" : ""}`, label, "", () => h.setTocMode(mode));
+	}
 	div(th, "mst-grow");
 	iconBtn(th, h, "file-text", "지식 체계도 파일 열기", () => h.openMapFile(), "is-sm");
 	const tb = div(tw, "mst-pbody mst-toc");
@@ -555,45 +561,76 @@ function hlCountFor(s: UiState, n: MapNode): number {
 }
 
 export function renderToc(host: HTMLElement, s: UiState, h: Handlers): void {
+	const top = host.scrollTop;
 	host.replaceChildren();
+	if (s.tocMode === "map") renderMapToc(host, s, h);
+	else renderDocToc(host, s, h);
+	host.scrollTop = top;
+	// Keep the row for what is being read in sight (the list is rebuilt on every change).
+	const on = host.querySelector<HTMLElement>(".mst-trow.is-on");
+	if (!on) return;
+	const row = on.getBoundingClientRect();
+	const box = host.getBoundingClientRect();
+	if (row.top < box.top) host.scrollTop -= box.top - row.top + 8;
+	else if (row.bottom > box.bottom) host.scrollTop += row.bottom - box.bottom + 8;
+}
+
+/** The open source's own 목차: the sections of its 정리본. */
+function renderDocToc(host: HTMLElement, s: UiState, h: Handlers): void {
+	const d = s.doc;
+	if (!d) return void div(host, "mst-troot", "소스를 고르면 그 소스의 목차가 여기에 나타나요.");
+	div(host, "mst-troot mst-ttitle", d.note.title || d.name);
+	if (!d.note.sections.length) return void div(host, "mst-troot", "이 소스는 아직 정리 전이라 목차가 없어요.");
+	d.note.sections.forEach((sec, i) => {
+		const row = div(host, `mst-trow${s.spy.sec === sec.id ? " is-on" : ""}`);
+		row.style.paddingLeft = "12px";
+		span(row, "mst-tnum", `${i + 1}`);
+		// The heading text can carry its own number and time range: "3. 제목 · 02:00 ~ 05:00".
+		span(row, "mst-tt", sec.title.replace(/^\d+\.\s*/, "").replace(/\s·\s[^·]*\d[^·]*$/, ""));
+		const ids = new Set([sec.id, ...sec.items.map((x) => x.id)]);
+		const c = d.hls.filter((x) => ids.has(x.anchor)).length;
+		if (c) span(row, "mst-bd", `주석 ${c}`);
+		row.addEventListener("click", () => h.openSource(d.path, "sum", sec.id));
+	});
+}
+
+/** The notebook's whole 지식 체계. Groups under the top level start closed unless they hold the open source. */
+function renderMapToc(host: HTMLElement, s: UiState, h: Handlers): void {
 	const map = s.nb?.map;
 	const d = s.doc;
-	const act = map && d ? activeNode(map.nodes, d.name, [s.spy.item ?? "", s.spy.sec ?? ""].filter(Boolean), anchorOrder(d.note)) : null;
-	const actPath = new Set(act ? [...act.path, act.node].map((n) => n) : []);
-	if (map && map.nodes.length) {
-		div(host, "mst-troot", `${map.title || s.nb?.info.title || ""} · 전체 구성`);
-		const walk = (nodes: MapNode[], depth: number, path: MapNode[]) => {
-			for (const n of nodes) {
-				const key = tocKey(path, n);
-				const has = n.children.length > 0;
-				const closed = s.tocClosed.has(key);
-				const isAct = act?.node === n;
-				const dim = !!n.src && (s.statusOf(n.src) ?? "") !== STATUS_DONE;
-				const row = div(host, `mst-trow${has ? " is-grp" : ""}${isAct ? " is-on" : ""}${has && actPath.has(n) ? " is-path" : ""}${dim ? " is-dim" : ""}`);
-				row.style.paddingLeft = `${6 + depth * 16}px`;
-				const chev = span(row, "mst-tchev");
-				if (has) h.icon(chev, closed ? "chevron-right" : "chevron-down");
-				span(row, "mst-tt", n.title);
-				const c = hlCountFor(s, n);
-				if (c) span(row, "mst-bd", `주석 ${c}`);
-				if (dim && n.src) span(row, "mst-pd", "정리 전");
-				row.addEventListener("click", () => (has ? h.tocToggle(key) : h.tocOpen(n)));
-				if (has && !closed) walk(n.children, depth + 1, [...path, n]);
+	if (!map || !map.nodes.length) return void div(host, "mst-troot", "정리된 소스가 생기면 지식 체계가 여기에 나타나요.");
+	const act = d ? activeNode(map.nodes, d.name, [s.spy.item ?? "", s.spy.sec ?? ""].filter(Boolean), anchorOrder(d.note)) : null;
+	const actPath = new Set(act ? [...act.path, act.node] : []);
+	div(host, "mst-troot", `${map.title || s.nb?.info.title || ""} · 전체 구성`);
+	const walk = (nodes: MapNode[], depth: number, path: MapNode[]) => {
+		for (const n of nodes) {
+			const key = tocKey(path, n);
+			const has = n.children.length > 0;
+			// `tocClosed` holds what the user flipped from the default (open at the top, closed below).
+			const flipped = s.tocClosed.has(key);
+			const closed = depth === 0 || actPath.has(n) ? flipped : !flipped;
+			const isAct = act?.node === n;
+			const dim = !!n.src && (s.statusOf(n.src) ?? "") !== STATUS_DONE;
+			const row = div(host, `mst-trow${has ? " is-grp" : ""}${isAct ? " is-on" : ""}${has && actPath.has(n) ? " is-path" : ""}${dim ? " is-dim" : ""}`);
+			row.style.paddingLeft = `${6 + depth * 16}px`;
+			const chev = span(row, "mst-tchev");
+			if (has) {
+				h.icon(chev, closed ? "chevron-right" : "chevron-down");
+				chev.addEventListener("click", (e) => {
+					e.stopPropagation();
+					h.tocToggle(key);
+				});
 			}
-		};
-		walk(map.nodes, 0, []);
-	}
-	if (d && (!act || !map?.nodes.length) && d.note.sections.length) {
-		div(host, "mst-troot", `이 소스의 목차`);
-		d.note.sections.forEach((sec, i) => {
-			const row = div(host, `mst-trow${s.spy.sec === sec.id ? " is-on" : ""}`);
-			row.style.paddingLeft = "6px";
-			span(row, "mst-tchev");
-			span(row, "mst-tt", `${i + 1}. ${sec.title}`);
-			row.addEventListener("click", () => h.openSource(d.path, "sum", sec.id));
-		});
-	}
-	if (!host.childElementCount) div(host, "mst-troot", "정리된 소스가 생기면 목차가 여기에 나타나요.");
+			span(row, "mst-tt", n.title);
+			const c = hlCountFor(s, n);
+			if (c) span(row, "mst-bd", `주석 ${c}`);
+			if (dim && n.src) span(row, "mst-pd", "정리 전");
+			// A source opens on click (the arrow folds it); a plain group folds.
+			row.addEventListener("click", () => (has && !n.src ? h.tocToggle(key) : h.tocOpen(n)));
+			if (has && !closed) walk(n.children, depth + 1, [...path, n]);
+		}
+	};
+	walk(map.nodes, 0, []);
 }
 
 // ---------------------------------------------------------------------------------------------

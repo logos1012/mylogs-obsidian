@@ -101,6 +101,11 @@ export const STUDY_CSS = `
 .mst-cb.is-on, .mst-cb.is-mid { background: var(--st-acc); border-color: var(--st-acc); }
 .mst-tocwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .mst-troot { padding: 6px 14px; font-size: 12px; color: var(--st-dim); }
+.mst-troot.mst-ttitle { color: var(--st-text); font-weight: 600; line-height: 1.45; }
+.mst-tnum { min-width: 20px; flex: none; font-size: 11.5px; color: var(--st-dim); text-align: right; margin-right: 4px; }
+.mst-trow.is-on .mst-tnum { color: var(--st-acc); }
+.mst-toctabs.mst-vtabs { margin-left: -6px; }
+.mst .mst-toctabs .mst-vtab { height: 24px; padding: 0 9px; font-size: 12px; }
 .mst-trow { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 3px 10px 3px 6px; cursor: pointer; font-size: 13px; position: relative; }
 .mst-trow:hover { background: var(--st-hover); }
 .mst-trow.is-grp { font-weight: 550; color: var(--st-muted); }
