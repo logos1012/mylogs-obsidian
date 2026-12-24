@@ -29,12 +29,32 @@ export interface Zip {
 	read(name: string): Promise<string | null>;
 }
 
-async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
+async function inflateRaw(data: Uint8Array, max: number): Promise<Uint8Array> {
 	const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-	return new Uint8Array(await new Response(stream).arrayBuffer());
+	if (max === Infinity) return new Uint8Array(await new Response(stream).arrayBuffer());
+	const reader = stream.getReader();
+	const parts: Uint8Array[] = [];
+	let n = 0;
+	for (let r = await reader.read(); !r.done; r = await reader.read()) {
+		parts.push(r.value);
+		n += r.value.length;
+		if (n >= max) {
+			await reader.cancel().catch(() => undefined);
+			break;
+		}
+	}
+	const out = new Uint8Array(Math.min(n, max));
+	let at = 0;
+	for (const p of parts) {
+		const p2 = p.subarray(0, out.length - at);
+		out.set(p2, at);
+		at += p2.length;
+	}
+	return out;
 }
 
-export function openZip(buf: ArrayBuffer | Uint8Array): Zip {
+/** `budget`: bytes unpacked at most, all reads together; what is over it is cut off. */
+export function openZip(buf: ArrayBuffer | Uint8Array, budget = Infinity): Zip {
 	const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
 	const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
 	let eocd = -1;
@@ -69,8 +89,9 @@ export function openZip(buf: ArrayBuffer | Uint8Array): Zip {
 			if (dv.getUint32(e.offset, true) !== 0x04034b50) throw new Error("zip 항목을 읽지 못했어요.");
 			const start = e.offset + 30 + dv.getUint16(e.offset + 26, true) + dv.getUint16(e.offset + 28, true);
 			const raw = u8.subarray(start, start + e.size);
-			const bytes = e.method === 0 ? raw : e.method === 8 ? await inflateRaw(raw) : null;
+			const bytes = e.method === 0 ? raw.subarray(0, Math.min(raw.length, budget)) : e.method === 8 ? await inflateRaw(raw, budget) : null;
 			if (!bytes) throw new Error("지원하지 않는 압축 방식이에요.");
+			budget -= bytes.length;
 			return dec.decode(bytes);
 		},
 	};
@@ -471,8 +492,8 @@ export const extOf = (name: string) => (name.split(".").pop() ?? "").toLowerCase
 export const kindOfFile = (name: string): SourceKind | null => FILE_KINDS[extOf(name)] ?? null;
 export const baseName = (name: string) => name.replace(/\.[^.]+$/, "");
 
-/** Extract blocks from a file's bytes. PDF is read by `./pdf.ts` (needs Obsidian's pdf.js). */
-export async function importFile(name: string, data: ArrayBuffer): Promise<ImportResult> {
+/** Extract blocks from a file's bytes. PDF is read by `./pdf.ts` (needs Obsidian's pdf.js). `budget`: see `openZip`. */
+export async function importFile(name: string, data: ArrayBuffer, budget = Infinity): Promise<ImportResult> {
 	const kind = kindOfFile(name);
 	const notes: string[] = [];
 	const done = (blocks: RawInput[], check = false): ImportResult => {
@@ -486,15 +507,15 @@ export async function importFile(name: string, data: ArrayBuffer): Promise<Impor
 	};
 	switch (kind) {
 		case "docx": {
-			const zip = openZip(data);
+			const zip = openZip(data, budget);
 			return done(docxBlocks((await zip.read("word/document.xml")) ?? ""));
 		}
 		case "pptx":
-			return done(await pptxBlocks(openZip(data)));
+			return done(await pptxBlocks(openZip(data, budget)));
 		case "xlsx":
-			return done(await xlsxBlocks(openZip(data), notes));
+			return done(await xlsxBlocks(openZip(data, budget), notes));
 		case "hwpx": {
-			const zip = openZip(data);
+			const zip = openZip(data, budget);
 			const secs = zip.names.filter((n) => /^Contents\/section\d+\.xml$/i.test(n)).sort(natural);
 			const xml: string[] = [];
 			for (const s of secs) xml.push((await zip.read(s)) ?? "");

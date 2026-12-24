@@ -17,8 +17,9 @@ import { headPrivate, isS3Ready, mimeOf, presignGet, putPrivate, type S3Config, 
 import { FileReadError, orCancel, putPrivateLarge, SizeCheckError, UploadCancelled } from "../studio/s3-multipart.ts";
 import { obsidianSend, s3Config } from "../studio/settings.ts";
 import type { ProjectsHost } from "./actions.ts";
-import { addFolder, addMaterials, cleanFolderName, dispositionFor, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_PREFIX, MAX_BYTES, moveMaterial, newMaterial, ONE_SHOT_BYTES, readFolders, readMaterials, removeFolder, renameFolder } from "./materials.ts";
+import { addFolder, addMaterials, cleanFolderName, dispositionFor, dropEmptyFolder, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_PREFIX, MAX_BYTES, moveMaterial, newMaterial, ONE_SHOT_BYTES, readFolders, readMaterials, removeFolder, renameFolder } from "./materials.ts";
 import type { MaterialsOwner } from "./materials-owner.ts";
+import { isPlace } from "./materials-places.ts";
 
 export const NEED_KEYS = "S3 버킷·리전·키가 필요해요. 설정 › 콘텐츠 스튜디오에서 넣어 주세요.";
 export const TOO_BIG = "5GB가 넘어요. 한 파일에 5GB까지 넣을 수 있어요.";
@@ -39,7 +40,7 @@ export interface MaterialDeps {
 	parallel(): number;
 }
 
-const realDeps: MaterialDeps = {
+export const realDeps: MaterialDeps = {
 	send: obsidianSend,
 	config: s3Config,
 	now: () => new Date(),
@@ -96,7 +97,7 @@ export function materialsState(host: ProjectsHost, id: string): MaterialsState {
 	return st;
 }
 
-const changed = (st: MaterialsState) => [...st.listeners].forEach((fn) => fn());
+export const changed = (st: MaterialsState) => [...st.listeners].forEach((fn) => fn());
 
 function setStep(st: MaterialsState, step: string, percent: number | null, canCancel: boolean): void {
 	Object.assign(st, { step, percent, canCancel });
@@ -111,7 +112,8 @@ export function cancelUploads(host: ProjectsHost, id: string): void {
 	stop.abort();
 }
 
-const UNLOAD = "unload";
+/** The reason of an abort that is not the user's. */
+export const UNLOAD = "unload";
 /** The plugin is being turned off. */
 export function stopUploads(app: App): void {
 	states.get(app)?.forEach((st) => st.stop.abort(UNLOAD));
@@ -213,7 +215,7 @@ async function flush(host: ProjectsHost, o: MaterialsOwner, st: MaterialsState, 
 	const items = [...st.pending];
 	if (!items.length) return true;
 	try {
-		await editNote(host, o, d, (text, day) => addMaterials(text, items, day));
+		await editNote(host, o, d, (text, day) => addMaterials(text, items, day, o.places ? isPlace : undefined));
 	} catch {
 		return false;
 	}
@@ -224,8 +226,9 @@ async function flush(host: ProjectsHost, o: MaterialsOwner, st: MaterialsState, 
 
 // ───────────────────────── actions ─────────────────────────
 
-/** Upload files one by one, into `folder` when it is still there at the end ("" = in no folder). One that fails is listed in `problems`; the others stay. Returns how many are in the note. */
-export function uploadMaterials(host: ProjectsHost, o: MaterialsOwner, files: File[], folder = "", deps: Partial<MaterialDeps> = {}): Promise<number> {
+/** Upload files one by one, into `folder` when it is still there at the end ("" = in no folder). One that fails is listed in `problems`; the others stay. Returns how many are in the note.
+ * `sort`: a file for no folder is marked 「정리 전」, and handed over once its line is in the note. */
+export function uploadMaterials(host: ProjectsHost, o: MaterialsOwner, files: File[], folder = "", deps: Partial<MaterialDeps> = {}, sort?: (m: Material, f: File) => void): Promise<number> {
 	const d = { ...realDeps, ...deps };
 	const st = materialsState(host, o.key);
 	if (!st.running) st.problems = [];
@@ -269,7 +272,7 @@ export function uploadMaterials(host: ProjectsHost, o: MaterialsOwner, files: Fi
 			}
 			let m: Material;
 			try {
-				m = newMaterial({ dir: o.dir(), folder, name: f.name, size: body?.byteLength ?? f.size, bucket: c.bucket, now: d.now(), random: d.random() });
+				m = newMaterial({ dir: o.dir(), folder, wait: !!sort && !folder, name: f.name, size: body?.byteLength ?? f.size, bucket: c.bucket, now: d.now(), random: d.random() });
 			} catch (e) {
 				failAll(i, e instanceof Error ? e.message : String(e));
 				break;
@@ -309,7 +312,10 @@ export function uploadMaterials(host: ProjectsHost, o: MaterialsOwner, files: Fi
 			// Turned off in the last moment: the next start offers 「다시 적기」.
 			if (signal.reason === UNLOAD) break;
 			const before = st.pending.length;
-			if (await flush(host, o, st, d)) done += before - st.pending.length;
+			if (await flush(host, o, st, d)) {
+				done += before - st.pending.length;
+				if (m.wait) sort?.(m, f);
+			}
 		}
 		return done;
 	});
@@ -344,15 +350,26 @@ export async function openMaterial(host: ProjectsHost, m: Material, deps: Partia
 }
 
 type Edit = Partial<MaterialDeps>;
-const edit = (host: ProjectsHost, o: MaterialsOwner, deps: Edit, plan: (text: string, today: string) => string | null) => editNote(host, o, { ...realDeps, ...deps }, plan);
+const tidy = (o: MaterialsOwner, folder?: string) => !!o.places && !!folder && isPlace(folder);
+export const edit = (host: ProjectsHost, o: MaterialsOwner, deps: Edit, plan: (text: string, today: string) => string | null) => editNote(host, o, { ...realDeps, ...deps }, plan);
 
 /** 「목록에서 빼기」: the note line only. The S3 file stays. */
-export const removeMaterial = (host: ProjectsHost, o: MaterialsOwner, m: MaterialLine, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => dropMaterial(text, m, day));
+export const removeMaterial = (host: ProjectsHost, o: MaterialsOwner, m: MaterialLine, deps: Edit = {}): Promise<void> =>
+	edit(host, o, deps, (text, day) => {
+		const after = dropMaterial(text, m, day);
+		return after === null || !tidy(o, m.folder) ? after : dropEmptyFolder(after, m.folder!, day);
+	});
 
 // Folders: the note only, never S3. They do not wait for an upload that is running.
 
 /** `create`: `to` is a new folder. */
-export const moveToFolder = (host: ProjectsHost, o: MaterialsOwner, m: MaterialLine, to: string, create = false, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => moveMaterial(create ? addFolder(text, to, day) : text, m, create ? cleanFolderName(to) : to, day));
+export const moveToFolder = (host: ProjectsHost, o: MaterialsOwner, m: MaterialLine, to: string, create = false, deps: Edit = {}): Promise<void> =>
+	edit(host, o, deps, (text, day) => {
+		// The heading of a numbered place is written with its first file and goes with its last one.
+		const add = create || (!!o.places && isPlace(to) && !readFolders(text).includes(to));
+		const after = moveMaterial(add ? addFolder(text, to, day) : text, m, create ? cleanFolderName(to) : to, day);
+		return after === null || !tidy(o, m.folder) ? after : dropEmptyFolder(after, m.folder!, day);
+	});
 export const createFolder = (host: ProjectsHost, o: MaterialsOwner, name: string, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => addFolder(text, name, day));
 export const changeFolderName = (host: ProjectsHost, o: MaterialsOwner, from: string, to: string, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => renameFolder(text, from, to, day));
 /** What is in it stays in the list, in no folder. */

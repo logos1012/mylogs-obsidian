@@ -113,6 +113,9 @@ export interface MyLogsSettings {
 	/** Model override ("" = the engine's default). */
 	lumiClaudeModel: string;
 	lumiCodexModel: string;
+	/** 「참고자료 AI 자동 정리」: a part of each new file goes to the AI of `lumiEngine` (or the other one). 개인 / 회사 apart. */
+	materialsAiPersonal: boolean;
+	materialsAiWork: boolean;
 	/** Study chat on the Claude API (phone · tablet, or a desktop without 루미): model id ("" = default). The key is per device (local storage). */
 	studyApiModel: string;
 	/** 루미 tabs open in the panel (restored on start); a tab's turns live in its session file. */
@@ -226,6 +229,8 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	lumiClaudePath: "",
 	lumiCodexPath: "",
 	lumiClaudeModel: "",
+	materialsAiPersonal: true,
+	materialsAiWork: true,
 	studyApiModel: "",
 	lumiCodexModel: "",
 	lumiTabs: [],
@@ -342,6 +347,20 @@ export class MyLogsSettingTab extends PluginSettingTab {
 				);
 		model("Claude 모델", "lumiClaudeModel", "예: opus, sonnet");
 		model("Codex 모델", "lumiCodexModel", "예: gpt-5.5");
+
+		new Setting(containerEl).setName("참고자료 AI 자동 정리").setHeading();
+		const sorting = (name: string, desc: string, key: "materialsAiPersonal" | "materialsAiWork") =>
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc(desc)
+				.addToggle((t) =>
+					t.setValue(s[key]).onChange(async (v) => {
+						s[key] = v;
+						await this.plugin.saveSettings();
+					}),
+				);
+		sorting("개인 자료", "참고자료에 파일을 넣으면 AI가 읽고 알맞은 자리에 넣어요. 이때 파일 이름과 내용 일부(글 2만 자까지, 그림은 그림 그대로), 프로젝트 이름과 한 줄 설명, 폴더 이름이 위에서 고른 AI 서비스(Claude는 Anthropic, Codex는 OpenAI)로 전송돼요. 고른 엔진이 안 되면 다른 하나로 보내요.", "materialsAiPersonal");
+		sorting("회사 자료", "회사 프로젝트와 회사 업무함의 자료예요. 회사 문서 내용 일부가 외부 AI 서비스로 전송되니, 보내면 안 되는 자료가 있으면 꺼 주세요. 파일 하나만 빼려면 참고자료의 ⋯에서 「AI 없이 넣기」를 쓰세요.", "materialsAiWork");
 
 		new Setting(containerEl).setName("Claude API (모바일 Study)").setHeading();
 		new Setting(containerEl)

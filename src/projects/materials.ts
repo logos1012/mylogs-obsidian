@@ -5,6 +5,9 @@
  *
  * A folder is a `## 이름` heading in that note and the lines under it; lines before the first heading are
  * in no folder. The S3 key does not know the folder, so links outlive every move and rename.
+ * In a project a folder named after a numbered place (`## 40 회의`, `## 10 자료/입찰 공고`) is that place in
+ * 「작업 자료」 (`./materials-places.ts`). A line that ends in `%%정리 전%%` waits for the AI to pick one;
+ * what the AI says about a file is one note under it: `    - AI 요약: …`.
  *
  * Pure: keys, lines and note text. Presigned addresses never come through here.
  */
@@ -30,12 +33,16 @@ export interface Material {
 	size: string;
 	/** The folder's name; "" or absent (also in values stored before folders) = in no folder. */
 	folder?: string;
+	/** `%%정리 전%%`: the AI may file it by itself. Taken away once it is filed, moved or given up on. */
+	wait?: boolean;
 }
 export interface MaterialLine extends Material {
 	/** The whole line, without its line break. */
 	raw: string;
 	/** What a person wrote after the size. */
 	memo: string;
+	/** The AI's one line, without its label (`readMaterials` only). */
+	ai?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -82,13 +89,14 @@ export function sizeLabel(bytes: number): string {
 	return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
 
-export const newMaterial = (o: { dir: string; folder?: string; name: string; size: number; bucket: string; now: Date; random: string }): Material => ({
+export const newMaterial = (o: { dir: string; folder?: string; wait?: boolean; name: string; size: number; bucket: string; now: Date; random: string }): Material => ({
 	date: isoDay(o.now),
 	name: displayName(o.name),
 	bucket: o.bucket,
 	key: materialKey(o.dir, o.name, o.now, o.random),
 	size: sizeLabel(o.size),
 	...(o.folder ? { folder: o.folder } : {}),
+	...(o.wait ? { wait: true } : {}),
 });
 
 // ───────────────────────── one line ─────────────────────────
@@ -100,8 +108,12 @@ const encodeKey = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}/._-]/gu, (c) => en
 
 const LINE_RE = /^[-*+] (\d{4}-\d{2}-\d{2}) \[((?:\\.|[^\\\]])+)\]\(s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/([^\s()<>]+)\)(?: · (\d+(?:\.\d+)?(?:B|KB|MB|GB)))?(?=\s|$)(.*)$/;
 
+/** An Obsidian comment: not shown when the note is read. */
+const WAIT = "%%정리 전%%";
+const noWait = (line: string) => line.replace(/[ \t]*%%정리 전%%/g, "");
+
 export function formatMaterial(m: Material): string {
-	return `- ${m.date} [${escapeLabel(m.name)}](s3://${m.bucket}/${encodeKey(m.key)})${m.size ? ` · ${m.size}` : ""}`;
+	return `- ${m.date} [${escapeLabel(m.name)}](s3://${m.bucket}/${encodeKey(m.key)})${m.size ? ` · ${m.size}` : ""}${m.wait ? ` ${WAIT}` : ""}`;
 }
 
 /** null for any other line, and for a link outside `private/projects/`. */
@@ -115,7 +127,8 @@ export function parseMaterial(line: string): MaterialLine | null {
 		return null;
 	}
 	if (!key.startsWith(MATERIALS_PREFIX) || !isPrivateKey(key)) return null;
-	return { date: m[1], name: unescapeLabel(m[2]), bucket: m[3], key, size: m[5] ?? "", memo: m[6].trim(), raw: line };
+	const wait = m[6].includes(WAIT);
+	return { date: m[1], name: unescapeLabel(m[2]), bucket: m[3], key, size: m[5] ?? "", memo: (wait ? noWait(m[6]) : m[6]).trim(), raw: line, ...(wait ? { wait } : {}) };
 }
 
 // ───────────────────────── the note ─────────────────────────
@@ -135,7 +148,8 @@ export function folderProblem(name: string, taken: string[]): string | null {
 	return taken.includes(n) ? "같은 이름의 폴더가 있어요. 다른 이름을 적어 주세요." : null;
 }
 
-const headLine = (name: string) => `## ${cleanFolderName(name).replace(/[\\[\]*`<>|~$#^]|%(?=%)|=(?==)/g, "\\$&")}`;
+const plain = (s: string) => s.replace(/[\\[\]*`<>|~$#^]|%(?=%)|=(?==)/g, "\\$&");
+const headLine = (name: string) => `## ${plain(cleanFolderName(name))}`;
 const headName = (s: string) => cleanFolderName(unescapeLabel(s.replace(/(^|[ \t]+)#+[ \t]*$/, "")));
 
 interface Section {
@@ -177,9 +191,11 @@ export const readFolders = (text: string): string[] => [...new Set(sectionsOf(sp
 /** Newest first; the same day keeps the later line first. */
 export function readMaterials(text: string): (MaterialLine & { folder: string })[] {
 	const lines = splitLinesKeepEol(text);
-	const all = sectionsOf(lines).flatMap((s) => lines.slice(s.from, s.to).flatMap((l) => {
+	const all = sectionsOf(lines).flatMap((s) => lines.slice(s.from, s.to).flatMap((l, i) => {
 		const m = parseMaterial(stripEol(l));
-		return m ? [{ ...m, folder: s.folder }] : [];
+		if (!m) return [];
+		const ai = aiLine(lines, s.from + i, s.to);
+		return [{ ...m, folder: s.folder, ...(ai < 0 ? {} : { ai: unescapeLabel(AI_RE.exec(stripEol(lines[ai]))![1]) }) }];
 	}));
 	return all.reverse().sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -206,6 +222,14 @@ function blockEnd(lines: string[], i: number, to: number): number {
 	}
 	return end;
 }
+
+const AI_RE = /^[ \t]+[-*+] AI 요약: (.*)$/;
+/** The AI's line under the material at `i`, or -1. */
+function aiLine(lines: string[], i: number, to: number): number {
+	for (let j = i + 1, end = blockEnd(lines, i, to); j < end; j++) if (AI_RE.test(stripEol(lines[j]))) return j;
+	return -1;
+}
+const eolAt = (l: string) => l.slice(stripEol(l).length);
 
 /** Put whole lines in at `at`, set apart by empty lines unless they go on a list. */
 function insert(lines: string[], at: number, add: string[], eol: string, onList: boolean): void {
@@ -236,10 +260,17 @@ function closeGap(lines: string[], at: number): void {
 	if (at > 0 && isBlank(lines[at - 1]) && isBlank(lines[at])) lines.splice(at, 1);
 }
 
-/** Add lines to their folders; a folder that is gone (or renamed) = in no folder. A key already there is not added twice. */
-export function addMaterials(text: string, items: Material[], today: string): string {
-	const lines = splitLinesKeepEol(text);
+/** The note with a `## folder` for `folder`, at its end when it was not there. */
+const withFolder = (text: string, folder: string, today: string) => (readFolders(text).includes(folder) ? text : addFolder(text, folder, today));
+
+/**
+ * Add lines to their folders; a folder that is gone (or renamed) = in no folder, unless `make` says it may be
+ * written again (a numbered place). A key already there is not added twice.
+ */
+export function addMaterials(text: string, items: Material[], today: string, make: (folder: string) => boolean = () => false): string {
 	const have = new Set(readMaterials(text).map((m) => m.key));
+	for (const m of items) if (m.folder && !have.has(m.key) && make(m.folder)) text = withFolder(text, m.folder, today);
+	const lines = splitLinesKeepEol(text);
 	const folders = readFolders(text);
 	const groups = new Map<string, string[]>();
 	for (const m of items) {
@@ -268,17 +299,20 @@ export function dropMaterial(text: string, m: Where, today: string): string | nu
 	const lines = splitLinesKeepEol(text);
 	const f = find(lines, m);
 	if (!f) return null;
+	const ai = aiLine(lines, f.at, f.to);
+	if (ai >= 0) lines.splice(ai, 1);
 	lines.splice(f.at, 1);
 	return done(lines, today);
 }
 
-/** Move a line and the notes indented under it. `to` "" = out of its folder. */
+/** Move a line and the notes indented under it. `to` "" = out of its folder. Moved by hand = no longer waiting for the AI. */
 export function moveMaterial(text: string, m: Where, to: string, today: string): string | null {
 	const lines = splitLinesKeepEol(text);
 	const f = find(lines, m);
 	if (!f || (to && !readFolders(text).includes(to))) return null;
 	if (to === (m.folder ?? "")) return text;
 	const block = lines.splice(f.at, blockEnd(lines, f.at, f.to) - f.at);
+	block[0] = noWait(block[0]);
 	closeGap(lines, f.at);
 	insertMaterials(lines, to, block, eolOf(text));
 	return done(lines, today);
@@ -330,6 +364,76 @@ export function removeFolder(text: string, name: string, today: string): string 
 		insert(lines, at, body, eol, last >= top.from && blockEnd(lines, last, top.to) === at && !!parseMaterial(stripEol(body[0])));
 	}
 	return withFolders(done(lines, today), folders.filter((f) => f !== name));
+}
+
+// ───────────────────────── filed by the AI ─────────────────────────
+
+/** The line of `key` in `folder`, whatever else was written on it meanwhile. */
+function findKey(lines: string[], key: string, folder: string): { at: number; to: number; m: MaterialLine } | null {
+	for (const s of sectionsOf(lines)) {
+		if (s.folder !== folder) continue;
+		for (let i = s.from; i < s.to; i++) {
+			const m = parseMaterial(stripEol(lines[i]));
+			if (m?.key === key) return { at: i, to: s.to, m };
+		}
+	}
+	return null;
+}
+
+/** Every change of 「정리 전」 on lines in no folder. Lines moved or taken out meanwhile are left alone. */
+export function setWaiting(text: string, keys: string[], on: boolean, today: string): string {
+	const lines = splitLinesKeepEol(text);
+	let n = 0;
+	for (const key of keys) {
+		const f = findKey(lines, key, "");
+		if (!f || !!f.m.wait === on) continue;
+		const l = lines[f.at];
+		lines[f.at] = on ? `${stripEol(l).trimEnd()} ${WAIT}${eolAt(l)}` : noWait(l);
+		n++;
+	}
+	return n ? done(lines, today) : text;
+}
+
+/**
+ * What the AI decided, on the newest text: only a line still in no folder and still waiting (null = the user was
+ * faster). `summary` replaces the AI's own earlier line; notes of a person are not touched. `to` "" = it stays there.
+ */
+export function fileByAi(text: string, key: string, to: string, summary: string, today: string): string | null {
+	const lines = splitLinesKeepEol(text);
+	const f = findKey(lines, key, "");
+	if (!f?.m.wait) return null;
+	const eol = eolOf(text);
+	lines[f.at] = noWait(lines[f.at]);
+	const old = aiLine(lines, f.at, f.to);
+	const last = eolAt(lines[old < 0 ? f.at : old]) || eol;
+	if (summary) {
+		if (old < 0 && !eolAt(lines[f.at])) lines[f.at] += eol;
+		lines.splice(old < 0 ? f.at + 1 : old, old < 0 ? 0 : 1, `    - AI 요약: ${plain(summary)}${last}`);
+	}
+	const next = done(lines, today);
+	if (!to) return next;
+	const m = readMaterials(next).find((x) => x.key === key && !x.folder);
+	return m ? moveMaterial(withFolder(next, to, today), m, to, today) : null;
+}
+
+/** 「되돌리기」: out of the folder the AI chose, without the AI's line, and not waiting again. */
+export function undoAi(text: string, key: string, folder: string, today: string): string | null {
+	const lines = splitLinesKeepEol(text);
+	const f = findKey(lines, key, folder);
+	if (!f) return null;
+	const ai = aiLine(lines, f.at, f.to);
+	if (ai >= 0) lines.splice(ai, 1);
+	lines[f.at] = noWait(lines[f.at]);
+	const next = done(lines, today);
+	return folder ? moveMaterial(next, { raw: stripEol(lines[f.at]), folder }, "", today) : next;
+}
+
+/** Take away the heading of `folder` when nothing at all is under it. */
+export function dropEmptyFolder(text: string, folder: string, today: string): string {
+	const lines = splitLinesKeepEol(text);
+	const own = sectionsOf(lines).filter((s) => folder && s.folder === folder);
+	if (!own.length || own.some((s) => lines.slice(s.from, s.to).some((l) => !isBlank(l)))) return text;
+	return removeFolder(text, folder, today) ?? text;
 }
 
 // ───────────────────────── opening ─────────────────────────
