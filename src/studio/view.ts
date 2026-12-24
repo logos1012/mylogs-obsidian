@@ -23,7 +23,7 @@ import { DraftScreen, renderFound } from "./draft-view.ts";
 import { aiNewsletter } from "./draft-ai.ts";
 import { draftsOfWeek, isoWeekKey, linkHits, mondayOfIso, addDaysIso, weekdaysOf, KIND_GUIDE, MAP_TRACKS, type MapKind, type StudioDraft } from "./draft.ts";
 import { createMapDraft, newsletterEdited, newsletterOf, saveNewsletter, studioMaps } from "./draft-store.ts";
-import { DAYS, topicLinks, topicMaterial } from "./topics.ts";
+import { DAYS, itemDay, type RankedTopic, scoreReason, topicDays, topicLinks, topicMaterial } from "./topics.ts";
 import { findTopics, type TopicResult } from "./topics-net.ts";
 import { chooseFiles, dropZone, pickMedia, thumb, uploadFiles } from "./media.ts";
 import {
@@ -100,6 +100,8 @@ const md = (iso: string) => (iso ? moment(iso, "YYYY-MM-DD").format("M/D") : "")
 
 /** 「요즘 주제 찾기」 as last found (memory only: gone when Obsidian restarts). */
 let topicCache: TopicResult | null = null;
+/** Found topics whose 「맥락 보기」 is open (kept over re-renders). */
+const openContext = new WeakSet<RankedTopic>();
 
 export class StudioView extends ItemView {
 	plugin: MyLogsPlugin;
@@ -522,20 +524,48 @@ export class StudioView extends ItemView {
 			const card = wrap.createDiv({ cls: "dm-story" });
 			const top = card.createDiv({ cls: "dm-story-h" });
 			const sc = top.createSpan({ cls: "dm-score", text: String(t.score.total) });
-			tip(sc, "퍼짐 40 · 반응 30 · 최신 20 · 검색 10으로 계산한 점수");
+			tip(sc, "100점 만점. 「맥락 보기」에서 어떻게 나온 점수인지 볼 수 있어요");
 			top.createDiv({ cls: "dm-story-t", text: t.story });
-			const facts = [`${t.score.outlets}곳에서 다룸`, `최근 이틀 ${t.score.fresh}/${t.score.count}건`, t.score.reaction ? `Hacker News 반응 ${t.score.reaction.toLocaleString()}` : ""];
-			card.createDiv({ cls: "st-small st-muted", text: facts.filter(Boolean).join(" · ") });
-			if (t.score.searches.length) card.createDiv({ cls: "st-small st-muted", text: `함께 찾는 말: ${[...new Set(t.score.searches)].slice(0, 5).join(", ")}` });
-			const links = card.createDiv({ cls: "dm-links" });
-			for (const i of topicLinks(t, 3)) links.createEl("a", { text: `${i.title} (${i.outlets[0]})`, href: i.url, attr: { target: "_blank", rel: "noopener" } });
+			card.createDiv({ cls: "st-small st-muted", text: `${topicDays(t)} · ${scoreReason(t.score)}` });
 			for (const name of t.topics) {
 				const b = card.createEl("button", { cls: "dm-start", attr: { type: "button", "aria-label": `「${name}」로 시작` } });
 				b.createSpan({ cls: "st-grow", text: name });
 				b.createSpan({ cls: "dm-start-go", text: "이 주제로 시작" });
 				b.addEventListener("click", () => void this.startWriting(d, { topic: name, material: topicMaterial(t) }));
 			}
+			this.renderContext(card, t);
 		}
+	}
+
+	/** 「맥락 보기」: what happened, where the score comes from, the articles in order. Closed until asked for. */
+	private renderContext(card: HTMLElement, t: RankedTopic): void {
+		const box = card.createEl("details", { cls: "dm-ctx" });
+		box.open = openContext.has(t);
+		box.addEventListener("toggle", () => (box.open ? openContext.add(t) : openContext.delete(t)));
+		box.createEl("summary", { text: "맥락 보기" });
+		if (t.what) {
+			box.createEl("h3", { text: "무슨 일이 있었나" });
+			box.createEl("p", { text: t.what });
+			box.createDiv({ cls: "st-tiny st-faint", text: "AI가 기사 제목과 요약만 보고 정리했어요. 글에 쓰기 전에 원문을 확인해 주세요." });
+		}
+		const s = t.score;
+		box.createEl("h3", { text: `왜 ${s.total}점인가` });
+		const rows: [string, number, number, string][] = [
+			["퍼짐", s.parts.spread, 40, `언론과 커뮤니티 ${s.outlets}곳`],
+			["반응", s.parts.reaction, 30, s.reaction ? `Hacker News 추천과 댓글 ${s.reaction.toLocaleString()}` : "Hacker News에는 안 나옴"],
+			["최신", s.parts.recent, 20, `${s.count}건 중 ${s.fresh}건이 최근 이틀`],
+			["검색", s.parts.search, 10, s.searches.length ? [...new Set(s.searches)].slice(0, 3).join(", ") : "연관 검색어 없음"],
+		];
+		const grid = box.createDiv({ cls: "dm-parts" });
+		for (const [name, got, max, why] of rows) {
+			grid.createSpan({ text: name });
+			grid.createSpan({ cls: "dm-part-n", text: `${got}/${max}` });
+			grid.createSpan({ cls: "st-muted", text: why });
+		}
+		box.createEl("h3", { text: "근거가 된 글" });
+		const links = box.createDiv({ cls: "dm-links" });
+		for (const i of topicLinks(t, 5).sort((a, b) => a.at - b.at)) links.createEl("a", { text: `${itemDay(i)} ${i.title} (${i.outlets[0]})`, href: i.url, attr: { target: "_blank", rel: "noopener" } });
+		if (t.items.length > 5) box.createDiv({ cls: "st-tiny st-faint", text: `이 밖에 ${t.items.length - 5}건이 더 있어요` });
 	}
 
 	private topicBusyText = () => (this.topicBusy ? `${this.topicBusy.label} ${Math.round((Date.now() - this.topicBusy.start) / 1000)}초` : "");

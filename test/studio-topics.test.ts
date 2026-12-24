@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAYS, feeds, isTalkedAbout, mergeItems, parseBing, parseGeek, parseGoogle, parseHn, parseSuggest, promptTopics, rankTopics, scoreTopic, topicMaterial, type TopicItem, topicsReply } from "../src/studio/topics.ts";
+import { DAYS, feeds, isTalkedAbout, mergeItems, parseBing, parseGeek, parseGoogle, parseHn, parseSuggest, promptTopics, rankTopics, scoreReason, scoreTopic, topicMaterial, type TopicItem, topicsReply } from "../src/studio/topics.ts";
 
 const NOW = Date.UTC(2026, 0, 14, 12);
 const H = 3_600_000;
@@ -34,7 +34,7 @@ test("모으기: 7일이 지난 것은 빼고, 같은 제목은 언론을 합친
 
 test("AI 답: 없는 번호와 겹친 번호를 버리고, 근거가 없는 묶음은 뺀다", () => {
 	const items = [item({ title: "하나" }), item({ title: "둘", outlets: ["나"] })];
-	assert.match(promptTopics(items, "종류"), /1 \| 뉴스 \| 하나/);
+	assert.match(promptTopics(items, "종류"), /1 \| \d+\/\d+ \| 뉴스 \| 하나/);
 	const g = topicsReply({ groups: [{ story: "이야기", keyword: "말", topics: ["주제 1", "주제 2", "주제 3"], ids: [1, 2, 9] }, { story: "겹침", topics: ["x"], ids: [1] }, { story: "근거 없음", topics: ["x"], ids: [50] }, null] }, items);
 	assert.deepEqual(g.map((x) => [x.story, x.topics.length, x.items.length]), [["이야기", 2, 2]]);
 	assert.equal(isTalkedAbout(g[0]), true);
@@ -43,7 +43,7 @@ test("AI 답: 없는 번호와 겹친 번호를 버리고, 근거가 없는 묶�
 });
 
 test("점수: 여러 곳 · 큰 반응 · 최근일수록 높고, 0~100 안에 있다", () => {
-	const g = (items: TopicItem[]) => ({ story: "s", keyword: "k", topics: ["t"], items });
+	const g = (items: TopicItem[]) => ({ story: "s", what: "", keyword: "k", topics: ["t"], items });
 	const sc = (items: TopicItem[], s: string[] = []) => scoreTopic(g(items), s, NOW).total;
 	const two = [item({}), item({ outlets: ["나"] })];
 	assert.ok(sc([...two, item({ outlets: ["다"] })]) > sc(two));
@@ -55,7 +55,15 @@ test("점수: 여러 곳 · 큰 반응 · 최근일수록 높고, 0~100 안에 �
 });
 
 test("참고 자료: 본문이 열리는 링크를 먼저, 요약과 함께 붙인다", () => {
-	const t = topicMaterial({ story: "s", keyword: "", topics: ["t"], items: [item({ title: "중간 주소", direct: false, url: "https://g/1" }), item({ title: "원문", note: "짧은 요약" })] });
+	const t = topicMaterial({ story: "s", what: "가나사가 도구를 냈다.", keyword: "", topics: ["t"], items: [item({ title: "중간 주소", direct: false, url: "https://g/1" }), item({ title: "원문", note: "짧은 요약" })] });
 	assert.ok(t.indexOf("원문") < t.indexOf("중간 주소"));
 	assert.match(t, /요약: 짧은 요약/);
+	assert.match(t, /^계기가 된 일 \(\d+\/\d+\): 가나사가 도구를 냈다\./);
+});
+
+test("점수 이유: 네 항목을 더하면 총점이고, 큰 이유만 한 줄로 말한다", () => {
+	const s = scoreTopic({ story: "s", what: "", keyword: "k", topics: ["t"], items: [item({}), item({ outlets: ["나"], at: NOW - 6 * 24 * H })] }, ["x"], NOW);
+	assert.equal(s.parts.spread + s.parts.reaction + s.parts.recent + s.parts.search, s.total);
+	assert.match(scoreReason(s), /^2곳에서 다룸/);
+	assert.doesNotMatch(scoreReason(s), /반응/);
 });

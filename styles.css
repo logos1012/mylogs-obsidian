@@ -14146,6 +14146,12 @@ body.is-mobile .st .dr-home button.st-btn, body.is-mobile .st .st-ed.dr button.s
 .st .dm-story-h { display: flex; align-items: baseline; gap: 10px; }
 .st .dm-score { flex: 0 0 auto; min-width: 26px; font-size: 15px; font-weight: 700; color: var(--interactive-accent); font-variant-numeric: tabular-nums; }
 .st .dm-story-t { font-size: 15px; font-weight: 600; line-height: 1.45; }
+.st .dm-ctx > summary { width: fit-content; padding: 4px 0; font-size: 12.5px; color: var(--text-muted); cursor: pointer; }
+.st .dm-ctx > summary:hover { color: var(--text-normal); }
+.st .dm-ctx h3 { margin: 10px 0 4px; font-size: 12.5px; font-weight: 600; }
+.st .dm-ctx p { margin: 0; font-size: 14px; line-height: 1.6; }
+.st .dm-parts { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 3px 12px; font-size: 12.5px; }
+.st .dm-part-n { text-align: right; font-variant-numeric: tabular-nums; }
 .st .dm-links { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
 .st .dm-links a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st button.dm-start { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 38px; padding: 7px 12px; text-align: left; white-space: normal; line-height: 1.4; border: 0; border-radius: 8px; box-shadow: none; background: var(--background-secondary); }
