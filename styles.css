@@ -14768,12 +14768,14 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 /* ── 참고자료 AI 정리 (2026-12-24) ── */
 .mylogs-projects .pf-mat-hint { padding: 6px 0; font-size: 12px; line-height: 1.5; }
 .mylogs-projects .pf-workspace .pf-mat-ask { margin-top: 8px; }
-.mylogs-projects .pf-mat-done { margin-bottom: 8px; padding: 10px 12px 4px; border-radius: 8px; background: var(--pf-accent-soft); }
-.mylogs-projects .pf-mat-done-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; padding-bottom: 8px; }
-.mylogs-projects .pf-mat-done-row > .pf-mat-name { grid-column: 1; color: var(--pf-ink); }
-.mylogs-projects .pf-mat-done-text { grid-column: 1; font-size: 12px; line-height: 1.5; color: var(--pf-ink-2); overflow-wrap: anywhere; }
-.mylogs-projects .pf-mat-done-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 2px; }
-.mylogs-projects .pf-mat-done-foot { display: flex; justify-content: flex-end; gap: 2px; }
+.mylogs-projects .pf-mat-done { position: relative; margin-bottom: 8px; padding: 10px 40px 4px 12px; border-radius: 8px; background: var(--pf-accent-soft); }
+.mylogs-projects .pf-mat-done > .pf-icon-btn { position: absolute; top: 4px; right: 4px; }
+.mylogs-projects .pf-mat-done .pf-mat-name { color: var(--pf-ink); }
+.mylogs-projects .pf-mat-done-text { font-size: 12px; line-height: 1.5; color: var(--pf-ink-2); overflow-wrap: anywhere; }
+.mylogs-projects .pf-mat-done-acts { display: flex; gap: 14px; }
+.mylogs-projects .pf-workspace .pf-mat-text-btn { min-height: 32px; height: auto; padding: 4px 0; border: 0; background: transparent; box-shadow: none; color: var(--pf-accent); font-size: 12px; cursor: pointer; }
+.mylogs-projects .pf-workspace .pf-mat-text-btn:hover { text-decoration: underline; }
+.is-mobile .mylogs-projects .pf-workspace .pf-mat-text-btn { min-height: 44px; }
 .mylogs-projects .pf-mat-filed .pf-workspace-link { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: auto; white-space: normal; }
 .mylogs-projects .pf-mat-filed .pf-mat-name { white-space: normal; overflow-wrap: anywhere; font-size: inherit; }
 .mylogs-projects .pf-mat-cloud { flex: none; display: inline-flex; color: var(--pf-muted); }

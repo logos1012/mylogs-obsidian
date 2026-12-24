@@ -389,10 +389,9 @@ export function renderMaterials(parent: HTMLElement, host: ProjectsHost, owner: 
 		if (!rs.length) return;
 		const w = body.createDiv({ cls: "pf-mat-done" });
 		const all = `${key}\ndone`;
+		iconButton(w, "x", "정리 결과 닫기", () => { showAll.delete(all); forget(host, owner); });
 		for (const r of showAll.has(all) ? rs : rs.slice(0, FEW_DONE)) doneRow(w, r, items);
-		const foot = w.createDiv({ cls: "pf-mat-done-foot" });
-		if (rs.length > FEW_DONE && !showAll.has(all)) foot.createEl("button", { cls: "pf-btn pf-btn-quiet", text: `${rs.length - FEW_DONE}개 더 보기`, attr: { type: "button" } }).addEventListener("click", () => { showAll.add(all); draw(); });
-		foot.createEl("button", { cls: "pf-btn pf-btn-quiet", text: "닫기", attr: { type: "button", "aria-label": "정리 결과 닫기" } }).addEventListener("click", () => { showAll.delete(all); forget(host, owner); });
+		if (rs.length > FEW_DONE && !showAll.has(all)) w.createEl("button", { cls: "pf-mat-text-btn", text: `${rs.length - FEW_DONE}개 더 보기`, attr: { type: "button" } }).addEventListener("click", () => { showAll.add(all); draw(); });
 	};
 	const doneRow = (parent: HTMLElement, r: Sorted, items: MaterialLine[]) => {
 		const el = parent.createDiv({ cls: "pf-mat-done-row" });
@@ -401,8 +400,8 @@ export function renderMaterials(parent: HTMLElement, host: ProjectsHost, owner: 
 		if (readOnly) return;
 		const acts = el.createDiv({ cls: "pf-mat-done-acts" });
 		const m = items.find((x) => x.key === r.key)!;
-		acts.createEl("button", { cls: "pf-btn pf-btn-quiet", text: "바꾸기", attr: { type: "button", "aria-label": `${r.name} 다른 곳으로 옮기기` } }).addEventListener("click", () => void askMove(m));
-		acts.createEl("button", { cls: "pf-btn pf-btn-quiet", text: "되돌리기", attr: { type: "button", "aria-label": `${r.name} 정리 되돌리기` } }).addEventListener("click", () => void change(() => undoSort(host, owner, r)));
+		acts.createEl("button", { cls: "pf-mat-text-btn", text: "바꾸기", attr: { type: "button", "aria-label": `${r.name} 다른 곳으로 옮기기` } }).addEventListener("click", () => void askMove(m));
+		acts.createEl("button", { cls: "pf-mat-text-btn", text: "되돌리기", attr: { type: "button", "aria-label": `${r.name} 정리 되돌리기` } }).addEventListener("click", () => void change(() => undoSort(host, owner, r)));
 	};
 	/** 「AI로 정리」 for what has no place, or why it waits. */
 	const askAi = (loose: MaterialLine[], files: number, folders: number) => {
