@@ -1069,7 +1069,9 @@ export function parseHiggsOutput(out: string): { url: string; job: string } | nu
 		if (node && typeof node === "object") {
 			const o = node as Record<string, unknown>;
 			const own = typeof o.id === "string" ? o.id : typeof o.job_id === "string" ? o.job_id : id;
-			for (const v of Object.values(o)) walk(v, own);
+			// The answer repeats the request (`params.medias[].url` = the reference picture we sent): the result comes first, the request never.
+			if (typeof o.result_url === "string") walk(o.result_url, own);
+			for (const [k, v] of Object.entries(o)) if (k !== "params" && k !== "medias") walk(v, own);
 		}
 	};
 	walk(data, "");

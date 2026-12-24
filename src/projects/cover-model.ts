@@ -19,7 +19,7 @@ export function templatePrompt(note: string | null): string {
 }
 
 export function coverPrompt(note: string | null, description: string): string {
-	return templatePrompt(note).replaceAll("{{공통 화풍}}", COVER_STYLE).replaceAll("{{설명}}", () => description.trim().replace(/\s+/g, " "));
+	return templatePrompt(note).replaceAll("{{공통 화풍}}", COVER_STYLE).replaceAll("{{설명}}", () => description.trim().replace(/\s+/g, " ").replace(/\.+$/, ""));
 }
 
 export function coverArgs(ref: string): string[] {
