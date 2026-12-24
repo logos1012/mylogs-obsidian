@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COVER_STYLE, coverArgs, coverPrompt, oldCoverPath } from "../src/projects/cover-model.ts";
+import { COMPANY_STYLE, COVER_STYLE, coverArgs, coverPrompt, coverStart, oldCoverPath, privateText } from "../src/projects/cover-model.ts";
 import { parseHiggsOutput } from "../src/studio/youtube-model.ts";
 import { nextAction } from "../src/projects/workspace.ts";
 
@@ -34,4 +34,15 @@ test("Higgsfield 답: 보낸 참고 그림이 아니라 완성된 그림의 주�
 	assert.deepEqual(parseHiggsOutput(JSON.stringify([job])), { url: "https://x.net/out.png", job: "j1" });
 	assert.equal(parseHiggsOutput(JSON.stringify([{ id: "j2", params, status: "failed" }])), null);
 	assert.ok(!coverPrompt(null, "텃밭.").includes(".."));
+});
+
+test("회사 프로젝트: 차가운 톤, 설명과 연락처는 넣지 않는다", () => {
+	const p = coverPrompt(null, "스튜디오", "회사");
+	assert.ok(p.includes(COMPANY_STYLE) && !p.includes(COVER_STYLE));
+	const contact = "담당 홍길동 (a.b1@example.net, 02-123-4567)";
+	assert.equal(coverStart({ title: "연구", scope: "회사" }, "위탁 연구"), "연구");
+	assert.equal(coverStart({ title: "텃밭", scope: "개인" }, contact), "텃밭");
+	assert.equal(coverStart({ title: "텃밭", scope: "개인" }, "가꾼다."), "텃밭. 가꾼다.");
+	for (const s of [contact, "010-1234-5678", "01012345678"]) assert.ok(privateText(s), s);
+	for (const s of ["2026-09-01 ~ 2027-01-31", "회의록 12건", "2027년 1월"]) assert.ok(!privateText(s), s);
 });

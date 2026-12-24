@@ -26,7 +26,7 @@ import { goalIdProblems, parseGoalIds } from "./edit.ts";
 import { askComplete, askNewProject } from "./modals.ts";
 import { getFmValue, withRo } from "./ops.ts";
 import { renderHome } from "./home-ui.ts";
-import { COVER_CREDITS } from "./cover-model.ts";
+import { COVER_CREDITS, coverStart, privateText } from "./cover-model.ts";
 import { canDrawCover, drawCover } from "./cover.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
 import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
@@ -813,9 +813,9 @@ export class ProjectFoldersView extends ItemView {
 		const v = await askForm(this.app, {
 			title: this.coverUrl(p) ? "이미지 다시 만들기" : "이미지 만들기",
 			desc: `「${p.title}」 카드에 쓸 그림 한 장이에요. 아래 글이 Higgsfield로 보내지고 ${COVER_CREDITS}이 들어요. 1~2분 걸려요.${this.coverUrl(p) ? " 지금 그림은 이전 버전 폴더에 남아요." : ""}`,
-			fields: [{ key: "what", label: "무엇을 그릴까요?", type: "textarea", value: [p.title, plainSummary(p)].filter(Boolean).join(". "), desc: "그림에 넣고 싶은 물건이나 장면을 적어도 돼요. 화풍은 Flywheel 카드와 같아요." }],
+			fields: [{ key: "what", label: "무엇을 그릴까요?", type: "textarea", value: coverStart(p, plainSummary(p)), desc: p.scope === "회사" ? "물건이나 장면으로 적으면 잘 나와요. 회사 프로젝트는 회색과 차가운 톤이에요. 사람 이름이나 연락처는 적지 마세요." : "물건이나 장면으로 적으면 잘 나와요. 화풍은 Flywheel 카드와 같아요." }],
 			cta: "그리기",
-			validate: (x) => (x.what?.trim() ? [] : ["그릴 내용을 적어 주세요."]),
+			validate: (x) => (!x.what?.trim() ? ["그릴 내용을 적어 주세요."] : privateText(x.what) ? ["이메일이나 전화번호는 빼 주세요. 이 글은 밖으로 보내져요."] : []),
 		});
 		if (!v || drawing.has(p.id)) return;
 		drawing.add(p.id);

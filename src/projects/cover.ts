@@ -8,7 +8,7 @@ import { COVER_PATH, coverArgs, coverPrompt, oldCoverPath } from "./cover-model.
 import type { Project } from "./model.ts";
 import { setFmValue } from "./ops.ts";
 
-/** Flywheel 카드 이미지 한 장을 화풍 참고로 쓴다 (있을 때만). */
+/** 개인 프로젝트는 Flywheel 카드 이미지 한 장을 화풍 참고로 쓴다 (있을 때만). */
 const STYLE_REFS = ["글쓰기.jpg", "콘텐츠 제작.jpg"];
 
 export const canDrawCover = (plugin: MyLogsPlugin): boolean => Platform.isDesktopApp && plugin.app.vault.adapter instanceof FileSystemAdapter;
@@ -20,9 +20,9 @@ export async function drawCover(plugin: MyLogsPlugin, p: Project, description: s
 		return f instanceof TFile ? f : null;
 	};
 	const note = file(`${activeRoot(plugin)}/99 작업실/템플릿/대표 이미지 프롬프트.md`);
-	const prompt = coverPrompt(note ? await vault.cachedRead(note) : null, description);
+	const prompt = coverPrompt(note ? await vault.cachedRead(note) : null, description, p.scope);
 	const refs = `${cleanFolder(plugin.settings.flywheelPath) || "12 Flywheel"}/99 작업실/images`;
-	const ref = STYLE_REFS.map((n) => file(`${refs}/${n}`)).find((f) => !!f);
+	const ref = p.scope === "회사" ? null : STYLE_REFS.map((n) => file(`${refs}/${n}`)).find((f) => !!f);
 	const { runHiggs } = await import("../studio/youtube-higgs.ts");
 	const { url } = await runHiggs(plugin.settings.youtube.higgsfieldPath, coverArgs(ref ? (vault.adapter as FileSystemAdapter).getFullPath(ref.path) : ""), prompt);
 	const image = await requestUrl({ url });
