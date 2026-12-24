@@ -14766,8 +14766,9 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .mylogs-diary .dy-photo-wait svg { width: 13px; height: 13px; }
 
 /* 업무함: Wake Up Jake 스튜디오에서 만들기 */
-.mylogs-projects .wi-studio { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 4px; padding: 14px 16px; border: 1px solid var(--background-modifier-border); border-radius: 10px; }
+.mylogs-projects .wi-studio { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 22px; padding: 14px 16px; border: 1px solid var(--background-modifier-border); border-radius: 10px; }
 .mylogs-projects .wi-studio-open, .mylogs-projects .wi-studio-small { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.mylogs-projects button.wi-studio-open.pf-btn { background: var(--pf-accent); border-color: var(--pf-accent); color: var(--background-primary); font-weight: 600; }
 .mylogs-projects .wi-studio-ic { display: inline-flex; }
 .mylogs-projects .wi-studio-ic svg { width: 15px; height: 15px; }
 .mylogs-projects .wi-studio-steps { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; min-width: 0; margin: 0; padding: 0; list-style: none; }
