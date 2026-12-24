@@ -12,6 +12,8 @@ import { activateMyLife, refreshMyLife, registerMyLife } from "./mylife/register
 import { refreshToolbox, registerToolbox } from "./toolbox/register.ts";
 import { activateDiary, refreshDiaries, registerDiary } from "./diary/register.ts";
 import { refreshFlywheel, registerFlywheel } from "./flywheel/register.ts";
+import { registerPrivateImages } from "./studio/private-image-view.ts";
+import type { PrivateImages } from "./studio/private-images.ts";
 import { registerStudio } from "./studio/register.ts";
 import { registerEnglish } from "./english/register.ts";
 import { registerWriting } from "./writing/register.ts";
@@ -69,6 +71,9 @@ export default class MyLogsPlugin extends Plugin {
 	/** 회사 업무함: notes, files and the calendar lines with `(request::)` (`./work-inbox/`). */
 	workInbox!: WorkInboxStore;
 
+	/** Private S3 pictures (일기 · 책 쓰기 · 노트): this device's box and the uploads (`./studio/private-images.ts`). */
+	privateImages!: PrivateImages;
+
 	private refreshViews = debounce(
 		() => {
 			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_DAILY_PAD)) {
@@ -109,6 +114,7 @@ export default class MyLogsPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on("create", (f) => forget(f.path)));
 		this.registerEvent(this.app.vault.on("delete", (f) => forget(f.path)));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => { forget(f.path); forget(old); }));
+		this.privateImages = registerPrivateImages(this);
 		registerProjectRollup(this);
 		registerQuickMemo(this);
 

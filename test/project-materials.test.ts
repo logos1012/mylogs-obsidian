@@ -570,7 +570,8 @@ test("403 on a piece: no retry, abort, the rest is not tried", async () => {
 	const v = await setup();
 	const s3 = fakeS3({ on: (k) => (k === "part" ? denied : undefined) });
 	assert.equal(await v.upload([bigFile("a.mp4", 80 * MB), file("b.pdf")], { send: s3.send }), 0);
-	assert.deepEqual(s3.log, ["create", "part1", "part2", "part3", "abort"]);
+	// the three pieces go at once, in any order
+	assert.deepEqual([s3.log[0], ...s3.log.slice(1, -1).sort(), s3.log.at(-1)], ["create", "part1", "part2", "part3", "abort"]);
 	assert.match(why(v), /403.*s3:PutObject/);
 	assert.equal(v.note(), undefined);
 	const first = fakeS3({ on: (k) => (k === "create" ? denied : undefined) });

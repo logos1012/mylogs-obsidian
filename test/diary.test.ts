@@ -7,7 +7,6 @@ import { getFmList, getFmValue } from "../src/projects/ops.ts";
 import {
 	addFromLink,
 	applyMetaEdit,
-	attachmentPath,
 	attachmentsOf,
 	bodiesEqual,
 	bodyOf,
@@ -22,7 +21,6 @@ import {
 	insertEmbed,
 	isEntryPath,
 	newEntryText,
-	nextAttachmentNo,
 	normalizeBody,
 	onThisDay,
 	parseEntry,
@@ -236,14 +234,10 @@ test("diary: a material click appends its link to from once; the body never chan
 	assert.ok(e.includes(`from:\n  - "${link}"`));
 });
 
-test("diary: attachments: path, next number, embed insertion, owned files", () => {
-	assert.equal(attachmentPath(ROOT, "2026-01-09 2210", 1, "jpg"), "09 Diary/99 작업실/첨부/2026-01/2026-01-09 2210 01.jpg");
-	assert.equal(attachmentPath(ROOT, "2026-01-09 2210-2", 3, ".PNG"), "09 Diary/99 작업실/첨부/2026-01/2026-01-09 2210 03.png");
-	assert.equal(nextAttachmentNo("2026-01-09 2210", ["2026-01-09 2210 01.jpg", "2026-01-09 2210 02.png", "2026-01-09 0730 01.jpg"]), 3);
-	assert.equal(nextAttachmentNo("2026-01-09 2210", []), 1);
-	assert.deepEqual(insertEmbed("가\n나", 1, "x/y.png"), { text: "가\n![[x/y.png]]\n나", pos: 1 + 1 + "![[x/y.png]]".length });
-	assert.deepEqual(insertEmbed("가나", 1, "x/y.png"), { text: "가\n![[x/y.png]]\n나", pos: 1 + 1 + "![[x/y.png]]".length });
-	assert.deepEqual(insertEmbed("", 0, "x/y.png"), { text: "![[x/y.png]]", pos: "![[x/y.png]]".length });
+test("diary: attachments: embed insertion, owned files", () => {
+	assert.deepEqual(insertEmbed("가\n나", 1, "![[x/y.png]]"), { text: "가\n![[x/y.png]]\n나", pos: 1 + 1 + "![[x/y.png]]".length });
+	assert.deepEqual(insertEmbed("가나", 1, "![[x/y.png]]"), { text: "가\n![[x/y.png]]\n나", pos: 1 + 1 + "![[x/y.png]]".length });
+	assert.deepEqual(insertEmbed("", 0, "![[x/y.png]]"), { text: "![[x/y.png]]", pos: "![[x/y.png]]".length });
 	assert.deepEqual(attachmentsOf(ROOT, paid, ["2026-01-09 2210 01.jpg", "2026-01-09 2210 02.png", "2026-01-09 0730 01.jpg"]), [
 		"09 Diary/99 작업실/첨부/2026-01/2026-01-09 2210 01.jpg",
 		"09 Diary/99 작업실/첨부/2026-01/2026-01-09 2210 02.png",
