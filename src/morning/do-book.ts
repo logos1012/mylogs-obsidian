@@ -10,8 +10,10 @@
 
 import { Notice, setIcon, type TFile } from "obsidian";
 import { type Chapter, chapterOf, type Manuscript } from "../book/model.ts";
-import { ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, readChapters, saveText } from "../book/store.ts";
-import { fromBox, lineEnds, saveKind, signed, splitNote, stoppedAt, toBox, wroteBefore, wroteToday } from "./do-model.ts";
+import { bookMap, ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, readChapters, resolveMap, saveText, setBookMap, withFm } from "../book/store.ts";
+import { createMindmap } from "../mindmap/view.ts";
+import type { MapSource } from "./do-map.ts";
+import { chapterDone, chapterOrder, chapterToOpen, fromBox, laterOf, lineEnds, saveKind, signed, splitNote, stoppedAt, toBox, UNWRITTEN, WRITTEN, wroteBefore, wroteToday } from "./do-model.ts";
 import type { DoHost } from "./do-view.ts";
 import { bookProject } from "./load.ts";
 import { T } from "./strings.ts";
@@ -91,24 +93,36 @@ export class BookWrite {
 		this.paintWrite();
 	}
 
-	private pick(m: Manuscript): string {
+	/** The chapter this step was in last, and when (ms). An old note of it is a bare path. */
+	private pick(m: Manuscript): { path: string; at: number } {
 		try {
 			const raw = this.app.loadLocalStorage(PICK) as unknown;
-			const v = (typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, string> | null;
-			return v?.[m.path] ?? "";
+			const v = (typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, string | { path?: string; at?: number }> | null;
+			const x = v?.[m.path];
+			if (typeof x === "string") return { path: x, at: 0 };
+			return { path: typeof x?.path === "string" ? x.path : "", at: typeof x?.at === "number" ? x.at : 0 };
 		} catch {
-			return "";
+			return { path: "", at: 0 };
 		}
 	}
 	private setPick(m: Manuscript, path: string): void {
-		let v: Record<string, string> = {};
+		let v: Record<string, unknown> = {};
 		try {
 			const raw = this.app.loadLocalStorage(PICK) as unknown;
-			v = ((typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, string> | null) ?? {};
+			v = ((typeof raw === "string" ? JSON.parse(raw) : raw) as Record<string, unknown> | null) ?? {};
 		} catch {
 			// a broken note of the last chapter is simply written again
 		}
-		this.app.saveLocalStorage(PICK, JSON.stringify({ ...v, [m.path]: path }));
+		this.app.saveLocalStorage(PICK, JSON.stringify({ ...v, [m.path]: { path, at: Date.now() } }));
+	}
+	/** The chapter worked on last: here or in 「책 쓰기」, whichever was later; else the file changed last. */
+	private lastChapter(m: Manuscript): string {
+		const mtime = (p: string) => fileOf(this.app, p)?.stat.mtime ?? 0;
+		const mine = this.pick(m);
+		const theirs = loadPrefs(this.host.plugin).last[m.path] ?? "";
+		const has = (p: string) => !!p && m.chapters.includes(p);
+		const last = laterOf({ path: has(mine.path) ? mine.path : "", at: Math.max(mine.at, mtime(mine.path)) }, { path: has(theirs) ? theirs : "", at: mtime(theirs) });
+		return last || ([...m.chapters].sort((a, b) => mtime(b) - mtime(a))[0] ?? "");
 	}
 
 	/** `quiet`: a look at the file again; it gives way to anything typed meanwhile. */
@@ -124,9 +138,8 @@ export class BookWrite {
 			const m = all.find((x) => x.path === loadPrefs(this.host.plugin).folders[folder]) ?? all[0];
 			if (!m) return void this.setWrite({ kind: "none", why: T.doNoBook });
 			const chapters = await readChapters(this.app, m);
-			// the chapter chosen here, else the one 「책 쓰기」 was in, else the one changed last
-			const latest = [...m.chapters].sort((a, b) => (fileOf(this.app, b)?.stat.mtime ?? 0) - (fileOf(this.app, a)?.stat.mtime ?? 0))[0];
-			const path = [want, this.pick(m), loadPrefs(this.host.plugin).last[m.path], latest].find((p) => p && chapters.some((c) => c.path === p));
+			// the chapter asked for, else the one worked on last while it is not written, else the next one to write
+			const path = chapterToOpen(chapters, this.lastChapter(m), want)?.path;
 			const file = path ? fileOf(this.app, path) : null;
 			if (!file) return void this.setWrite({ kind: "none", why: T.doNoChapter });
 			const base = await this.app.vault.read(file);
@@ -153,6 +166,40 @@ export class BookWrite {
 		this.write = s;
 		this.paintWrite(true);
 		this.host.repaint();
+		this.onState?.();
+	}
+
+	/** The chapter on the screen changed (the mind map beside it follows). */
+	onState: (() => void) | null = null;
+
+	/** The mind maps 「책 쓰기」 shows for this chapter: its own (`map` in the chapter) and the one of the whole book. */
+	mapSource(): MapSource | null {
+		const w = this.write;
+		if (w.kind !== "ready") return null;
+		const app = this.app;
+		return {
+			key: w.file.path,
+			scopes: [{ id: "chapter", label: T.mapChapter }, { id: "book", label: T.mapBook }],
+			find: (scope) => (scope === "book" ? bookMap(app, w.m, w.folder) : resolveMap(app, chapterOf(w.file.path, w.base).map, w.file.path)),
+			make: async (scope) => {
+				if (scope === "book") {
+					const f = await createMindmap(this.host.plugin, mapsFolder(w.m), w.m.name, { open: false, layout: "right" });
+					if (f) await setBookMap(app, f, w.m.name);
+					return f;
+				}
+				// the link goes into the chapter's own frontmatter: only over the file as it is known here
+				await this.leave();
+				if (this.write !== w || w.clash || w.copy) return null;
+				const f = await createMindmap(this.host.plugin, mapsFolder(w.m), chapterOf(w.file.path, w.base).title, { open: false, layout: "right" });
+				if (!f) return null;
+				const next = withFm(w.base, "map", JSON.stringify(`[[${app.metadataCache.fileToLinktext(f, w.file.path)}]]`));
+				await saveText(app, w.file, next, w.base);
+				w.base = next;
+				w.head = splitNote(next).head;
+				return f;
+			},
+			aside: (name, text) => keepVersion(app, w.folder, name, text),
+		};
 	}
 
 	/** The screen's own text, as a file. */
@@ -192,6 +239,7 @@ export class BookWrite {
 			const kind = saveKind(w.base, disk, mine);
 			if (kind === "conflict") throw new ConflictError();
 			if (kind === "write") await saveText(this.app, w.file, mine, w.base);
+			if (kind === "write" && !w.copy) this.setPick(w.m, w.file.path);
 			w.base = mine;
 			w.status = T.doSaved(new Date());
 			if (!w.copy) this.count(w, mine);
@@ -319,11 +367,13 @@ export class BookWrite {
 			head.empty();
 			const row = head.createDiv({ cls: "mlmo-write-row" });
 			const sel = row.createEl("select", { cls: "mlmo-write-pick", attr: { "aria-label": T.doChapter } });
-			for (const c of w.chapters) sel.createEl("option", { text: c.title, value: c.path }).selected = c.path === w.file.path || (!!w.copy && c.path === this.pick(w.m));
+			const here = chapterOf(w.file.path, w.base);
+			for (const c of chapterOrder(w.chapters.map((x) => (x.path === w.file.path ? here : x)))) sel.createEl("option", { text: chapterDone(c) ? T.doChapterDone(c.title) : c.title, value: c.path }).selected = c.path === w.file.path || (!!w.copy && c.path === this.pick(w.m).path);
 			sel.disabled = this.host.again() || w.clash;
 			sel.addEventListener("change", () => void this.switchTo(sel.value));
-			const ch = chapterOf(w.file.path, w.base);
+			const ch = here;
 			row.createSpan({ cls: "mlmo-write-n", text: T.doChapterChars(ch.chars, ch.target) });
+			if (!w.clash && !w.copy) this.button(row, chapterDone(ch) ? T.doChapterUndo : T.doChapterFinish, () => void this.markWritten(!chapterDone(ch)), "is-plain mlmo-write-fin", chapterDone(ch) ? "rotate-ccw" : "check");
 			const before = wroteBefore(this.host.plugin.settings.morningDays, this.host.date, d.wrote);
 			row.createSpan({ cls: "mlmo-write-n is-today", text: T.doWrote(signed(wroteToday(d.wrote))) });
 			if (before) row.createSpan({ cls: "mlmo-write-n", text: T.doWroteBefore(before.date, this.host.date, signed(before.chars)) });
@@ -345,6 +395,26 @@ export class BookWrite {
 		}
 		const s = el.querySelector<HTMLElement>(".mlmo-write-s");
 		if (s) s.setText(this.host.again() ? T.doReadOnly : w.status || T.doAutoSave);
+	}
+
+	/** 「다 썼어요」: the chapter's own `status` says so, and the next one to write opens. Taken back the same way. */
+	private async markWritten(on: boolean): Promise<void> {
+		const w = this.write;
+		if (w.kind !== "ready" || w.clash || w.copy) return;
+		await this.leave();
+		if (this.write !== w || w.clash || w.copy) return;
+		const next = withFm(w.base, "status", on ? WRITTEN : UNWRITTEN);
+		try {
+			if (next !== w.base) await saveText(this.app, w.file, next, w.base);
+		} catch (e) {
+			if (e instanceof ConflictError) return void this.loadWrite(w.file.path);
+			console.error("[MyLogs] 아침 시작 글쓰기", e);
+			return void new Notice(T.doSaveFailed);
+		}
+		this.setPick(w.m, w.file.path);
+		new Notice(on ? T.doChapterMarked(chapterOf(w.file.path, next).title) : T.doChapterUnmarked);
+		// written: on to the next one; taken back: stay here
+		await this.loadWrite(on ? "" : w.file.path);
 	}
 
 	private async switchTo(path: string): Promise<void> {

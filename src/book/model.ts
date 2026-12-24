@@ -303,6 +303,8 @@ export interface Chapter {
 	target: number;
 	/** frontmatter `map` link target. */
 	map: string;
+	/** frontmatter `status` as written (「쓰기 전」 · 「초고」 …), "" when there is none. */
+	status: string;
 	memos: number;
 	slots: number;
 }
@@ -345,6 +347,7 @@ export function chapterOf(path: string, text: string): Chapter {
 		chars: bookChars(lines, blocks),
 		target: Number(valueToString(data["target_chars"]).replace(/[^\d]/g, "")) || 0,
 		map: linkTarget(valueToString(data["map"])),
+		status: valueToString(data["status"]).trim(),
 		memos: blocks.filter((b) => b.kind === "memo").length,
 		slots: blocks.filter((b) => b.kind === "slot").length,
 	};

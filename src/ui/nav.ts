@@ -1,4 +1,5 @@
 import { type App, type ItemView, setIcon } from "obsidian";
+import { navTabs } from "./nav-tabs.ts";
 import { tip } from "./tip.ts";
 import { mountLumiButton } from "../lumi/register.ts";
 import { mountMemoButton } from "../memo.ts";
@@ -35,7 +36,7 @@ export function mountAppNav(view: ItemView): void {
 	view.contentEl.before(nav);
 	view.register(() => nav.remove());
 	const list = nav.createDiv({ cls: "mylogs-appnav-list" });
-	for (const v of APP_VIEWS) {
+	for (const v of navTabs(APP_VIEWS, current, (view as unknown as { plugin?: MyLogsPlugin }).plugin?.settings.navTabs)) {
 		const on = v.type === current;
 		const b = list.createEl("button", { cls: `mylogs-appnav-item${on ? " is-active" : ""}`, attr: { type: "button" } });
 		if (on) b.setAttr("aria-current", "page");

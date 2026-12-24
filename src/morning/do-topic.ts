@@ -5,13 +5,14 @@
  * by `savePiece`, which writes nothing when the file holds something else than was loaded.
  */
 
-import { Notice } from "obsidian";
+import { normalizePath, Notice, TFile } from "obsidian";
 import type { FlywheelElement } from "../flywheel/model.ts";
 import { countChars, sameText } from "../writing/model.ts";
 import { GENRE_DEFS } from "../writing/prompt-bank.ts";
 import { canSwap, findDay, type PromptDay } from "../writing/prompt-model.ts";
-import { ensureDay, finishDay, loadRecord, pieceOf, startWriting, swapDay } from "../writing/prompt-store.ts";
-import { ConflictError, createPiece, readPiece, savePiece, writingElement } from "../writing/store.ts";
+import { ensureDay, ensureDayMap, finishDay, loadRecord, mapOf, pieceOf, startWriting, swapDay } from "../writing/prompt-store.ts";
+import { ConflictError, createPiece, mapsDir, readPiece, savePiece, writingElement } from "../writing/store.ts";
+import type { MapSource } from "./do-map.ts";
 import { pieceToday, signed } from "./do-model.ts";
 import { button } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
@@ -126,6 +127,32 @@ export class TopicWrite {
 		this.s = s;
 		this.paint(true);
 		this.host.repaint();
+		this.onState?.();
+	}
+
+	/** The topic on the screen changed (the mind map beside it follows). */
+	onState: (() => void) | null = null;
+
+	/** The day's mind map of the 글쓰기 스튜디오 (`02 산출물/마인드맵/날짜 주제`), the one its 「준비」 draws. */
+	mapSource(): MapSource | null {
+		const s = this.s;
+		if (s.kind !== "ready") return null;
+		const app = this.app;
+		const date = this.host.date;
+		return {
+			key: `${date}|${s.day.topic}`,
+			find: () => mapOf(app, s.e, s.day),
+			make: async () => {
+				const f = app.vault.getAbstractFileByPath(await ensureDayMap(app, s.e, date));
+				return f instanceof TFile ? f : null;
+			},
+			aside: async (name, text) => {
+				const dir = mapsDir(s.e);
+				let path = normalizePath(`${dir}/${name} (아침에 그린 것).md`);
+				for (let n = 2; app.vault.getAbstractFileByPath(path); n++) path = normalizePath(`${dir}/${name} (아침에 그린 것 ${n}).md`);
+				return (await app.vault.create(path, text)).path;
+			},
+		};
 	}
 
 	private take(): void {

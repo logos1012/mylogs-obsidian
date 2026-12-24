@@ -192,6 +192,12 @@ const unitText = (v: string, g: Goal) => {
 };
 const dueText = (due: string, today: string) => (due ? dday(due, today).big : "");
 
+/**
+ * The goals of the morning are the person's own: a 회사 goal (`scope: 회사` in the goal note) is left out,
+ * whatever the 개인 / 회사 switch says (2026-12-25: 「아침 보기에서는 목표 중에 회사 목표는 안 보여주도록」).
+ */
+export const ownGoals = (cards: readonly GoalCard[]): GoalCard[] => cards.filter((c) => c.side !== "회사");
+
 /** Goals still going, as the Pinboard orders them. `goals` with project progress already applied. */
 export function collectGoals(goals: Goal[], today: string): GoalCard[] {
 	const ended = new Set(goals.filter((g) => g.type === "main-goal" && goalEnded(g.status)).map((g) => g.id));
