@@ -100,6 +100,10 @@ const ko = {
 	newsParts: { easy: "쉽게 읽기", back: "배경", before: "여기까지 온 과정", why: "왜 중요한가", next: "앞으로 볼 것", seed: "글감 씨앗" } as Record<PartKind, string>,
 	links: (n: number) => `원문과 관련 글 ${n}개`,
 	source: "출처",
+	picWhole: "그림 전체 보기",
+	picCut: "그림 줄여 보기",
+	picMore: "다른 그림",
+	picNo: (n: number, what: string) => `그림 ${n}: ${what}`,
 	unit: (u: string) => `단위: ${u}`,
 	notFromZero: "세로축은 0에서 시작하지 않아요.",
 

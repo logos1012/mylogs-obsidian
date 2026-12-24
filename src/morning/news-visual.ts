@@ -43,6 +43,8 @@ export interface NewsChart {
 export type Visual = { picture: NewsPicture } | { chart: NewsChart };
 
 export const MAX_CHARTS = 2;
+/** Pictures of one article: the first leads, the others stand in a row under it. */
+export const MAX_PICTURES = 3;
 const MOST: Record<ChartKind, number> = { bar: 10, line: 24, compare: 8, timeline: 8 };
 const KINDS: Record<string, ChartKind> = { 막대: "bar", bar: "bar", 선: "line", line: "line", 비교: "compare", compare: "compare", 연표: "timeline", timeline: "timeline" };
 const KEYS = ["모양", "제목", "단위", "출처", "링크", "파일", "설명", "항목"] as const;

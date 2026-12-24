@@ -81,6 +81,19 @@ export const NEWS_CSS = `
 .mlmo-pic-in { display: block; aspect-ratio: 16 / 9; max-height: 40vh; width: 100%; border-radius: 14px; overflow: hidden; background: rgba(248, 239, 223, .08); }
 .mlmo-pic img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; margin: 0; max-width: none; }
 .mlmo-pic.is-small { margin: -20px -22px 4px; }
+.mlmo-gallery button.mlmo-pic-in { padding: 0; border: 0; box-shadow: none; cursor: zoom-in; height: auto; }
+.mlmo-gallery.is-whole button.mlmo-pic-in { aspect-ratio: auto; max-height: 72vh; cursor: zoom-out; background: rgba(20, 14, 10, .6); }
+.mlmo-gallery.is-whole .mlmo-pic-in img { height: auto; max-height: 72vh; object-fit: contain; }
+.mlmo-thumbs { display: flex; gap: 10px; margin-top: 10px; }
+.mlmo-thumbs[hidden] { display: none; }
+button.mlmo-thumb { flex: 0 0 auto; width: 132px; height: auto; aspect-ratio: 16 / 9; padding: 0; border-radius: 10px; overflow: hidden; border: 2px solid transparent; box-shadow: none; background: rgba(248, 239, 223, .08); opacity: .62; cursor: pointer; }
+button.mlmo-thumb:hover, button.mlmo-thumb:focus-visible { opacity: 1; }
+button.mlmo-thumb[aria-pressed="true"] { opacity: 1; border-color: var(--honey); }
+.mlmo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 0; margin: 0; max-width: none; }
+.mlmo-thumb.is-item { flex: none; display: block; width: 76px; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden; background: rgba(248, 239, 223, .08); margin-right: 2px; }
+.mlmo-groups .mlmo-fold > button.has-thumb { align-items: center; }
+.mlmo-groups .mlmo-fold-in .mlmo-pic { margin: 2px 0 14px; }
+.mlmo-groups .mlmo-fold-in .mlmo-pic-in { max-height: 300px; }
 .mlmo-pic.is-small .mlmo-pic-in { border-radius: 0; aspect-ratio: 2 / 1; max-height: 200px; }
 .mlmo figcaption { font-size: 14.5px; line-height: 1.6; color: var(--cream-2); margin-top: 8px; text-align: left; }
 

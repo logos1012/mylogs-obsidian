@@ -109,7 +109,8 @@ export class NewsDesk {
 		if (rest) el.createEl("p", { cls: "mlmo-sub", text: rest });
 		const cols = el.createDiv({ cls: "mlmo-cols" });
 		const main = cols.createDiv({ cls: "mlmo-main" });
-		if (x.picture) this.picture(main, x.picture);
+		if (x.pictures.length > 1) this.gallery(main, x.pictures);
+		else if (x.picture) this.picture(main, x.picture);
 		if (x.gist.length) {
 			const box = main.createDiv({ cls: "mlmo-gist" });
 			x.gist.forEach((g) => this.points(box, sentences(g)));
@@ -193,7 +194,7 @@ export class NewsDesk {
 	}
 
 	/** A part that opens on demand: its name and the beginning of what it says. */
-	private fold(el: HTMLElement, id: string, name: string, peek: string, draw: (body: HTMLElement) => void): void {
+	private fold(el: HTMLElement, id: string, name: string, peek: string, draw: (body: HTMLElement) => void): HTMLElement {
 		const box = el.createDiv({ cls: "mlmo-fold" });
 		const b = box.createEl("button", { attr: { type: "button" } });
 		b.createEl("b", { text: name });
@@ -212,6 +213,7 @@ export class NewsDesk {
 			paint();
 		});
 		paint();
+		return b;
 	}
 
 	private link(el: HTMLElement, text: string, url: string): void {
@@ -236,10 +238,70 @@ export class NewsDesk {
 			img.addEventListener("error", () => fig.remove());
 		});
 		if (small) return;
-		const cap = fig.createEl("figcaption");
+		this.caption(fig.createEl("figcaption"), p);
+	}
+	private caption(cap: HTMLElement, p: NewsPicture): void {
+		cap.empty();
 		cap.createSpan({ text: p.caption });
 		cap.appendText(` · ${T.source}: `);
 		this.link(cap, p.source, p.url);
+	}
+
+	/**
+	 * Several pictures of one article: one large, the others in a row under it. A small one comes
+	 * forward when pressed; the large one shows whole (not cut to 16:9) when pressed. A picture that
+	 * can't be had leaves the row, and the row itself when one is left.
+	 */
+	private gallery(el: HTMLElement, list: NewsPicture[]): void {
+		const fig = el.createEl("figure", { cls: "mlmo-pic mlmo-gallery" });
+		const frame = fig.createEl("button", { cls: "mlmo-pic-in", attr: { type: "button", "aria-pressed": "false", title: T.picWhole } });
+		const cap = fig.createEl("figcaption");
+		const row = fig.createDiv({ cls: "mlmo-thumbs", attr: { role: "group", "aria-label": T.picMore } });
+		const got = new Map<NewsPicture, string>();
+		const thumbs = new Map<NewsPicture, HTMLButtonElement>();
+		let now: NewsPicture | null = null;
+		const show = (p: NewsPicture) => {
+			const url = got.get(p);
+			if (!url) return;
+			now = p;
+			frame.empty();
+			frame.createEl("img", { attr: { alt: p.caption, src: url } });
+			this.caption(cap, p);
+			for (const [q, b] of thumbs) b.setAttr("aria-pressed", String(q === p));
+			row.hidden = thumbs.size < 2;
+		};
+		frame.addEventListener("click", () => {
+			const on = !fig.hasClass("is-whole");
+			fig.toggleClass("is-whole", on);
+			frame.setAttr("aria-pressed", String(on));
+			frame.setAttr("title", on ? T.picCut : T.picWhole);
+		});
+		const gone = (p: NewsPicture) => {
+			got.delete(p);
+			thumbs.get(p)?.remove();
+			thumbs.delete(p);
+			const next = list.find((q) => got.has(q));
+			if (!got.size && asked === list.length) fig.remove();
+			else if (now === p || !now) next ? show(next) : undefined;
+			row.hidden = thumbs.size < 2;
+		};
+		let asked = 0;
+		row.hidden = true;
+		list.forEach((p, i) => {
+			const b = row.createEl("button", { cls: "mlmo-thumb", attr: { type: "button", "aria-pressed": "false", "aria-label": T.picNo(i + 1, p.caption), title: p.caption } });
+			thumbs.set(p, b);
+			b.addEventListener("click", () => show(p));
+			void this.host.picture(p.link).then((url) => {
+				asked++;
+				if (!url) return gone(p);
+				got.set(p, url);
+				const img = b.createEl("img", { attr: { alt: "", src: url } });
+				img.addEventListener("error", () => gone(p));
+				// in the order of the note: the first one that came leads until an earlier one comes
+				if (!now || list.indexOf(p) < list.indexOf(now)) show(p);
+				else row.hidden = thumbs.size < 2;
+			});
+		});
 	}
 
 	// ───────── small news ─────────
@@ -258,13 +320,31 @@ export class NewsDesk {
 			const parts = s.createDiv({ cls: "mlmo-parts" });
 			for (const x of g.items) {
 				const { head, rest } = splitDash(x.title);
-				if (!x.paras.length && !rest) parts.createEl("p", { text: head });
-				else this.fold(parts, `${g.title}|${x.title}`, head, "", (b) => {
-					if (rest) this.prose(b, rest);
-					this.groupBody(b, x);
-				});
+				if (!x.paras.length && !rest && !x.picture) parts.createEl("p", { text: head });
+				else {
+					const b = this.fold(parts, `${g.title}|${x.title}`, head, "", (body) => {
+						if (x.picture) this.picture(body, x.picture);
+						if (rest) this.prose(body, rest);
+						this.groupBody(body, x);
+					});
+					if (x.picture) this.thumb(b, x.picture);
+				}
 			}
 		}
+	}
+	/** The picture of a small item, small, in front of its title. Not there when it can't be had. */
+	private thumb(b: HTMLElement, p: NewsPicture): void {
+		const box = createSpan({ cls: "mlmo-thumb is-item", attr: { "aria-hidden": "true" } });
+		b.prepend(box);
+		b.addClass("has-thumb");
+		const off = () => {
+			box.remove();
+			b.removeClass("has-thumb");
+		};
+		void this.host.picture(p.link).then((url) => {
+			if (!url) return off();
+			box.createEl("img", { attr: { alt: "", src: url } }).addEventListener("error", off);
+		});
 	}
 	private groupItems(el: HTMLElement, items: NewsGroup["items"]): void {
 		for (const x of items) {
