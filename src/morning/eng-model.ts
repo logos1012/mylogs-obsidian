@@ -9,6 +9,7 @@
 
 import { phrasalGroup, type PhrasalGroup } from "../english/group.ts";
 import { DAILY_REVIEW_CAP, isLibrary, reviewQueue, type Card } from "../english/model.ts";
+import { type Lesson, lessonOfDay } from "./listen-model.ts";
 import type { EngDay } from "./model.ts";
 
 export const STAGES = ["review", "pattern", "phrasal", "sentence", "listen"] as const;
@@ -51,9 +52,9 @@ export interface EngState {
 	cards: Card[];
 	today: string;
 	reviewedToday: number;
-	clips: Clip[];
+	/** 듣기: the lessons there are, in the order they are heard, and the ones heard (YouTube ids). */
+	lessons: readonly Lesson[];
 	heard: readonly string[];
-	bad: readonly string[];
 }
 
 /** Whether the part did what it is for today. */
@@ -62,88 +63,9 @@ export function stageDone(s: Stage, x: EngState, e: EngDay | undefined): boolean
 	if (s === "pattern") return patternOfDay(x.cards, x.today)?.done ?? true;
 	if (s === "phrasal") return groupOfDay(x)?.done ?? true;
 	if (s === "sentence") return !!e?.oneCard;
-	// no clip to play is nothing left to do, not a day missed
-	return !!e?.heard || !clipOfDay(x.clips, x.heard, x.bad, e);
+	// no lesson to hear is nothing left to do, not a day missed
+	return !!e?.heard || !lessonOfDay(x.lessons, x.heard, e?.clip);
 }
 export const stageSkipped = (s: Stage, e: EngDay | undefined) => !!e?.skip?.includes(s);
 export const stagesLeft = (x: EngState, e: EngDay | undefined): Stage[] => STAGES.filter((s) => !stageDone(s, x, e) && !stageSkipped(s, e));
 export const groupOfDay = (x: Pick<EngState, "cards" | "today">): PhrasalGroup | null => phrasalGroup(x.cards, x.today);
-
-// ───────────────────────── 듣기: 클립 목록 ─────────────────────────
-
-export interface Clip {
-	id: string;
-	title: string;
-	sec: number;
-}
-
-export const CLIPS_FILE = "99 작업실/듣기 클립.md";
-export const CLIP_MIN_SEC = 60;
-export const CLIP_MAX_SEC = 360;
-const ID = "[A-Za-z0-9_-]{11}";
-const LINK_RE = new RegExp(`(?:youtu\\.be/|youtube(?:-nocookie)?\\.com/(?:watch\\?(?:[^\\s)]*&)?v=|embed/|shorts/))(${ID})`);
-
-/** The list as the vault has it: one list line a clip, in the order they are played. Lines without a YouTube link are passed over. */
-export function parseClips(text: string | null): Clip[] {
-	const out: Clip[] = [];
-	const seen = new Set<string>();
-	for (const raw of (text ?? "").split(/\r?\n/)) {
-		if (!/^\s*[-*+]\s/.test(raw)) continue;
-		const id = LINK_RE.exec(raw)?.[1];
-		if (!id || seen.has(id)) continue;
-		seen.add(id);
-		const title = /\[([^\]]+)\]\(/.exec(raw)?.[1].trim() ?? "";
-		const sec = Number(/\(sec::\s*(\d+)\s*\)/.exec(raw)?.[1] ?? 0);
-		out.push({ id, title, sec });
-	}
-	return out;
-}
-
-const lenWord = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
-export const clipLine = (c: Clip) => `- [${c.title.replace(/[[\]]/g, "").replace(/\s+/g, " ").trim()}](https://youtu.be/${c.id}) (sec:: ${Math.round(c.sec)}) ${lenWord(c.sec)}`;
-
-/** The order clips are given in: one to six minutes, the shortest first. */
-export function orderClips(all: Clip[]): Clip[] {
-	return all
-		.filter((c) => /^[A-Za-z0-9_-]{11}$/.test(c.id) && c.sec >= CLIP_MIN_SEC && c.sec <= CLIP_MAX_SEC)
-		.sort((a, b) => a.sec - b.sec || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
-}
-
-/** Today's clip: the one the day began with while it is still in the list, else the first not heard and not put aside. */
-export function clipOfDay(clips: readonly Clip[], heard: readonly string[], bad: readonly string[], e: EngDay | undefined): Clip | null {
-	const out = new Set([...bad, ...(e?.bad ?? [])]);
-	const mine = e?.clip ? clips.find((c) => c.id === e.clip && !out.has(c.id)) : undefined;
-	if (mine) return mine;
-	const done = new Set(heard);
-	return clips.find((c) => !done.has(c.id) && !out.has(c.id)) ?? null;
-}
-
-/** The clip heard last before today's (어제 클립 한 번 더). */
-export function clipBefore(clips: readonly Clip[], heard: readonly string[], today: Clip | null): Clip | null {
-	for (let i = heard.length - 1; i >= 0; i--) {
-		if (heard[i] === today?.id) continue;
-		const c = clips.find((x) => x.id === heard[i]);
-		if (c) return c;
-	}
-	return null;
-}
-
-export const embedUrl = (id: string) => `https://www.youtube-nocookie.com/embed/${id}?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&cc_lang_pref=en&hl=en`;
-
-/** The player's error numbers that mean the clip cannot be played here at all. */
-export const clipGone = (code: number) => [2, 5, 100, 101, 150, 153].includes(code);
-
-/** 「5초 뒤로 반복」: where the loop runs, from the second it was pressed at. */
-export const loopOf = (at: number, span = 5) => ({ from: Math.max(0, at - span), to: at });
-
-/** The lines of the note box that are worth a card: `english — 뜻` or English alone. */
-export function heardLines(text: string): { en: string; ko: string }[] {
-	return text
-		.split(/\r?\n/)
-		.map((l) => l.replace(/^\s*[-*+]\s+/, "").trim())
-		.filter((l) => /[A-Za-z]{2}/.test(l))
-		.map((l) => {
-			const m = /^(.*?[A-Za-z?!.'"’)])\s*(?:—|–|=|:|\s-\s)\s*(.*[가-힣].*)$/.exec(l);
-			return m ? { en: m[1].trim(), ko: m[2].trim() } : { en: l, ko: "" };
-		});
-}

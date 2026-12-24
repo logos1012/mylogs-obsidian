@@ -83,11 +83,11 @@ export class MorningController implements MorningHost {
 		return now;
 	}
 
-	async openStep(id: StepId, kind?: "book" | "topic"): Promise<void> {
+	async openStep(id: StepId): Promise<void> {
 		const p = this.plugin;
 		if (id === "plan") await activateStudio(p);
 		else if (id === "english") await activateEnglish(p);
-		else if (id === "write" && kind === "topic") await activateWriting(p);
+		else if (id === "topic") await activateWriting(p);
 		else if (id === "write") {
 			const hub = bookProject(p);
 			if (hub) return openBook(p, hub);

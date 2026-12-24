@@ -6,12 +6,13 @@
  */
 
 import { plainLine } from "../book/model.ts";
+import { type BookInfo, infoLines, withBookInfo } from "./book-info.ts";
 import type { MorningDay, Piece, Read, StepId, StepLog, StepSetting, Wrote } from "./model.ts";
 
 // ───────────────────────── 반드시 하는 단계 ─────────────────────────
 
-/** The three that have to happen every day. */
-export const MUST: readonly StepId[] = ["write", "read", "english"];
+/** The ones that have to happen every day. */
+export const MUST: readonly StepId[] = ["write", "topic", "read", "english"];
 
 /** The must-do steps of the plan that are not done: skipped ones with their log, the rest without. */
 export function mustLeft(plan: readonly StepSetting[], d: MorningDay): { id: StepId; log?: StepLog }[] {
@@ -138,9 +139,6 @@ export function readLine(r: Read | undefined): string {
 
 // ───────────────────────── 글쓰기: 책 · 주제 글 ─────────────────────────
 
-export type WriteKind = "book" | "topic";
-export const writeKind = (v: unknown): WriteKind => (v === "topic" ? "topic" : "book");
-
 /** Written today in the piece of the day. */
 export const pieceToday = (p: Piece | undefined) => (p ? p.now - p.start : 0);
 
@@ -155,7 +153,15 @@ export function wroteWord(d: Pick<MorningDay, "wrote" | "piece">): string {
 
 // ───────────────────────── 책 읽기: 독서 노트 ─────────────────────────
 
-export const READ_DIR = "08 My Life/독서";
+/** Under the wheel's 책 읽기 element: one note a book. */
+export const READ_OUT = "02 산출물";
+/** The element when the wheel cannot be read (it is found by its hub otherwise). */
+export const READ_ELEMENT = "12 Flywheel/책 읽기";
+/** The wheel's reading element: the hub says `workspace: reading`, else it is found by its name. */
+export function readingElement<E extends { name: string; workspace?: string; status?: string; folder: string }>(all: readonly E[]): E | null {
+	const live = all.filter((e) => e.status !== "폐기" && e.folder);
+	return live.find((e) => e.workspace === "reading") ?? live.find((e) => /^(책\s*읽기|독서)$/.test(e.name.trim())) ?? null;
+}
 
 /** A file name for the book's note: nothing a path cannot hold. "" when the title is empty. */
 export function noteName(title: string): string {
@@ -166,10 +172,26 @@ export function noteName(title: string): string {
 		.slice(0, 80)
 		.trim();
 }
-export const notePath = (title: string) => (noteName(title) ? `${READ_DIR}/${noteName(title)}.md` : "");
+export const notePath = (folder: string, title: string) => (noteName(title) ? `${folder}/${READ_OUT}/${noteName(title)}.md` : "");
 
 /** Something of the day is worth a note. */
-export const hasNote = (r: Read | undefined) => !!r && !!r.title.trim() && !!((r.sum ?? "").trim() || (r.think ?? "").trim());
+export const hasNote = (r: Read | undefined) => !!r && !!r.title.trim() && !!((r.sum ?? "").trim() || (r.think ?? "").trim() || (r.quote ?? "").trim());
+
+/** 원문 as passages: an empty line parts two. */
+export function passages(quote: string | undefined): string[] {
+	return (quote ?? "")
+		.replace(/\r\n/g, "\n")
+		.split(/\n[ \t]*\n+/)
+		.map((p) => p.split("\n").map((l) => l.trimEnd()).join("\n").trim())
+		.filter(Boolean);
+}
+
+export const READ_PREFIX = "아침 독서:";
+/** The line the wheel's 책 읽기 record gets for the day; "" when nothing was read. */
+export function readRecordLine(r: Read | undefined): string {
+	const w = readLine(r);
+	return w && (pagesRead(r) || hasNote(r)) ? `- ${READ_PREFIX} ${w}` : "";
+}
 
 const ENTRY_RE = /^## (\d{4}-\d{2}-\d{2})(?:\s|$)/;
 /** A line of the writer that would read as the next day's heading is kept as words. */
@@ -184,6 +206,11 @@ const safe = (text: string) =>
 export function entryLines(r: Read, date: string): string[] {
 	const pages = r.from > 0 && r.to > 0 ? ` · ${r.from}→${r.to}쪽${pagesRead(r) ? ` (${pagesRead(r)}쪽)` : ""}` : "";
 	const out = [`## ${date}${pages}`, ""];
+	const quotes = passages(r.quote);
+	if (quotes.length) {
+		out.push("### 원문", "");
+		for (const q of quotes) out.push(...q.split("\n").map((l) => (l ? `> ${l}` : ">")), "");
+	}
 	if ((r.sum ?? "").trim()) out.push("### 요약", "", safe(r.sum!), "");
 	if ((r.think ?? "").trim()) out.push("### 내 생각", "", safe(r.think!), "");
 	return out;
@@ -191,12 +218,14 @@ export function entryLines(r: Read, date: string): string[] {
 
 /**
  * The book's note with the day in it: a new note, a new entry above the others (newest on top), or
- * the same day's entry written again. Entries of other days are never touched.
+ * the same day's entry written again. Entries of other days are never touched. `info`: the book as
+ * it was picked from the search, into the properties (what the note has already stays).
  */
-export function withEntry(text: string | null, r: Read, date: string): string {
+export function withEntry(text: string | null, r: Read, date: string, info?: BookInfo | null): string {
 	const entry = entryLines(r, date);
 	const title = r.title.trim().replace(/\s+/g, " ");
-	if (text === null || !text.trim()) return [`---`, `type: reading-note`, `title: ${JSON.stringify(title)}`, `created: ${date}`, `updated: ${date}`, `---`, `# ${title}`, "", ...entry].join("\n");
+	if (text === null || !text.trim()) return [`---`, `type: reading-note`, `title: ${JSON.stringify(title)}`, ...(info ? infoLines(info) : []), `created: ${date}`, `updated: ${date}`, `---`, `# ${title}`, "", ...entry].join("\n");
+	if (info) text = withBookInfo(text, info);
 	const eol = text.includes("\r\n") ? "\r\n" : "\n";
 	const lines = text.split(/\r?\n/);
 	const heads = lines.flatMap((l, i) => (ENTRY_RE.test(l) ? [{ i, date: ENTRY_RE.exec(l)![1] }] : []));

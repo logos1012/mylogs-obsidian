@@ -2,7 +2,7 @@
  * 「아침 시작」: the steps of a morning, which of them today has, and what was done.
  *
  *   1부 브리핑   비전 · 목표 · 이번 주 · 오늘 · 매일경제 · AI 뉴스 · 꼭 할 일 하나   (보고 넘김)
- *   2부 실행     글쓰기 · 콘텐츠 기획 · 책 읽기 · 영어 카드                        (직접 함)
+ *   2부 실행     글쓰기 · 주제 글 · 콘텐츠 기획 · 책 읽기 · 영어                   (직접 함)
  *
  * One small record per day in the plugin's data (`MorningDay`), old ones dropped. No streaks, no
  * 수행 표: what was not done is only not done (12 Flywheel AGENTS 「4-2」, 2026-12-24).
@@ -10,10 +10,11 @@
  * Pure module (no Obsidian imports).
  */
 
+import { bookInfo, type BookInfo } from "./book-info.ts";
 import { weekdayMon0 } from "../desk/model.ts";
 import { addDays, toIsoDate } from "../parser.ts";
 
-export type StepId = "vision" | "goals" | "week" | "today" | "maeil" | "ainews" | "must" | "write" | "plan" | "read" | "english";
+export type StepId = "vision" | "goals" | "week" | "today" | "maeil" | "ainews" | "must" | "write" | "topic" | "plan" | "read" | "english";
 /** 1부 (보고 넘김) · 2부 (직접 함). */
 export type Part = 1 | 2;
 /** 「전체」 · 「15분 판」 (1부만). */
@@ -46,15 +47,16 @@ export interface MorningSettings {
 	/** 책 읽기: the book being read, and the pages a day asks for. */
 	readTitle: string;
 	readGoal: number;
+	/** The book picked for `readTitle` from the search (ISBN, 지은이, 쪽수 …); null when none was. */
+	readBook: BookInfo | null;
 	/** 「위키에 넣기」: the wiki chosen last. */
 	askWiki: string;
-	/** 영어 듣기: the clips heard, in the order they were (YouTube ids), and the ones that would not play. */
+	/** 영어 듣기: the lessons heard, in the order they were (YouTube ids). */
 	heard: string[];
-	badClips: string[];
 }
 
 const ALL = [0, 1, 2, 3, 4, 5, 6];
-export const PART_OF: Record<StepId, Part> = { vision: 1, goals: 1, week: 1, today: 1, maeil: 1, ainews: 1, must: 1, write: 2, plan: 2, read: 2, english: 2 };
+export const PART_OF: Record<StepId, Part> = { vision: 1, goals: 1, week: 1, today: 1, maeil: 1, ainews: 1, must: 1, write: 2, topic: 2, plan: 2, read: 2, english: 2 };
 export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "vision", on: true, minutes: 2, days: ALL },
 	{ id: "goals", on: true, minutes: 2, days: ALL },
@@ -66,11 +68,13 @@ export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "must", on: true, minutes: 1, days: ALL },
 	// 글쓰기 · 책 읽기 · 영어는 날마다 한다 (`./do-model.ts` MUST)
 	{ id: "write", on: true, minutes: 40, days: ALL },
+	// 주제 글: the topic of the day in the 글쓰기 스튜디오, a screen of its own (0.98.0)
+	{ id: "topic", on: true, minutes: 15, days: ALL },
 	{ id: "plan", on: false, minutes: 40, days: ALL },
 	{ id: "read", on: true, minutes: 20, days: ALL },
 	{ id: "english", on: true, minutes: 10, days: ALL },
 ];
-export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, askWiki: "", heard: [], badClips: [] };
+export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, readBook: null, askWiki: "", heard: [], };
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && v in PART_OF;
 
@@ -89,6 +93,11 @@ export function mergeMorning(saved: unknown): MorningSettings {
 		};
 	};
 	const ids = [...rows.map((r) => r.id), ...DEFAULT_STEPS.map((d) => d.id).filter((id) => !rows.some((r) => r.id === id))];
+	// settings saved before 「주제 글」 was a step: it comes right after 글쓰기, not last
+	if (!rows.some((r) => r.id === "topic") && rows.some((r) => r.id === "write")) {
+		ids.splice(ids.indexOf("topic"), 1);
+		ids.splice(ids.indexOf("write") + 1, 0, "topic");
+	}
 	const str = (v: unknown, d: string) => (typeof v === "string" ? v.trim() : d);
 	return {
 		auto: s.auto !== false,
@@ -101,9 +110,10 @@ export function mergeMorning(saved: unknown): MorningSettings {
 		askWeb: s.askWeb !== false,
 		readTitle: str(s.readTitle, "").slice(0, 120),
 		readGoal: clampPages(s.readGoal),
+		readBook: bookInfo(s.readBook),
 		askWiki: str(s.askWiki, ""),
-		heard: ids11(s.heard),
-		badClips: ids11(s.badClips),
+		// 0.97 kept the clips watched in the embedded player (with `badClips` beside them): those were not lessons
+		heard: "badClips" in s ? [] : ids11(s.heard),
 	};
 }
 
@@ -177,6 +187,8 @@ export interface Read {
 	/** 읽은 쪽의 요약 · 내 생각, as typed (any length). */
 	sum?: string;
 	think?: string;
+	/** 원문: passages copied from the book, an empty line between two. */
+	quote?: string;
 	/** Vault path of the book's 독서 노트, once this day is written in it. */
 	note?: string;
 }
@@ -215,11 +227,9 @@ export interface EngDay {
 	one?: string;
 	oneFix?: Fix;
 	oneCard?: string;
-	/** 듣기: the clip of the day (YouTube id), the one put aside as broken, whether it was heard, lines noted and made cards. */
+	/** 듣기: the lesson of the day (YouTube id), whether it was heard, sentences made cards. */
 	clip?: string;
-	bad?: string[];
 	heard?: boolean;
-	heardLines?: string;
 	heardCards?: number;
 }
 
@@ -273,6 +283,18 @@ export function secondsLeft(plan: StepSetting[], d: MorningDay): number {
 }
 export const totalMinutes = (plan: StepSetting[]) => plan.reduce((n, s) => n + s.minutes, 0);
 
+/**
+ * How far through the step now on show, 0…1, for the bar at the top: what the step counts by itself
+ * (`own`: slides seen, parts done) or the clock, whichever is further; null when neither says
+ * anything (the segment is then drawn whole).
+ */
+export function stepProgress(x: { own: number | null; spent: number; minutes: number; part: Part }): number | null {
+	const clamp = (n: number) => Math.min(1, Math.max(0, n));
+	const clock = x.part === 2 && x.minutes > 0 ? clamp(x.spent / (x.minutes * 60)) : null;
+	if (x.own === null && clock === null) return null;
+	return Math.max(x.own === null ? 0 : clamp(x.own), clock ?? 0);
+}
+
 /** Longest gap between two ticks that counts: a sleeping computer is not work. */
 const GAP_MS = 90_000;
 export const elapsed = (last: number, now: number) => (now > last && now - last <= GAP_MS ? (now - last) / 1000 : 0);
@@ -315,7 +337,7 @@ export const dateOf = (now: Date) => toIsoDate(now);
 
 /** The light of the room, 1 (before sunrise) … 5 (a bright morning). */
 export type Room = 1 | 2 | 3 | 4 | 5;
-export const ROOM_OF: Record<StepId, Room> = { vision: 1, goals: 1, week: 2, today: 2, maeil: 3, ainews: 3, must: 3, write: 4, plan: 4, read: 4, english: 4 };
+export const ROOM_OF: Record<StepId, Room> = { vision: 1, goals: 1, week: 2, today: 2, maeil: 3, ainews: 3, must: 3, write: 4, topic: 4, plan: 4, read: 4, english: 4 };
 /** Before the first step, and the report. */
 export const START_ROOM: Room = 1;
 export const END_ROOM: Room = 5;

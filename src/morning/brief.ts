@@ -201,6 +201,8 @@ function partOf(id: StepId, m: Morning, src: Sources): Part {
 		}
 		case "write":
 			return { say: ["책을 쓸 시간이에요. 대신 써 주지 않고, 쓸 거리를 함께 꺼내요."], ask: "오늘 쓸 이야기는 무엇이고, 첫 문장은 어떻게 시작할까요?", from: [src.book] };
+		case "topic":
+			return { say: ["오늘의 주제로 짧은 글을 쓸 시간이에요."], ask: "오늘 주제에 대해 떠오르는 생각은 무엇인가요?", from: [] };
 		case "plan":
 			return { say: ["콘텐츠를 기획할 시간이에요. 하나만 정해요."], ask: "누구에게 무엇을 말하고 싶은가요?", from: [src.studio] };
 		case "read":

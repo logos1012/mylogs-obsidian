@@ -1,6 +1,7 @@
 /**
  * The music of the morning: one quiet track that goes round without a gap, and a slow change to the
- * other one. Starts from a click (browsers allow no sound before one). `stop` leaves nothing behind.
+ * other one. Starts with the screen; where no sound may start before a click, `wake` starts it at
+ * the first one. `stop` leaves nothing behind.
  */
 
 export type Track = "morning" | "focus";
@@ -66,6 +67,15 @@ export class MorningMusic {
 		}
 		void this.ctx.resume().catch(() => undefined);
 		if (this.playing?.track !== track) void this.change(track);
+	}
+
+	/** The sound could not start by itself: try again now that there was a click or a key. */
+	wake(): void {
+		if (this.ctx && this.on && !this.hushed && this.ctx.state === "suspended") void this.ctx.resume().catch(() => undefined);
+	}
+	/** "running" when sound can be heard, "suspended" when the platform holds it back, "" when nothing was started. */
+	get state(): string {
+		return this.ctx?.state ?? "";
 	}
 
 	private get level(): number {

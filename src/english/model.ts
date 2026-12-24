@@ -233,13 +233,13 @@ export function readSummary(text: string | null, date: string): DaySummary {
 }
 
 /** Put the summary line in the `### date` block (replacing the old one, else at the block's end). */
-export function upsertSummary(text: string, date: string, line: string): string {
+export function upsertSummary(text: string, date: string, line: string, prefix: string = SUMMARY_PREFIX): string {
 	const eol = text.includes("\r\n") ? "\r\n" : "\n";
 	const lines = text.replace(/\s+$/, "").split(/\r?\n/);
 	const b = dayBlock(lines, date);
 	if (b) {
 		for (let i = b.head + 1; i < b.end; i++) {
-			if (lines[i].startsWith(`- ${SUMMARY_PREFIX}`)) {
+			if (lines[i].startsWith(`- ${prefix}`)) {
 				lines[i] = line;
 				return lines.join(eol) + eol;
 			}

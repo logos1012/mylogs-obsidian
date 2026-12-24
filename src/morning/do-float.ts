@@ -50,7 +50,8 @@ function remote(): Remote | null {
 
 export const floatAvailable = () => !!remote();
 
-const PLACE = "mylogs-morning-float";
+// "-2": the window grew (원문); a place kept for the smaller one would keep it small
+const PLACE = "mylogs-morning-float-2";
 
 export interface FloatOn {
 	text(m: Extract<FloatMsg, { t: "text" }>): void;
@@ -85,7 +86,9 @@ export class FloatWindow {
 		try {
 			const area = r.screen.getPrimaryDisplay().workArea;
 			const saved = this.saved(area);
-			const at = saved ?? { ...FLOAT_SIZE, x: area.x + area.width - FLOAT_SIZE.width - 24, y: area.y + 24 };
+			// tall, for the three boxes, but never taller than the screen
+			const size = { width: Math.min(FLOAT_SIZE.width, area.width - 48), height: Math.min(FLOAT_SIZE.height, area.height - 48) };
+			const at = saved ?? { ...size, x: area.x + area.width - size.width - 24, y: area.y + 24 };
 			const win = new r.BrowserWindow({
 				...at,
 				minWidth: FLOAT_BAR.width,
@@ -191,7 +194,7 @@ export class FloatWindow {
 	}
 
 	/** What the big screen changed (pages typed there before the window took over). */
-	set(v: Partial<Pick<FloatState, "from" | "to" | "sum" | "think">>): void {
+	set(v: Partial<Pick<FloatState, "from" | "to" | "quote" | "sum" | "think">>): void {
 		if (!this.open) return;
 		void this.win!.webContents.executeJavaScript(`window.__set&&window.__set(${JSON.stringify(v).replace(/</g, "\\u003c")})`).catch(() => undefined);
 	}
