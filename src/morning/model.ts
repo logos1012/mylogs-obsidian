@@ -41,6 +41,10 @@ export interface MorningSettings {
 	briefFolder: string;
 	/** A short record in the Daily Pad. Off until the vault's rules have a place for it. */
 	padOn: boolean;
+	/** 「물어보기」 may look things up on the web (through the Aside CLI of this computer). */
+	askWeb: boolean;
+	/** 「위키에 넣기」: the wiki chosen last. */
+	askWiki: string;
 }
 
 const ALL = [0, 1, 2, 3, 4, 5, 6];
@@ -60,7 +64,7 @@ export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "read", on: false, minutes: 20, days: ALL },
 	{ id: "english", on: false, minutes: 10, days: ALL },
 ];
-export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false };
+export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, askWiki: "" };
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && v in PART_OF;
 
@@ -88,6 +92,8 @@ export function mergeMorning(saved: unknown): MorningSettings {
 		briefOn: s.briefOn !== false,
 		briefFolder: str(s.briefFolder, "").replace(/^\/+|\/+$/g, "") || DEFAULT_MORNING.briefFolder,
 		padOn: s.padOn === true,
+		askWeb: s.askWeb !== false,
+		askWiki: str(s.askWiki, ""),
 	};
 }
 

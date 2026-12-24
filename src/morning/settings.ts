@@ -119,6 +119,15 @@ export function renderMorningSettings(el: HTMLElement, plugin: MyLogsPlugin): vo
 					void save();
 				}),
 			);
+		new Setting(box)
+			.setName("물어보기에서 웹 찾아보기")
+			.setDesc("기사와 AI가 아는 것으로 모자랄 때, 이 컴퓨터의 Aside로 웹을 찾아 읽어요. 검색어와 읽을 주소만 나가고, 읽기만 해요. Aside가 없으면 웹 없이 답해요.")
+			.addToggle((t) =>
+				t.setValue(m.askWeb).onChange((v) => {
+					plugin.settings.morning.askWeb = v;
+					void save();
+				}),
+			);
 	};
 	draw();
 }

@@ -119,7 +119,7 @@ export class NewsDesk {
 		const parts = main.createDiv({ cls: "mlmo-parts" });
 		for (const p of x.parts) this.part(parts, `${key}|${p.kind}`, p);
 		if (x.links.length) this.fold(parts, `${key}|from`, T.links(x.links.length), "", (b) => this.links(b, x.links));
-		this.ask.draw(cols, { key, source: `${T.steps[kind]} ${n.date}`, article: x.raw, asks: x.asks });
+		this.ask.draw(cols, { key, source: `${T.steps[kind]} ${n.date}`, article: x.raw, asks: x.asks, link: x.links[0]?.url ?? "" });
 	}
 
 	/** Sentences apart, each with its own figure in front. The first one leads. */

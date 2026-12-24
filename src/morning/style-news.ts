@@ -125,6 +125,15 @@ export const NEWS_CSS = `
 .mlmo-a li::before { content: ""; position: absolute; left: 2px; top: 12px; width: 4px; height: 4px; border-radius: 50%; background: var(--honey); }
 .mlmo-from { font-size: 13.5px; font-weight: 700; color: #ffdca0; margin: 6px 0 2px; }
 .mlmo-from.is-own { color: #a9cdee; }
+.mlmo-from.is-web { color: #b9e0b4; }
+.mlmo-ask-tools { display: flex; align-items: center; gap: 2px; }
+.mlmo .mlmo-a ul.mlmo-src { font-size: 14px; line-height: 1.6; }
+.mlmo-a ul.mlmo-src li { padding-left: 0; }
+.mlmo-a ul.mlmo-src li::before { display: none; }
+.mlmo-src a { color: var(--cream); text-decoration: underline; text-underline-offset: 3px; }
+.mlmo-wiki { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 13.5px; }
+.mlmo-ask .mlmo-wiki button.mlmo-pick { font-size: 13.5px; padding: 4px 11px; border-radius: 14px; }
+.mlmo-wiki select { max-width: 170px; height: 30px; padding: 0 8px; border-radius: 10px; background: rgba(248, 239, 223, .1); color: var(--cream); border: 1px solid var(--line); font-size: 13.5px; }
 .mlmo-ask .mlmo-picks { flex: none; margin: 4px 0 12px; gap: 8px; }
 .mlmo-ask button.mlmo-pick { font-size: 15px; padding: 7px 13px; border-radius: 16px; }
 .mlmo-ask-in { flex: none; position: relative; margin-top: auto; }
