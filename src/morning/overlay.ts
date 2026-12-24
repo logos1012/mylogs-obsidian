@@ -1,0 +1,1031 @@
+/**
+ * 「아침 시작」의 화면. One thing at a time over the whole window; 2부 opens the screens that are
+ * already there and this one shrinks to a small bar with the timer.
+ *
+ * What was done is written into the day (`MorningDay`) at every step, so closing at any time is fine:
+ * opening again goes on from there. The day is the one it was started on, also past midnight.
+ */
+
+import { type App, Notice, Platform, Scope, setIcon } from "obsidian";
+import type MyLogsPlugin from "../main.ts";
+import { findKoPub, koPubLoads } from "../book/fonts.ts";
+import { fontFaces, type FoundFonts } from "../book/style.ts";
+import { MorningMusic } from "./audio.ts";
+import { dateWord, type Morning, mustPicks, type NewsRead, todaySentences } from "./brief.ts";
+import { byTime, type Due, type GoalLine, type Line } from "./collect.ts";
+import { MorningMedia } from "./media.ts";
+import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, type SkipWhy, START_ROOM, type StepId, type StepSetting, totalMinutes } from "./model.ts";
+import { recordLines, reportOf, spentWord, whyWord } from "./record.ts";
+import { canRecord, isEmpty, mergeResult, parseResult, type SpokenResult } from "./result.ts";
+import { T } from "./strings.ts";
+import { MORNING_CSS } from "./style.ts";
+
+/** What the screen needs from the plugin (`./register.ts`). */
+export interface MorningHost {
+	plugin: MyLogsPlugin;
+	load(date: string): Promise<Morning>;
+	day(date: string): MorningDay;
+	/** Change a day and save it. */
+	change(date: string, fn: (d: MorningDay) => MorningDay): MorningDay;
+	/** Open the screen of a 2부 step. */
+	openStep(id: StepId): Promise<void>;
+	/** The short record in the Daily Pad: what to say about it. */
+	record(date: string): Promise<string>;
+	/** The screen is gone. */
+	closed(): void;
+}
+
+const CSS_ID = "mylogs-morning-css";
+const PREFS = "mylogs-morning";
+/** Fewer seconds than this in a 2부 step is not doing it. */
+const SHORT = 60;
+const SAVE_EVERY = 60;
+
+type Page = "start" | "step" | "report" | "paste";
+type Slide = (el: HTMLElement) => void;
+
+export class MorningOverlay {
+	private readonly app: App;
+	private readonly doc = document;
+	private readonly root: HTMLElement;
+	private readonly top: HTMLElement;
+	private readonly stage: HTMLElement;
+	private readonly foot: HTMLElement;
+	private readonly live: HTMLElement;
+	private bar: HTMLElement | null = null;
+	private bgs: HTMLElement[] = [];
+	private bgOn = 0;
+	private room: Room | 0 = 0;
+	private readonly media: MorningMedia;
+	private readonly music: MorningMusic;
+	private readonly scope = new Scope();
+	private scoped = false;
+	private readonly before: Element | null;
+	private readonly timer: number;
+	private closed = false;
+	private ownFull = false;
+
+	private data: Morning | null = null;
+	private page: Page = "start";
+	private from: Page = "start";
+	private step: StepId | null = null;
+	private slide = 0;
+	private asking = false;
+	/** 2부: the clock of the step runs. */
+	private running = false;
+	private rang = false;
+	private last = Date.now();
+	private unsaved = 0;
+	private padWord = "";
+
+	constructor(
+		private readonly host: MorningHost,
+		readonly date: string,
+	) {
+		this.app = host.plugin.app;
+		this.before = this.doc.activeElement;
+		this.paintCss();
+		this.media = new MorningMedia(host.plugin.privateImages, host.plugin.settings.studio.s3Bucket.trim());
+		this.music = new MorningMusic((t) => this.media.track(t));
+		const prefs = this.app.loadLocalStorage(PREFS) as { on?: unknown; volume?: unknown } | null;
+		if (typeof prefs?.on === "boolean") this.music.on = prefs.on;
+		if (typeof prefs?.volume === "number" && prefs.volume >= 0 && prefs.volume <= 1) this.music.volume = prefs.volume;
+
+		this.root = this.doc.body.createDiv({ cls: "mlmo", attr: { role: "dialog", "aria-modal": "true", "aria-label": T.title } });
+		for (let i = 0; i < 2; i++) this.bgs.push(this.root.createDiv({ cls: "mlmo-bg", attr: { "aria-hidden": "true" } }));
+		this.root.createDiv({ cls: "mlmo-shade" });
+		this.top = this.root.createDiv({ cls: "mlmo-top" });
+		this.stage = this.root.createDiv({ cls: "mlmo-stage" });
+		this.foot = this.root.createDiv({ cls: "mlmo-foot" });
+		this.live = this.root.createDiv({ cls: "mlmo-live", attr: { "aria-live": "polite" } });
+		this.root.addEventListener("keydown", (e) => this.onKey(e));
+		this.takeKeys(true);
+		this.timer = window.setInterval(() => this.tick(), 1000);
+		this.render();
+		void this.findFont();
+		void this.media.keep();
+		void this.refresh();
+	}
+
+	// ───────── the day ─────────
+
+	private get day(): MorningDay {
+		return this.host.day(this.date);
+	}
+	private change(fn: (d: MorningDay) => MorningDay): void {
+		this.host.change(this.date, fn);
+		this.unsaved = 0;
+	}
+	private plan(mode: Mode = this.day.mode ?? "all"): StepSetting[] {
+		return planOf(this.host.plugin.settings.morning, this.date, mode, this.day.later);
+	}
+	private minutes(id: StepId): number {
+		return this.host.plugin.settings.morning.steps.find((s) => s.id === id)?.minutes ?? 0;
+	}
+	/** Seconds on a step so far, with those not saved yet. */
+	private spent(id: StepId): number {
+		const d = this.day;
+		return (d.log[id]?.sec ?? d.spent?.[id] ?? 0) + (id === this.step ? this.unsaved : 0);
+	}
+	private keepTime(): void {
+		const id = this.step;
+		const more = this.unsaved;
+		if (!id || !more) return;
+		this.change((d) => (d.log[id] ? { ...d, log: { ...d.log, [id]: { ...d.log[id]!, sec: d.log[id]!.sec + more } } } : { ...d, spent: { ...d.spent, [id]: (d.spent?.[id] ?? 0) + more } }));
+	}
+
+	/** Read the notes (again). The slide on show changes only when what it says did. */
+	async refresh(): Promise<void> {
+		const was = this.data;
+		const now = await this.host.load(this.date);
+		if (this.closed) return;
+		this.data = now;
+		if (was && JSON.stringify(was) === JSON.stringify(now)) return;
+		if (this.page !== "step" || !this.step || PART_OF[this.step] !== 1) return;
+		if (was && this.step === "must" && this.stage.contains(this.doc.activeElement)) return;
+		const focused = this.root.contains(this.doc.activeElement);
+		this.render(focused);
+		if (was) this.say(T.refreshed);
+	}
+
+	// ───────── moving ─────────
+
+	private start(mode: Mode): void {
+		if (!this.plan(mode).length) return;
+		this.change((d) => ({ ...d, mode, finished: undefined }));
+		void this.goFull();
+		const at = resumeAt(this.plan(), this.day);
+		if (at) this.go(at);
+		else void this.finish();
+	}
+
+	private go(id: StepId, slide = 0): void {
+		this.keepTime();
+		this.running = PART_OF[id] === 1;
+		this.rang = false;
+		this.step = id;
+		this.slide = slide;
+		this.asking = false;
+		this.page = "step";
+		this.change((d) => ({ ...d, at: id }));
+		this.music.play(PART_OF[id] === 1 ? "morning" : "focus");
+		this.expand();
+		this.render();
+	}
+
+	private onward(): void {
+		const id = this.step;
+		if (!id) return;
+		const next = nextStep(this.plan(), this.day, id);
+		if (next) this.go(next);
+		else void this.finish();
+	}
+
+	private done(): void {
+		const id = this.step;
+		if (!id) return;
+		this.keepTime();
+		this.change((d) => (d.log[id]?.state === "done" ? d : { ...d, log: { ...d.log, [id]: { state: "done", sec: d.log[id]?.sec ?? Math.round(d.spent?.[id] ?? 0) } } }));
+		this.onward();
+	}
+
+	private skip(why: SkipWhy, note?: string): void {
+		const id = this.step;
+		if (!id) return;
+		this.keepTime();
+		this.change((d) => ({ ...d, log: { ...d.log, [id]: { state: "skipped", sec: d.log[id]?.sec ?? Math.round(d.spent?.[id] ?? 0), why, ...(note ? { note } : {}) } } }));
+		this.onward();
+	}
+
+	/** → · Enter · 「다음」 */
+	private next(): void {
+		const id = this.step;
+		if (this.page !== "step" || !id) return;
+		if (PART_OF[id] === 2) return this.day.log[id] ? this.onward() : this.spent(id) >= SHORT ? this.done() : this.ask(true);
+		if (this.slide < this.slides(id).length - 1) {
+			this.slide++;
+			this.asking = false;
+			return this.render();
+		}
+		if (this.day.log[id]) return this.onward();
+		if (id === "must" && !this.day.must?.trim()) return this.ask(true);
+		const news = id === "maeil" || id === "ainews" ? this.data?.[id] : null;
+		// an old paper is not today's briefing
+		if (news && news.state !== "today") return this.skip("other", news.state === "none" ? T.noPaper : T.notYet);
+		this.done();
+	}
+
+	private prev(): void {
+		const id = this.step;
+		if (this.page !== "step" || !id) return;
+		if (this.slide > 0) {
+			this.slide--;
+			this.asking = false;
+			return this.render();
+		}
+		const plan = this.plan();
+		const back = plan[plan.findIndex((s) => s.id === id) - 1];
+		if (back) this.go(back.id, PART_OF[back.id] === 1 ? this.slides(back.id).length - 1 : 0);
+	}
+
+	private putOff(): void {
+		const id = this.step;
+		if (!id) return;
+		this.keepTime();
+		const next = this.plan().find((s) => s.id !== id && !this.day.log[s.id]);
+		this.change((d) => ({ ...d, later: [...(d.later ?? []).filter((x) => x !== id), id] }));
+		new Notice(T.laterDone);
+		if (next) this.go(next.id);
+	}
+
+	private async finish(): Promise<void> {
+		this.keepTime();
+		this.running = false;
+		this.step = null;
+		this.change((d) => ({ ...d, finished: true, at: undefined, spent: undefined }));
+		this.music.stop();
+		this.page = "report";
+		this.expand();
+		this.render();
+		this.padWord = await this.host.record(this.date);
+		if (this.closed) return;
+		const el = this.stage.querySelector(".mlmo-pad");
+		if (el) el.textContent = this.padWord;
+	}
+
+	private ask(on: boolean): void {
+		this.asking = on;
+		this.renderFoot();
+		(on ? this.foot.querySelector<HTMLElement>("button") : this.stage.querySelector<HTMLElement>("h1"))?.focus();
+	}
+
+	// ───────── 2부 ─────────
+
+	private async openScreen(): Promise<void> {
+		const id = this.step;
+		if (!id) return;
+		this.run(true);
+		this.shrink();
+		try {
+			await this.host.openStep(id);
+		} catch (e) {
+			console.error("[MyLogs] 아침 시작", e);
+			new Notice(T.openFailed);
+			this.back();
+		}
+	}
+
+	private run(on: boolean): void {
+		this.last = Date.now();
+		this.running = on;
+	}
+
+	private shrink(): void {
+		this.root.hidden = true;
+		this.takeKeys(false);
+		this.bar?.remove();
+		const id = this.step!;
+		const bar = this.doc.body.createDiv({ cls: "mlmo-bar", attr: { role: "region", "aria-label": T.title } });
+		bar.toggleClass("is-phone", Platform.isPhone);
+		bar.createSpan({ cls: "mlmo-bar-t", text: T.steps[id] });
+		bar.createSpan({ cls: "mlmo-bar-c", attr: { role: "timer", "aria-label": T.timer } });
+		this.soundButton(bar, "is-ic");
+		const back = bar.createEl("button", { text: T.back, attr: { type: "button" } });
+		back.addEventListener("click", () => this.back());
+		const fin = bar.createEl("button", { cls: "is-main", text: T.finish, attr: { type: "button" } });
+		fin.addEventListener("click", () => this.done());
+		this.bar = bar;
+		this.paintClock();
+	}
+
+	private expand(): void {
+		this.bar?.remove();
+		this.bar = null;
+		this.root.hidden = false;
+		this.takeKeys(true);
+	}
+
+	private back(): void {
+		this.expand();
+		this.render();
+	}
+
+	/** Called for 「아침 시작」 while it is open already. */
+	show(): void {
+		if (this.bar) this.back();
+		else this.stage.querySelector<HTMLElement>("h1")?.focus();
+	}
+
+	private tick(): void {
+		const now = Date.now();
+		const sec = elapsed(this.last, now);
+		this.last = now;
+		this.music.hush(!!this.doc.querySelector(".mlwf"));
+		if (this.page !== "step" || !this.step || !this.running) return;
+		// 1부 counts only while it is looked at
+		if (PART_OF[this.step] === 1 && this.doc.hidden) return;
+		this.unsaved += sec;
+		if (this.unsaved >= SAVE_EVERY) this.keepTime();
+		this.paintClock();
+		this.paintLeft();
+		if (PART_OF[this.step] === 2 && !this.rang && !this.day.log[this.step] && this.spent(this.step) >= this.minutes(this.step) * 60) {
+			this.rang = true;
+			new Notice(T.timeUp(T.steps[this.step]), 8000);
+		}
+	}
+
+	private paintClock(): void {
+		const id = this.step;
+		if (!id || PART_OF[id] !== 2) return;
+		const left = Math.round(this.minutes(id) * 60 - this.spent(id));
+		const abs = Math.abs(left);
+		const text = `${left < 0 ? "+" : ""}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, "0")}`;
+		for (const el of [this.stage.querySelector(".mlmo-clock"), this.bar?.querySelector(".mlmo-bar-c")])
+			if (el) {
+				el.textContent = text;
+				el.classList.toggle("is-over", left < 0);
+			}
+		const over = this.stage.querySelector<HTMLElement>(".mlmo-over");
+		if (over) over.hidden = left >= 0;
+	}
+
+	private secondsLeft(): number {
+		const id = this.step;
+		return Math.max(0, secondsLeft(this.plan(), this.day) - (id && !this.day.log[id] && this.spent(id) < this.minutes(id) * 60 ? this.unsaved : 0));
+	}
+	private paintLeft(): void {
+		const el = this.top.querySelector(".mlmo-left");
+		const text = T.left(Math.round(this.secondsLeft() / 60));
+		if (el && el.textContent !== text) el.textContent = text;
+	}
+
+	// ───────── drawing ─────────
+
+	private render(focus = true): void {
+		this.paintRoom(this.page === "start" ? START_ROOM : this.page === "report" ? END_ROOM : this.page === "paste" ? this.room || START_ROOM : ROOM_OF[this.step!]);
+		this.renderTop();
+		this.stage.empty();
+		const el = this.stage.createDiv({ cls: "mlmo-slide" });
+		if (this.page === "start") this.drawStart(el);
+		else if (this.page === "report") this.drawReport(el);
+		else if (this.page === "paste") this.drawPaste(el);
+		else {
+			const id = this.step!;
+			const slides = this.slides(id);
+			this.slide = Math.min(this.slide, slides.length - 1);
+			slides[this.slide](el);
+		}
+		this.stage.scrollTop = 0;
+		this.renderFoot();
+		this.paintClock();
+		const h = el.querySelector<HTMLElement>("h1");
+		h?.setAttr("tabindex", "-1");
+		if (focus && this.page !== "paste") h?.focus({ preventScroll: true });
+		if (this.page === "step" && this.slide === 0) {
+			const plan = this.plan();
+			this.say(`${T.stepCount(plan.findIndex((s) => s.id === this.step) + 1, plan.length)}, ${T.steps[this.step!]}`);
+		}
+	}
+
+	private say(text: string): void {
+		this.live.setText(text);
+	}
+
+	private title(el: HTMLElement, kicker: string, text: string, mid = false): HTMLElement {
+		if (kicker) el.createDiv({ cls: "mlmo-kicker", text: kicker });
+		return el.createEl("h1", { cls: mid ? "is-mid" : "", text });
+	}
+
+	private button(el: HTMLElement, text: string, on: () => void, cls = "", icon = ""): HTMLButtonElement {
+		const b = el.createEl("button", { cls: `mlmo-btn ${cls}`.trim(), attr: { type: "button" } });
+		if (icon) setIcon(b.createSpan({ attr: { "aria-hidden": "true" } }), icon);
+		b.createSpan({ text });
+		b.addEventListener("click", on);
+		return b;
+	}
+	private iconButton(el: HTMLElement, icon: string, word: string, on: () => void, cls = "mlmo-ic"): HTMLButtonElement {
+		const b = el.createEl("button", { cls, attr: { type: "button", "aria-label": word, title: word } });
+		setIcon(b, icon);
+		b.addEventListener("click", on);
+		return b;
+	}
+
+	private soundButton(el: HTMLElement, cls = "mlmo-ic"): void {
+		const b = this.iconButton(el, "music", "", () => this.toggleMusic(), `${cls} mlmo-sound`);
+		this.paintSound(b);
+	}
+	private paintSound(b: HTMLElement): void {
+		const on = this.music.on;
+		setIcon(b, on ? "volume-2" : "volume-x");
+		b.setAttr("aria-label", on ? T.musicOff : T.musicOn);
+		b.setAttr("title", on ? T.musicOff : T.musicOn);
+	}
+	private toggleMusic(): void {
+		this.music.setOn(!this.music.on);
+		this.savePrefs();
+		for (const b of this.doc.querySelectorAll<HTMLElement>(".mlmo-sound")) this.paintSound(b);
+	}
+	private savePrefs(): void {
+		this.app.saveLocalStorage(PREFS, { on: this.music.on, volume: this.music.volume });
+	}
+
+	private renderTop(): void {
+		const el = this.top;
+		el.empty();
+		if (this.page === "step" && this.step) {
+			const plan = this.plan();
+			const d = this.day;
+			const box = el.createDiv({ cls: "mlmo-prog" });
+			const line = box.createDiv({ cls: "mlmo-prog-line", attr: { "aria-hidden": "true" } });
+			plan.forEach((s, i) => {
+				const seg = line.createEl("i");
+				if (i && PART_OF[s.id] !== PART_OF[plan[i - 1].id]) seg.addClass("is-part");
+				if (s.id === this.step) seg.addClass("is-now");
+				else if (d.log[s.id]) seg.addClass(`is-${d.log[s.id]!.state}`);
+			});
+			const text = box.createDiv({ cls: "mlmo-prog-text" });
+			text.createSpan({ text: `${T.parts[PART_OF[this.step]]} · ${T.steps[this.step]}` });
+			text.createSpan({ cls: "mlmo-left" });
+			this.paintLeft();
+		}
+		const tools = el.createDiv({ cls: "mlmo-tools" });
+		if (this.page !== "report") {
+			this.soundButton(tools);
+			const vol = tools.createEl("input", { cls: "mlmo-vol", attr: { type: "range", min: "0", max: "1", step: "0.05", "aria-label": T.volume } });
+			vol.value = String(this.music.volume);
+			vol.addEventListener("input", () => this.music.setVolume(Number(vol.value)));
+			vol.addEventListener("change", () => this.savePrefs());
+		}
+		const x = this.iconButton(tools, "x", T.close, () => this.close(), "mlmo-ic mlmo-close");
+		x.setAttr("title", T.closeTip);
+	}
+
+	private renderFoot(): void {
+		const el = this.foot;
+		el.empty();
+		el.toggleClass("is-empty", this.page !== "step");
+		if (this.page !== "step" || !this.step) {
+			if (this.page === "report") this.reportFoot(el);
+			if (this.page === "start" && !Platform.isMobile) el.createSpan({ cls: "mlmo-muted", text: T.keys });
+			return;
+		}
+		if (this.asking) {
+			const box = el.createDiv({ cls: "mlmo-why", attr: { role: "group", "aria-label": T.skipAsk } });
+			box.createSpan({ text: T.skipAsk });
+			for (const why of ["time", "need", "already"] as const) this.button(box, T.whys[why], () => this.skip(why));
+			this.button(box, T.cancel, () => this.ask(false), "is-plain");
+			return;
+		}
+		const first = this.slide === 0 && this.plan()[0]?.id === this.step;
+		this.button(el, T.prev, () => this.prev(), "mlmo-prev", "arrow-left").disabled = first;
+		el.createSpan({ cls: "is-gap" });
+		if (!this.day.log[this.step]) this.button(el, T.skip, () => this.ask(true), "is-plain mlmo-skip");
+		if (PART_OF[this.step] === 1 || this.day.log[this.step]) this.button(el, T.next, () => this.next(), "is-main mlmo-next");
+		else if (this.spent(this.step) > 0 || this.running) this.button(el, T.finish, () => this.done(), "mlmo-finish", "check");
+	}
+
+	private paintRoom(room: Room): void {
+		if (room === this.room) return;
+		this.room = room;
+		const next = this.bgs[1 - this.bgOn];
+		next.dataset.room = String(room);
+		next.style.backgroundImage = "";
+		const show = () => {
+			if (this.closed || this.room !== room) return;
+			this.bgs[this.bgOn].removeClass("is-on");
+			next.addClass("is-on");
+			this.bgOn = this.bgs.indexOf(next);
+		};
+		void this.media.room(room).then(async (url) => {
+			if (url) {
+				const img = new Image();
+				img.src = url;
+				// shown once it can be drawn at once; a broken picture leaves the plain warm light
+				if (await img.decode().then(() => true, () => false)) if (this.room === room) next.style.backgroundImage = `url("${url}")`;
+			}
+			show();
+		});
+		// not black while the first one is read
+		if (!this.bgs[this.bgOn].dataset.room) {
+			this.bgs[this.bgOn].dataset.room = String(room);
+			this.bgs[this.bgOn].addClass("is-on");
+		}
+	}
+
+	// ───────── pages ─────────
+
+	private drawStart(el: HTMLElement): void {
+		const now = new Date();
+		const d = this.day;
+		this.title(el, dateWord(this.date), T.hello(now.getHours()));
+		const all = this.plan("all");
+		const brief = this.plan("brief");
+		if (!all.length) {
+			el.createEl("p", { text: T.noSteps });
+			return;
+		}
+		const box = el.createDiv({ cls: "mlmo-starts" });
+		const card = (cls: string, title: string, sub: string, on: () => void) => {
+			const b = box.createEl("button", { cls: `mlmo-start ${cls}`.trim(), attr: { type: "button" } });
+			b.createEl("b", { text: title });
+			b.createSpan({ text: sub });
+			b.addEventListener("click", on);
+		};
+		const at = d.mode ? resumeAt(this.plan(), d) : null;
+		if (d.mode && at) card("is-main mlmo-resume", T.resume(T.steps[at]), T.resumeSub(this.plan().filter((s) => d.log[s.id]).length, this.plan().length), () => this.start(d.mode!));
+		else if (all.some((s) => !d.log[s.id])) {
+			const did = d.mode === "brief";
+			card("is-main mlmo-all", did ? T.goOnAll : T.startAll, T.startAllSub(Math.round(secondsLeft(all, d) / 60)), () => this.start("all"));
+			if (!did && brief.length && brief.length < all.length) {
+				const min = totalMinutes(brief);
+				card("mlmo-brief", min === 15 ? T.startBrief : T.startBriefReal(min), T.startBriefSub(brief.length), () => this.start("brief"));
+			}
+		}
+		const more = el.createDiv({ cls: "mlmo-acts" });
+		if (Object.keys(d.log).length) this.button(more, T.seeReport, () => this.turn("report"), "is-plain mlmo-see");
+		this.button(more, T.paste, () => this.turn("paste"), "is-plain mlmo-paste");
+	}
+
+	private turn(page: Page): void {
+		this.from = this.page;
+		this.page = page;
+		this.render();
+	}
+
+	private slides(id: StepId): Slide[] {
+		const m = this.data;
+		const name = T.steps[id];
+		if (PART_OF[id] === 2) return [(el) => this.drawDoing(el, id)];
+		if (!m) return [(el) => void this.title(el, "", name)];
+		if (m.failed?.includes(id))
+			return [
+				(el) => {
+					this.title(el, "", name);
+					el.createEl("p", { text: T.failed });
+				},
+			];
+		switch (id) {
+			case "vision":
+				return this.visionSlides(m);
+			case "goals":
+				return this.goalSlides(m);
+			case "week":
+				return this.weekSlides(m);
+			case "today":
+				return [(el) => this.drawToday(el, m)];
+			case "maeil":
+			case "ainews":
+				return this.newsSlides(id, m[id]);
+			default:
+				return [(el) => this.drawMust(el, m)];
+		}
+	}
+
+	private visionSlides(m: Morning): Slide[] {
+		const s = this.host.plugin.settings;
+		const { cards, affirmation } = m.vision;
+		const out: Slide[] = cards.map((c, i) => (el) => {
+			const f = c.image ? this.app.metadataCache.getFirstLinkpathDest(c.image, `${s.visionBoardPath}/Vision Board.md`) : null;
+			if (f) {
+				const img = el.createEl("img", { cls: "mlmo-photo", attr: { alt: c.title, src: this.app.vault.getResourcePath(f) } });
+				img.addEventListener("error", () => img.remove());
+			}
+			this.title(el, cards.length > 1 ? `${T.steps.vision} ${i + 1}/${cards.length}` : T.steps.vision, c.text || c.title);
+		});
+		if (affirmation)
+			out.push((el) => {
+				this.title(el, T.steps.vision, T.affirmation, true);
+				el.createDiv({ cls: "mlmo-affirm", text: affirmation });
+			});
+		if (!out.length)
+			out.push((el) => {
+				this.title(el, "", T.steps.vision);
+				el.createEl("p", { text: T.noVision });
+			});
+		return out;
+	}
+
+	private goalSlides(m: Morning): Slide[] {
+		if (!m.goals.length)
+			return [
+				(el) => {
+					this.title(el, "", T.steps.goals);
+					el.createEl("p", { text: T.noGoals });
+				},
+			];
+		return m.goals.map((g, i) => (el) => {
+			const k = el.createDiv({ cls: "mlmo-kicker", text: m.goals.length > 1 ? `${T.steps.goals} ${i + 1}/${m.goals.length}` : T.steps.goals });
+			this.side(k, g.side);
+			if (g.paused) k.createSpan({ text: T.paused });
+			el.createEl("h1", { cls: "is-mid", text: g.title });
+			if (g.now || g.target || g.due || !g.subs.length) this.goalLine(el, g, "");
+			for (const x of g.subs) this.goalLine(el, x, x.title);
+		});
+	}
+	private goalLine(el: HTMLElement, g: GoalLine, title: string): void {
+		const box = el.createDiv({ cls: "mlmo-goal" });
+		if (title) {
+			const h = box.createDiv({ cls: "mlmo-goal-h" });
+			h.createSpan({ text: title });
+			if (g.dday) h.createSpan({ cls: "mlmo-goal-v", text: g.dday });
+		}
+		const v = box.createDiv({ cls: "mlmo-goal-v" });
+		const put = (name: string, value: string) => {
+			if (!value) return;
+			if (v.hasChildNodes()) v.appendText(" · ");
+			v.appendText(`${name} `);
+			v.createEl("b", { text: value });
+		};
+		put(T.now, g.now);
+		put(T.target, g.target);
+		if (v.hasChildNodes()) v.appendText(" · ");
+		v.appendText(g.due ? `${dateWord(g.due)}까지${title ? "" : ` (${g.dday})`}` : T.noDue);
+		if (g.percent !== null) box.createDiv({ cls: "mlmo-meter", attr: { role: "img", "aria-label": `${g.percent}%` } }).createEl("i").style.width = `${Math.min(100, Math.max(0, g.percent))}%`;
+	}
+
+	private side(el: HTMLElement, side: string): void {
+		el.createSpan({ cls: `mlmo-side${side === "회사" ? " is-work" : ""}`, text: side === "회사" ? T.work : T.personal });
+	}
+
+	private lines(el: HTMLElement, lines: Line[], max = 6): void {
+		const ul = el.createEl("ul", { cls: "mlmo-rows" });
+		for (const l of lines.slice(0, max)) {
+			const li = ul.createEl("li", { cls: l.done ? "is-done" : "" });
+			if (l.time) li.createSpan({ cls: "is-when", text: l.time });
+			li.createSpan({ cls: "is-t", text: l.title });
+			this.side(li, l.side);
+		}
+		if (lines.length > max) ul.createEl("li", { cls: "mlmo-muted", text: T.more(lines.length - max) });
+	}
+	private dues(el: HTMLElement, dues: Due[], max = 5): void {
+		const ul = el.createEl("ul", { cls: "mlmo-rows" });
+		for (const d of dues.slice(0, max)) {
+			const li = ul.createEl("li");
+			li.createSpan({ cls: "is-t", text: d.project ? `${d.title} (${d.project})` : d.title });
+			this.side(li, d.side);
+			li.createSpan({ cls: `is-end${d.left <= 1 ? " is-near" : ""}`, text: d.left === 0 ? "오늘" : d.left < 0 ? `${-d.left}일 지남` : `D-${d.left}` });
+		}
+		if (dues.length > max) ul.createEl("li", { cls: "mlmo-muted", text: T.more(dues.length - max) });
+	}
+
+	private weekSlides(m: Morning): Slide[] {
+		const s = m.schedule;
+		return [
+			(el) => {
+				this.title(el, T.steps.week, T.weekLines, true);
+				if (!s.week.length) el.createEl("p", { text: T.weekEmpty });
+				for (const d of s.week) {
+					el.createEl("h2", { text: dateWord(d.date) });
+					this.lines(el, [...d.lines].sort(byTime), 4);
+				}
+				if (s.unassigned.length) {
+					el.createEl("h2", { text: T.unassigned });
+					this.lines(el, s.unassigned, 5);
+				}
+			},
+			(el) => {
+				this.title(el, T.steps.week, `${T.overdue} · ${T.soon}`, true);
+				if (!s.overdue.length && !s.soon.length) el.createEl("p", { text: T.noDues });
+				if (s.overdue.length) {
+					el.createEl("h2", { text: T.overdue });
+					this.dues(el, s.overdue);
+				}
+				if (s.soon.length) {
+					el.createEl("h2", { text: T.soon });
+					this.dues(el, s.soon);
+				}
+			},
+		];
+	}
+
+	private drawToday(el: HTMLElement, m: Morning): void {
+		const s = m.schedule;
+		this.title(el, T.steps.today, dateWord(m.date), true);
+		const say = el.createDiv({ cls: "mlmo-say" });
+		for (const x of todaySentences(s)) say.createEl("p", { text: x });
+		if (s.today.events.length) {
+			el.createEl("h2", { text: T.events });
+			this.lines(el, s.today.events);
+		}
+		if (s.today.tasks.length) {
+			el.createEl("h2", { text: T.tasks });
+			this.lines(el, s.today.tasks);
+		}
+		if (s.inbox.length || s.undated) {
+			el.createEl("h2", { text: T.inbox });
+			if (s.inbox.length) this.dues(el, s.inbox, 4);
+			if (s.undated) el.createEl("p", { cls: "mlmo-muted", text: T.undated(s.undated) });
+		}
+		el.createEl("p", { cls: "mlmo-muted", text: T.calendarNote }).style.marginTop = "22px";
+	}
+
+	private newsSlides(id: "maeil" | "ainews", n: NewsRead): Slide[] {
+		const late = n.state !== "today";
+		const when = n.date ? dateWord(n.date) : "";
+		const kicker = when ? `${T.steps[id]} · ${when}` : T.steps[id];
+		const lead: Slide = (el) => {
+			this.title(el, late ? T.steps[id] : kicker, late ? (n.state === "none" ? T.newsNone : T.newsLate[id]) : `${T.steps[id]} ${T.atAGlance}`, true);
+			if (late) {
+				const box = el.createDiv({ cls: "mlmo-late" });
+				box.createEl("p", { text: when ? T.newsLast(when) : T.newsNever });
+				if (n.state === "late" && this.plan().some((s) => s.id !== id && !this.day.log[s.id])) this.button(box, T.later, () => this.putOff(), "mlmo-later", "clock");
+			}
+			if (n.news.lead.length > 1) {
+				const ul = el.createEl("ul", { cls: "mlmo-rows mlmo-text" });
+				for (const x of n.news.lead) ul.createEl("li").createSpan({ cls: "is-t", text: x });
+			} else for (const x of n.news.lead) el.createEl("p", { cls: "mlmo-text", text: x });
+			// a paper without 한눈에: the headlines
+			if (!n.news.lead.length && n.news.items.length) {
+				const ul = el.createEl("ul", { cls: "mlmo-rows mlmo-text" });
+				for (const x of n.news.items) ul.createEl("li").createSpan({ cls: "is-t", text: x.title });
+			}
+		};
+		return [
+			lead,
+			...n.news.items.map((x, i): Slide => (el) => {
+				this.title(el, `${kicker} · ${i + 1}/${n.news.items.length}`, x.title, true);
+				el.createEl("p", { cls: "mlmo-text", text: x.text });
+			}),
+		];
+	}
+
+	private drawMust(el: HTMLElement, m: Morning): void {
+		this.title(el, T.steps.must, T.mustAsk);
+		const input = el.createEl("input", { attr: { type: "text", placeholder: T.mustPlace, "aria-label": T.mustAsk, maxlength: "200" } });
+		input.value = this.day.must ?? "";
+		const picks = mustPicks(m.schedule);
+		const buttons: HTMLElement[] = [];
+		const paint = () => buttons.forEach((b, i) => b.setAttr("aria-pressed", String(picks[i] === input.value.trim())));
+		const save = () => {
+			const v = input.value.trim();
+			if (v !== (this.day.must ?? "")) this.change((d) => ({ ...d, must: v || undefined }));
+		};
+		input.addEventListener("input", paint);
+		input.addEventListener("change", save);
+		input.addEventListener("blur", save);
+		input.addEventListener("keydown", (e) => {
+			if (e.key !== "Enter" || e.isComposing) return;
+			e.preventDefault();
+			e.stopPropagation();
+			save();
+			this.next();
+		});
+		if (picks.length) {
+			el.createEl("h2", { text: T.mustPick });
+			const box = el.createDiv({ cls: "mlmo-picks" });
+			for (const p of picks) {
+				const b = box.createEl("button", { cls: "mlmo-pick", text: p, attr: { type: "button" } });
+				b.addEventListener("click", () => {
+					input.value = p;
+					save();
+					paint();
+				});
+				buttons.push(b);
+			}
+		}
+		paint();
+	}
+
+	private drawDoing(el: HTMLElement, id: StepId): void {
+		const log = this.day.log[id];
+		this.title(el, T.parts[2], T.steps[id]);
+		el.createEl("p", { cls: "mlmo-text", text: T.doing[id] ?? "" });
+		if (this.day.must) el.createEl("p", { cls: "mlmo-muted", text: `${T.must}: ${this.day.must}` });
+		el.createDiv({ cls: "mlmo-clock", attr: { role: "timer", "aria-label": T.timer } });
+		el.createEl("p", { cls: "mlmo-muted mlmo-over", text: T.over }).hidden = true;
+		const acts = el.createDiv({ cls: "mlmo-acts" });
+		const open = { write: T.openBook, plan: T.openStudio, english: T.openEnglish }[id as string];
+		if (open) this.button(acts, open, () => void this.openScreen(), "is-main mlmo-open", "arrow-up-right");
+		if (!log && (id === "read" || (this.running && open) || (!this.running && this.spent(id) > 0))) {
+			const word = this.running ? T.pause : this.spent(id) > 0 ? T.goOn : T.startHere;
+			this.button(acts, word, () => {
+				this.run(!this.running);
+				this.render();
+			}, id === "read" && !this.running ? "is-main mlmo-run" : "mlmo-run", this.running ? "pause" : "play");
+		}
+		if (id === "read") {
+			const box = el.createDiv({ cls: "mlmo-three", attr: { role: "group", "aria-label": T.book } });
+			const have = this.day.book ?? [];
+			const inputs = [0, 1, 2].map((i) => {
+				const x = box.createEl("input", { attr: { type: "text", placeholder: T.bookLine(i + 1), "aria-label": `${T.book} ${T.bookLine(i + 1)}`, maxlength: "400" } });
+				x.value = have[i] ?? "";
+				return x;
+			});
+			const save = () => {
+				const lines = inputs.map((x) => x.value.trim());
+				if (lines.join("\n") !== [0, 1, 2].map((i) => this.day.book?.[i] ?? "").join("\n")) this.change((d) => ({ ...d, book: lines.some(Boolean) ? lines : undefined }));
+			};
+			inputs.forEach((x, i) => {
+				x.addEventListener("blur", save);
+				x.addEventListener("change", save);
+				x.addEventListener("keydown", (e) => {
+					if (e.key !== "Enter" || e.isComposing) return;
+					e.preventDefault();
+					e.stopPropagation();
+					save();
+					inputs[i + 1]?.focus();
+				});
+			});
+		}
+	}
+
+	private drawReport(el: HTMLElement): void {
+		const d = this.day;
+		const r = reportOf(d);
+		const left = this.plan("all").some((s) => !d.log[s.id]);
+		this.title(el, `${T.reportTitle} · ${dateWord(this.date)}`, left ? T.reportPart : T.reportDone);
+		if (r.must) {
+			el.createEl("h2", { text: T.must });
+			el.createEl("p", { cls: "mlmo-affirm mlmo-must", text: r.must });
+		}
+		const rows = (name: string, list: typeof r.done, end: (x: (typeof r.done)[number]) => string) => {
+			if (!list.length) return;
+			el.createEl("h2", { text: name });
+			const ul = el.createEl("ul", { cls: "mlmo-rows" });
+			for (const x of list) {
+				const li = ul.createEl("li");
+				li.createSpan({ cls: "is-t", text: T.steps[x.id] });
+				li.createSpan({ cls: "is-end", text: [end(x), x.log.spoken ? T.spoken : ""].filter(Boolean).join(" · ") });
+			}
+		};
+		if (r.done.length) {
+			el.createEl("h2", { text: `${T.done}${spentWord(r.sec) ? ` · ${T.total} ${spentWord(r.sec)}` : ""}` });
+			const ul = el.createEl("ul", { cls: "mlmo-rows" });
+			const line = (list: typeof r.done) => {
+				if (!list.length) return;
+				const li = ul.createEl("li");
+				li.createSpan({ cls: "is-t", text: list.map((x) => T.steps[x.id]).join(", ") });
+				li.createSpan({ cls: "is-end", text: [spentWord(list.reduce((n, x) => n + x.log.sec, 0)), list.every((x) => x.log.spoken) ? T.spoken : ""].filter(Boolean).join(" · ") });
+			};
+			line(r.done.filter((x) => PART_OF[x.id] === 1));
+			for (const x of r.done) if (PART_OF[x.id] === 2) line([x]);
+		}
+		rows(T.skipped, r.skipped, (x) => whyWord(x.log));
+		if (r.book.length) {
+			el.createEl("h2", { text: T.book });
+			const ul = el.createEl("ul", { cls: "mlmo-rows" });
+			for (const b of r.book) ul.createEl("li").createSpan({ cls: "is-t", text: b });
+		}
+		el.createEl("p", { cls: "mlmo-muted mlmo-pad", text: this.padWord }).style.marginTop = "22px";
+	}
+	private reportFoot(el: HTMLElement): void {
+		this.button(el, T.copy, () => {
+			const text = [`${T.title} ${this.date}`, ...recordLines(this.day)].join("\n");
+			void navigator.clipboard.writeText(text).then(() => new Notice(T.copied), () => new Notice(T.copyFailed));
+		}, "is-plain mlmo-copy", "copy");
+		el.createSpan({ cls: "is-gap" });
+		if (this.plan("all").some((s) => !this.day.log[s.id])) this.button(el, this.day.mode === "brief" ? T.goOnAll : T.goOn, () => this.start("all"), "mlmo-all");
+		this.button(el, T.close, () => this.close(), "is-main mlmo-end");
+	}
+
+	private drawPaste(el: HTMLElement): void {
+		this.title(el, "", T.pasteTitle, true);
+		el.createEl("p", { cls: "mlmo-muted", text: T.pasteDesc });
+		const box = el.createEl("textarea", { attr: { placeholder: T.pastePlace, "aria-label": T.pasteTitle, rows: "7" } });
+		const acts = el.createDiv({ cls: "mlmo-acts" });
+		const seen = el.createDiv({ attr: { "aria-live": "polite" } });
+		let r: SpokenResult | null = null;
+		const go = this.button(acts, T.pasteGo, () => void this.putResult(r), "is-main mlmo-put");
+		go.disabled = true;
+		this.button(acts, T.cancel, () => {
+			this.page = this.from;
+			this.render();
+		}, "is-plain");
+		const paint = () => {
+			seen.empty();
+			r = box.value.trim() ? parseResult(box.value, this.date) : null;
+			go.disabled = !r || isEmpty(r) || (!!r.date && !canRecord(r.date, this.date));
+			if (!r) return;
+			if (r.date && r.date !== this.date) seen.createEl("p", { cls: "mlmo-unknown", text: canRecord(r.date, this.date) ? T.pasteOther(dateWord(r.date)) : T.pasteOld(dateWord(r.date)) });
+			const lines = recordLines(mergeResult({ log: {} }, r)).map((l) => l.replace(/^\s*- /, ""));
+			if (lines.length) {
+				seen.createEl("h2", { text: T.pasteRead });
+				const ul = seen.createEl("ul", { cls: "mlmo-rows" });
+				for (const l of lines) ul.createEl("li").createSpan({ cls: "is-t", text: l });
+			} else seen.createEl("p", { cls: "mlmo-muted", text: T.pasteNothing }).style.marginTop = "14px";
+			if (r.unknown.length) {
+				seen.createEl("h2", { text: T.pasteUnknown });
+				for (const l of r.unknown) seen.createEl("p", { cls: "mlmo-unknown", text: l });
+			}
+		};
+		box.addEventListener("input", paint);
+		window.setTimeout(() => box.focus(), 0);
+	}
+
+	private async putResult(r: SpokenResult | null): Promise<void> {
+		if (!r) return;
+		const date = r.date || this.date;
+		this.host.change(date, (d) => mergeResult(d, r));
+		new Notice(T.pasted);
+		this.padWord = "";
+		if (date === this.date) {
+			this.page = "report";
+			this.render();
+			this.padWord = await this.host.record(date);
+			const el = this.stage.querySelector(".mlmo-pad");
+			if (el) el.textContent = this.padWord;
+		} else {
+			await this.host.record(date);
+			this.page = "start";
+			this.render();
+		}
+	}
+
+	// ───────── keys, focus, window ─────────
+
+	private onKey(e: KeyboardEvent): void {
+		// nothing typed here reaches the note behind
+		e.stopPropagation();
+		if (e.isComposing) return;
+		const at = e.target as HTMLElement;
+		const typing = /^(INPUT|TEXTAREA)$/.test(at.tagName);
+		if (e.key === "Escape") {
+			e.preventDefault();
+			if (this.asking) this.ask(false);
+			else if (this.page === "paste") {
+				this.page = this.from;
+				this.render();
+			} else if (this.doc.fullscreenElement && this.ownFull) this.leaveFull();
+			else this.close();
+			return;
+		}
+		if (e.key === "Tab") return this.trap(e);
+		if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+		if (e.code === "KeyM") {
+			e.preventDefault();
+			this.toggleMusic();
+		} else if (this.page !== "step") return;
+		else if (e.key === "ArrowRight") {
+			e.preventDefault();
+			if (!e.repeat && !this.asking) this.next();
+		} else if (e.key === "ArrowLeft") {
+			e.preventDefault();
+			if (!e.repeat && !this.asking) this.prev();
+		} else if (e.key === "Enter" && at.tagName !== "BUTTON") {
+			e.preventDefault();
+			if (e.repeat || this.asking) return;
+			const open = this.stage.querySelector<HTMLElement>(".mlmo-acts .is-main");
+			if (open && this.step && PART_OF[this.step] === 2) open.click();
+			else this.next();
+		}
+	}
+
+	private trap(e: KeyboardEvent): void {
+		const all = [...this.root.querySelectorAll<HTMLElement>("button, input, textarea")].filter((x) => !x.hasAttribute("disabled") && x.offsetParent !== null);
+		if (!all.length) return;
+		const at = all.indexOf(this.doc.activeElement as HTMLElement);
+		if (e.shiftKey ? at <= 0 : at === all.length - 1) {
+			e.preventDefault();
+			all[e.shiftKey ? all.length - 1 : 0].focus();
+		}
+	}
+
+	/** While the screen is up, Obsidian's own shortcuts wait. */
+	private takeKeys(on: boolean): void {
+		if (this.scoped === on) return;
+		this.scoped = on;
+		if (on) this.app.keymap.pushScope(this.scope);
+		else this.app.keymap.popScope(this.scope);
+	}
+
+	private async goFull(): Promise<void> {
+		if (Platform.isMobile || !this.doc.fullscreenEnabled || this.doc.fullscreenElement) return;
+		await this.doc.documentElement.requestFullscreen().then(() => {
+			this.ownFull = true;
+			if (this.closed) this.leaveFull();
+		}, () => undefined);
+	}
+	private leaveFull(): void {
+		if (this.ownFull && this.doc.fullscreenElement) void this.doc.exitFullscreen().catch(() => undefined);
+		this.ownFull = false;
+	}
+
+	private paintCss(fonts?: FoundFonts): void {
+		const el = this.doc.getElementById(CSS_ID) ?? this.doc.head.createEl("style", { attr: { id: CSS_ID } });
+		el.textContent = fontFaces(fonts) + MORNING_CSS;
+	}
+	private async findFont(): Promise<void> {
+		if (await koPubLoads(this.doc)) return;
+		const found = await findKoPub(this.doc);
+		if (found && !this.closed) this.paintCss(found);
+	}
+
+	/** Always allowed; the day keeps where it stopped. */
+	close(): void {
+		if (this.closed) return;
+		// a field being typed in saves itself on blur
+		if (this.root.contains(this.doc.activeElement)) (this.doc.activeElement as HTMLElement | null)?.blur();
+		this.keepTime();
+		this.closed = true;
+		window.clearInterval(this.timer);
+		this.takeKeys(false);
+		this.music.stop();
+		this.leaveFull();
+		this.bar?.remove();
+		this.root.remove();
+		this.media.clear();
+		this.doc.getElementById(CSS_ID)?.remove();
+		if (this.before instanceof HTMLElement && this.before.isConnected) this.before.focus({ preventScroll: true });
+		this.host.closed();
+	}
+}

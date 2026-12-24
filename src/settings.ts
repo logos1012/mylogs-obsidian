@@ -1,5 +1,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type MyLogsPlugin from "./main.ts";
+import { DEFAULT_MORNING, mergeMorning, type MorningDay, type MorningSettings } from "./morning/model.ts";
+import { renderMorningSettings } from "./morning/settings.ts";
 import { asSideMode, type SideMode } from "./side.ts";
 import { DEFAULT_S3_PREFIX, migrateS3Prefix } from "./studio/s3.ts";
 import { renderStudioSettings } from "./studio/settings.ts";
@@ -131,6 +133,10 @@ export interface MyLogsSettings {
 	studio: { s3Bucket: string; s3Region: string; s3Prefix: string };
 	/** Higgsfield CLI (a node script): 프로젝트 대표 이미지 그리기. */
 	higgsfieldPath: string;
+	/** 「아침 시작」: steps, start time, where it writes. */
+	morning: MorningSettings;
+	/** 「아침 시작」: what was done, by day; days older than a month are dropped. */
+	morningDays: Record<string, MorningDay>;
 }
 
 const DEFAULT_HIGGSFIELD = "/opt/homebrew/bin/higgsfield";
@@ -206,6 +212,8 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	studioAiHash: {},
 	studio: { s3Bucket: "", s3Region: "ap-northeast-2", s3Prefix: DEFAULT_S3_PREFIX },
 	higgsfieldPath: DEFAULT_HIGGSFIELD,
+	morning: DEFAULT_MORNING,
+	morningDays: {},
 };
 
 export function mergeSettings(saved: unknown): MyLogsSettings {
@@ -227,6 +235,8 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 		},
 		studioAiHash: { ...(s.studioAiHash ?? {}) },
 		higgsfieldPath: typeof higgsfield === "string" ? higgsfield : DEFAULT_HIGGSFIELD,
+		morning: mergeMorning(s.morning),
+		morningDays: { ...(s.morningDays ?? {}) },
 		myLifeCollapsed: { ...(s.myLifeCollapsed ?? {}) },
 		projectFolderExpanded: { ...(s.projectFolderExpanded ?? {}) },
 	};
@@ -502,6 +512,7 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		section("자료", "refs");
 		section("결정 대기", "pending", "이 섹션이 파일에 있을 때만 화면 맨 위에 보입니다.");
 
+		renderMorningSettings(containerEl, this.plugin);
 		renderStudioSettings(containerEl, this.plugin);
 
 		new Setting(containerEl).setName("편집").setHeading();

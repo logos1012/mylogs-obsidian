@@ -78,6 +78,13 @@ test("files of a web page are kept, the page itself is judged", () => {
 	assert.equal(got.find((f) => f.key.endsWith("1.jpg"))!.page, page);
 });
 
+test("the morning screen's own pictures and music are never 'unused'", () => {
+	const f = make(lists([], ["private/projects/morning/room-1.jpg", "private/projects/morningwalk/a.jpg"]));
+	const [room, other] = ["room-1", "walk/a"].map((x) => f.find((y) => y.key.includes(x))!);
+	assert.deepEqual([room.use, room.owner.type, room.owner.name], ["plugin", "plugin", "아침 시작"]);
+	assert.equal(other.use, "unused");
+});
+
 test("nothing is unused while notes are unread, just uploaded, or waiting for their line", () => {
 	const l = lists([PIC]);
 	assert.equal(buildMedia({ lists: l, scan: null, places: PLACES, now: NOW })[0].use, "scan");

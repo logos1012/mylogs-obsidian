@@ -25,7 +25,8 @@ import { branchesToMarkdown, type Chapter, chapterOf, type Manuscript, mergeText
 import { type Page, type PageChapter, paginate, piecesOf, spreadOf, spreadPages } from "./pages.ts";
 import { PhotoCache, PhotoError, storePhoto, withoutSignedAddress } from "./photos.ts";
 import { allMaps, bookMap, ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, readChapters, resolveMap, sameMap, savePdf, savePrefs, saveText, setBookMap, touchUpdated, withFm } from "./store.ts";
-import { BOOK_CSS, type FoundFonts, fontFaces, pickKoPub, PRINT_CSS, TRIMS, trimVars } from "./style.ts";
+import { findKoPub, koPubLoads } from "./fonts.ts";
+import { BOOK_CSS, type FoundFonts, fontFaces, PRINT_CSS, TRIMS, trimVars } from "./style.ts";
 
 export const VIEW_TYPE_BOOK = "mylogs-book";
 const SAVE_MS = 900;
@@ -1139,18 +1140,13 @@ export class BookView extends ItemView {
 	/** Is KoPub installed? Tries the known names, then asks the system for the real one. */
 	private async findFont(): Promise<void> {
 		const doc = this.contentEl.ownerDocument;
-		const has = async () => {
-			const ok = await Promise.all(["Batang", "Dotum"].map((k) => doc.fonts.load(`400 10px "MyLogs KoPub ${k}"`, "가").then((f) => f.length > 0 && f.every((x) => x.status === "loaded")).catch(() => false)));
-			return ok.every(Boolean);
-		};
-		this.hasFont = await has();
+		this.hasFont = await koPubLoads(doc);
 		if (!this.hasFont) {
-			const query = (doc.defaultView as unknown as { queryLocalFonts?: () => Promise<Parameters<typeof pickKoPub>[0]> } | null)?.queryLocalFonts;
-			const found = query ? pickKoPub(await query.call(doc.defaultView).catch(() => [])) : null;
+			const found = await findKoPub(doc);
 			if (found) {
 				this.fonts = found;
 				this.paintCss();
-				this.hasFont = await has();
+				this.hasFont = await koPubLoads(doc);
 			}
 		}
 		this.root.querySelector(".bk-font")?.remove();
