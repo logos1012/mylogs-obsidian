@@ -11,27 +11,30 @@
 import { z } from "zod";
 import type { LumiTool, ToolCtx } from "./tools.ts";
 import {
+	asIs,
+	asIsContent,
 	CONVERT_GROUPS,
 	type ConvertContent,
 	type ConvertKind,
 	convertReply,
 	type ConvertTarget,
 	draftsOfWeek,
-	DRAFT_KINDS,
 	EXTRA_TARGETS,
 	isoWeekKey,
 	linkHits,
+	linkStem,
+	MAP_KINDS,
+	type MapKind,
 	mondayOfWeekKey,
 	newsletterReply,
 	normalizeQuestions,
-	pickQuestions,
+	needsCheck,
 	Q3,
 	questionProblem,
 	type StudioDraft,
 	targetById,
-	threadParts,
 } from "../studio/draft.ts";
-import { conflictsFor, type ConvertPlanItem, createDraft, newsletterEdited, newsletterOf, saveConversion, saveNewsletter, setDraftStep, setQuestions, writeDraftBody } from "../studio/draft-store.ts";
+import { conflictsFor, type ConvertPlanItem, createMapDraft, newsletterEdited, newsletterOf, saveAiDraft, saveConversion, saveNewsletter, setDraftStep, setQuestions, studioMaps, writeDraftBody } from "../studio/draft-store.ts";
 import { loadStudio, type StudioData } from "../studio/store.ts";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -90,19 +93,23 @@ export const STUDIO_TOOLS: LumiTool[] = [
 	{
 		name: "studio_draft_create",
 		description: [
-			"콘텐츠 스튜디오 원고 만들기(화면 「던지기 → 원고 만들기」와 같다). 사용자가 한 줄을 던지거나 \"이걸로 원고 쓰자\"고 할 때만. AI가 스스로 원고 후보를 만들지 않는다.",
-			"thrown: 사용자의 말 원문 그대로(고치지 않는다). title: 비우면 던진 말 첫 마디(25자 안팎). kind: 반응형(남의 글·뉴스 같은 자극 → 판단 → 기준) | 실험형(가설 → 기간 → 변화).",
-			`questions: 질문 1·2를 네가 직접 만든다 — 이 말을 들은 30~40대 직장인이 실제로 던질 구체적인 의문, 그 사람 말투 한 문장(반말 구어 좋음). 예(김하루, "아침 30분 독서 한 달"): "출근 전에 30분이 어디 있어?", "책 읽는다고 일이 달라져?". 사례·경험·예시를 청하는 질문, 추상 질문("어떤 의미가 있나요?"), 독자 유형 라벨("회의적인 사람:")은 금지 — 걸리면 빠진다. 질문 3("${Q3}")은 저절로 붙는다.`,
-			"소재로 쓰지 않는 것: 가족, 사생활, 회사 내부 일, 커머스, 확인 안 된 사실.",
+			"퍼스널 브랜딩 새 글 시작(화면 「새 글」과 같다): 원고 파일과, 주제가 가운데 놓인 빈 마인드맵을 만든다. 사용자가 주제를 말하며 글을 쓰자고 할 때만. 네가 스스로 주제를 만들어 시작하지 않는다.",
+			"topic: 사용자가 말한 주제 그대로. kind: 트렌드(요즘 AI에서 벌어지는 일과 내 판단) | 소개(새 도구나 방법) | 통찰(어떻게 살아야 할까에 대한 고민). 분명하지 않으면 사용자에게 묻는다.",
+			"map: 이미 그린 마인드맵으로 시작할 때 그 제목이나 경로(비우면 새로 만든다). material: 사용자가 붙여 달라고 한 링크나 글만.",
+			"마인드맵의 가지는 사용자가 그린다. 네가 채우지 않는다. 소재로 쓰지 않는 것: 가족, 사생활, 회사 내부 일, 커머스, 확인 안 된 사실.",
 		].join(" "),
-		shape: { thrown: z.string(), title: z.string().default(""), kind: z.enum(DRAFT_KINDS).optional(), questions: z.array(z.string()).max(4).default([]), date: isoDate.optional() },
+		shape: { topic: z.string(), kind: z.enum(MAP_KINDS), map: z.string().default(""), material: z.string().default(""), date: isoDate.optional() },
 		async run(ctx, a) {
 			const d = await studio(ctx);
-			const asked = (a.questions as string[]) ?? [];
-			const kept = pickQuestions(asked, [], 2);
-			const dropped = asked.filter((q) => !kept.includes(q.trim())).map((q) => `「${q}」(${questionProblem(q) || "중복"})`);
-			const dr = await createDraft(ctx.host, d.root, a.date ? String(a.date) : ctx.today, { thrown: String(a.thrown), title: String(a.title ?? ""), kind: a.kind ? String(a.kind) : undefined, questions: kept });
-			return `원고 「${dr.title}」를 만들었어요 (${dr.path}, ${dr.kind}). 질문 ${kept.length + 1}개${dropped.length ? ` — 규칙에 걸려 뺀 질문: ${dropped.join(", ")}` : ""}.`;
+			const want = String(a.map ?? "").trim();
+			let map: string | undefined;
+			if (want) {
+				const hit = (await studioMaps(ctx.host)).filter((m) => linkHits(want, m.path) || norm(m.title) === norm(want));
+				if (hit.length !== 1) throw new Error(hit.length ? `같은 이름의 마인드맵이 여러 개예요: ${hit.map((m) => m.path).join(", ")}. 경로로 알려 주세요.` : `마인드맵을 찾지 못했어요: ${want}`);
+				map = hit[0].path;
+			}
+			const dr = await createMapDraft(ctx.host, d.root, a.date ? String(a.date) : ctx.today, { topic: String(a.topic), kind: a.kind as MapKind, map, material: String(a.material ?? "") });
+			return `새 글 「${dr.title}」를 시작했어요 (${dr.path}, ${dr.kind}). 마인드맵: ${linkStem(dr.map)}.md`;
 		},
 	},
 	{
@@ -146,6 +153,8 @@ export const STUDIO_TOOLS: LumiTool[] = [
 	{
 		name: "studio_draft_write",
 		description: [
+			"마인드맵으로 시작한 글(kind 트렌드 · 소개 · 통찰): by AI는 「AI 초안」 칸에만 들어가고 사용자의 「내 글」(## 원고)은 바뀌지 않는다. 먼저 원고의 map 파일을 읽고 그 가지, ## 자료, 질문의 답만으로 이어지는 글을 정리한다(1,500자 안쪽, 문단 사이 빈 줄, 재료에 없는 사실·경험은 지어내지 말고 [확인 필요]). by 나는 사용자가 불러 준 문장 그대로 「내 글」에.",
+			"아래는 옛 방식 원고(반응형 · 실험형)의 규칙이다.",
 			"원고 「초안 쓰기」·「다시 쓰기」(화면과 같다): ## 원고에 text를 쓴다. by: 네가 쓴 초안이면 AI(단계 초안), 사용자가 불러 준 문장이면 나(단계 고치기).",
 			"AI로 쓸 때 규칙: 재료는 던진 말과 답뿐 — 답에 없는 사실·사례·숫자·인물·기간을 만들지 않는다. 사용자의 표현을 최대한 그대로. 반응형 = 자극 → 판단 → 조건 → 기준, 실험형 = 가설 → 기간 → 변화 → 다음. 마지막 문단은 질문 3의 답. 스레드 기준 짧은 문단, 500자 안팎(넘으면 나눌 자리에 --- 한 줄). 마크다운 제목·해시태그 없이.",
 			"이미 원고가 있으면 replace: true로 불러야 한다(확인 카드 — 사용자가 고친 문장이 바뀐다).",
@@ -160,9 +169,14 @@ export const STUDIO_TOOLS: LumiTool[] = [
 		async run(ctx, a) {
 			const d = await studio(ctx);
 			const dr = draftBy(d.drafts, String(a.draft ?? ""), ctx.today);
-			if (dr.body.trim() && a.replace !== true) throw new Error("이미 원고가 있어요. 바꾸려면 사용자에게 확인한 뒤 replace: true로 불러 주세요(확인 카드).");
+			const toAi = dr.mapped && a.by !== "나";
+			if (!toAi && dr.body.trim() && a.replace !== true) throw new Error("이미 원고가 있어요. 바꾸려면 사용자에게 확인한 뒤 replace: true로 불러 주세요(확인 카드).");
 			const text = String(a.text).replace(/\r\n/g, "\n").split("\n").map((l) => l.replace(/^#{1,6}\s+/, "")).join("\n").trim();
 			if (!text) throw new Error("text가 비어 있어요.");
+			if (toAi) {
+				await saveAiDraft(ctx.host, dr.path, text);
+				return `「${dr.title}」의 AI 초안을 정리했어요 (${[...text].length}자). 「내 글」은 그대로예요`;
+			}
 			const out = await writeDraftBody(ctx.host, dr.path, text, a.by === "나" ? "나" : "AI");
 			return `원고 「${dr.title}」에 ${a.by === "나" ? "말씀하신 문장을" : "초안을"} 썼어요 (단계 ${out.step}, ${[...text].length}자)`;
 		},
@@ -182,7 +196,7 @@ export const STUDIO_TOOLS: LumiTool[] = [
 		name: "studio_draft_convert",
 		description: [
 			"완료한 원고를 채널 게시물 초안으로(화면 「채널로」와 같다). 채널마다 게시물 파일 하나(stage: 초안, from: 원고), 원고 posts에 링크.",
-			"channels: th(스레드 — 원고 그대로 나눔, content 필요 없음) · li(링크드인) · card(인스타 카드뉴스) · reel(릴스·쇼츠 대본 → 인스타 릴스 + 유튜브 쇼츠 두 파일) · feed(인스타 피드) · long(유튜브 롱폼).",
+			"channels: th(스레드 — 원고 그대로 나눔, content 필요 없음) · li(링크드인 — 마인드맵으로 시작한 글은 내 글 그대로라 content 필요 없음) · card(인스타 카드뉴스) · reel(릴스·쇼츠 대본 → 인스타 릴스 + 유튜브 쇼츠 두 파일) · feed(인스타 피드) · long(유튜브 롱폼).",
 			'content는 네가 원고로 직접 쓴다(원고의 문장·표현을 살리고 새 사실·숫자·사례 금지): li {"body"} 첫 줄 후킹 45자 이내, 원고를 조금 늘림, 3,000자 이내 · card {"cards": [5~7장, 장마다 한 줄, 첫 장 후킹, 끝 장 질문 3의 답], "caption", "hashtags"(5개 이하)} · reel {"script": [30~45초, 첫 3초 후킹, "[화면: AI 영상 장면 설명]" 줄과 말 줄], "caption", "hashtags"} · feed {"caption", "hashtags"} · long {"script", "caption"}.',
 			"같은 원고·같은 채널 게시물이 이미 있으면 사용자에게 덮어쓰기 / 새로 / 취소를 물은 뒤 mode(overwrite | new)로 다시 부른다. overwrite는 확인 카드이고, 예약·발행한 글은 덮어쓰지 않고 새로 만든다.",
 		].join(" "),
@@ -206,6 +220,7 @@ export const STUDIO_TOOLS: LumiTool[] = [
 			const d = await studio(ctx);
 			const dr = draftBy(d.drafts, String(a.draft ?? ""), ctx.today);
 			if (dr.step !== "완료") throw new Error(`원고 「${dr.title}」가 아직 완료가 아니에요(단계 ${dr.step}). 사용자가 다 고쳤다고 하면 studio_draft_finish 뒤에.`);
+			if (needsCheck(dr.body)) throw new Error(`글에 [확인 필요] 표시가 ${needsCheck(dr.body)}곳 남아 있어요. 사용자가 확인해서 고친 뒤에 다시 불러 주세요.`);
 			const targets = targetsOf(a.channels as string[]);
 			const conflicts = await conflictsFor(ctx.host, d, dr, targets);
 			if (conflicts.length && !a.mode) {
@@ -213,14 +228,14 @@ export const STUDIO_TOOLS: LumiTool[] = [
 					`이미 만든 게시물이 있어요: ${conflicts.map((c) => `${c.target.label} 「${c.post.title}」${c.locked ? "(예약·발행함)" : c.edited ? "(고친 흔적 있음)" : ""}`).join(", ")}. 사용자에게 덮어쓰기 / 새로 / 취소를 물은 뒤 mode로 다시 불러 주세요.`,
 				);
 			}
-			const kinds = [...new Set(targets.map((t) => t.kind))].filter((k): k is ConvertKind => k !== "th");
+			const kinds = [...new Set(targets.map((t) => t.kind))].filter((k: ConvertKind) => !asIs(dr, k));
 			const content = (a.content ?? {}) as Record<string, unknown>;
 			for (const k of kinds) if (!content[k]) throw new Error(`content.${k}가 필요해요 (형식은 도구 설명).`);
 			const byKind = convertReply(content, kinds);
 			const plan: ConvertPlanItem[] = targets.map((t) => {
 				const c = conflicts.find((x) => x.target.id === t.id);
 				const over = a.mode === "overwrite" && c && !c.locked;
-				const body: ConvertContent = t.kind === "th" ? { parts: threadParts(dr.body) } : byKind[t.kind]!;
+				const body: ConvertContent = asIs(dr, t.kind) ? asIsContent(dr, t.kind) : byKind[t.kind]!;
 				return { target: t, content: body, mode: over ? "overwrite" : "new", existing: over ? c.post : undefined };
 			});
 			const made = await saveConversion(ctx.host, d, dr, plan, save(ctx));

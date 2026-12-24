@@ -2,18 +2,22 @@
  * 원고 screen (콘텐츠 스튜디오 v5, PRD 「4」 3): 던진 말 → 질문 3카드(고치기 · 🔄 · 답) → 초안 쓰기 →
  * 원고 편집 → 완료 → 채널로. Shown inside the studio view. Every answer and every edit is written
  * to the 원고 file (`./draft-store.ts`, the same functions 루미 uses). AI calls are desktop only;
+ * 0.78: a 원고 that starts from a mind map shows 마인드맵 → AI 초안 | 내 글 → 채널로 (`renderMapped`).
  * phones can throw, answer and edit, and see 「데스크톱에서 이어서」 for the rest.
  */
 
-import { debounce, type ItemView, moment, Notice, setIcon } from "obsidian";
+import { debounce, type ItemView, moment, Notice, setIcon, type TFile } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { askForm } from "../ui/modals.ts";
 import { tip } from "../ui/tip.ts";
 import { openLumi } from "../lumi/register.ts";
 import { lumiBus } from "./bus.ts";
 import { ampAvailable } from "./amp-ai.ts";
-import { aiConvert, aiDraft, aiQuestions } from "./draft-ai.ts";
+import { branchTopics, parseMindmap } from "../mindmap/model.ts";
+import { openMindmap } from "../mindmap/view.ts";
+import { aiConvert, aiDraft, aiMapDraft, aiQuestions } from "./draft-ai.ts";
 import {
+	asIs,
 	CONVERT_GROUPS,
 	type ConvertTarget,
 	DRAFT_KINDS,
@@ -21,14 +25,24 @@ import {
 	DRAFT_TARGET,
 	type DraftQuestion,
 	EXTRA_TARGETS,
+	hasLink,
+	isMapKind,
+	KIND_GUIDE,
 	linkHits,
+	MAP_STEPS,
+	MAP_TRACKS,
+	mapOutline,
+	NEEDS_CHECK,
+	needsCheck,
 	normalizeQuestions,
+	paragraphInsert,
+	paragraphs,
 	Q3,
 	type StudioDraft,
 	targetById,
 	threadParts,
 } from "./draft.ts";
-import { type Conflict, conflictsFor, type ConvertPlanItem, readDraft, renameDraft, saveConversion, setDraftKind, setDraftStep, setQuestions, writeDraftBody } from "./draft-store.ts";
+import { type Conflict, conflictsFor, type ConvertPlanItem, mapFileOf, newMap, readDraft, renameDraft, saveAiDraft, saveConversion, saveMaterial, setDraftKind, setDraftMap, setDraftStep, setQuestions, studioMaps, writeDraftBody } from "./draft-store.ts";
 import { charCount, lumiSearchPrompt, type Post } from "./model.ts";
 import { openPath, type StudioData } from "./store.ts";
 
@@ -69,6 +83,15 @@ export class DraftScreen {
 	private saveBodyLater = debounce(() => void this.saveBody(), 700, true);
 	private saveQsLater = debounce(() => void this.saveQs(), 700, true);
 	private savedAt = "";
+	private mineEl: HTMLTextAreaElement | null = null;
+	/** 마인드맵으로 시작한 글: the map as last read. */
+	private map: { file: TFile; topic: string; outline: string; count: number; branches: string[] } | null = null;
+	private pendingMat: string | null = null;
+	private saveMatLater = debounce(() => void this.saveMat(), 700, true);
+	/** Caret in 내 글 (where a paragraph goes); null = the end. */
+	private caret: number | null = null;
+	private openMat: boolean | null = null;
+	private openQs = false;
 
 	constructor(
 		private host: DraftHost,
@@ -87,7 +110,9 @@ export class DraftScreen {
 			// keep what the user is typing (not saved yet)
 			if (this.pendingBody !== null) d.body = this.pendingBody;
 			if (this.pendingQs) d.questions = this.pendingQs;
+			if (this.pendingMat !== null) d.material = this.pendingMat;
 			this.d = d;
+			if (d.mapped) await this.loadMap(d);
 		} catch {
 			this.d = null;
 		}
@@ -95,7 +120,33 @@ export class DraftScreen {
 
 	async flush(): Promise<void> {
 		await this.saveQs();
+		await this.saveMat();
 		await this.saveBody();
+	}
+
+	private async loadMap(d: StudioDraft): Promise<void> {
+		const f = mapFileOf(this.plugin, d);
+		if (!f) {
+			this.map = null;
+			return;
+		}
+		const text = await this.plugin.app.vault.cachedRead(f);
+		this.map = { file: f, ...mapOutline(text, f.basename), branches: branchTopics(parseMindmap(text, f.basename).root, 8) };
+	}
+
+	private async saveMat(): Promise<void> {
+		if (this.pendingMat === null) return;
+		const v = this.pendingMat;
+		this.pendingMat = null;
+		if (this.d) this.d.material = v;
+		this.host.hush(2000);
+		try {
+			this.d = await saveMaterial(this.plugin, this.path, v);
+			this.stamp();
+		} catch (e) {
+			this.pendingMat ??= v;
+			err(e);
+		}
 	}
 
 	stop(): void {
@@ -106,11 +157,13 @@ export class DraftScreen {
 		if (this.pendingBody === null) return;
 		const v = this.pendingBody;
 		this.pendingBody = null;
+		if (this.d) this.d.body = v;
 		this.host.hush(2000);
 		try {
 			this.d = await writeDraftBody(this.plugin, this.path, v, "나");
 			this.stamp();
 		} catch (e) {
+			this.pendingBody ??= v;
 			err(e);
 		}
 	}
@@ -169,10 +222,12 @@ export class DraftScreen {
 		await this.flush();
 		const d = this.d;
 		if (!d) return;
+		const about = d.mapped ? this.about(d) : d.thrown;
+		if (!about) return void new Notice("마인드맵에 생각을 몇 가지 적은 뒤 질문을 받아 주세요.");
 		const have = normalizeQuestions(d.questions).slice(0, -1);
 		const need = (2 - have.length) as 0 | 1 | 2;
 		if (!need && !first) return;
-		const r = await this.ai("질문 만드는 중…", (signal) => aiQuestions(this.plugin, { thrown: d.thrown, kind: first ? "" : d.kind, avoid: [...have.map((q) => q.text), ...this.discarded], count: need === 1 ? 1 : 2 }, signal));
+		const r = await this.ai("질문 만드는 중…", (signal) => aiQuestions(this.plugin, { thrown: about, kind: first ? "" : d.kind, avoid: [...have.map((q) => q.text), ...this.discarded], count: need === 1 ? 1 : 2 }, signal));
 		if (!r) return;
 		this.host.hush(2500);
 		try {
@@ -208,7 +263,7 @@ export class DraftScreen {
 		}
 		this.discarded.push(old.text);
 		const others = qs.slice(0, -1).filter((_, k) => k !== i);
-		const r = await this.ai("질문 다시 받는 중…", (signal) => aiQuestions(this.plugin, { thrown: d.thrown, kind: d.kind, avoid: [...others.map((q) => q.text), ...this.discarded], count: 1 }, signal));
+		const r = await this.ai("질문 다시 받는 중…", (signal) => aiQuestions(this.plugin, { thrown: d.mapped ? this.about(d) : d.thrown, kind: d.kind, avoid: [...others.map((q) => q.text), ...this.discarded], count: 1 }, signal));
 		if (!r) return;
 		if (!r.questions.length) return void new Notice("쓸 만한 질문이 안 나왔어요. 한 번 더 받거나 직접 적어 주세요.");
 		this.host.hush(2000);
@@ -251,7 +306,61 @@ export class DraftScreen {
 		this.host.rerender();
 	}
 
-	private async step(step: (typeof DRAFT_STEPS)[number]): Promise<void> {
+	/** What the AI's questions are about: the topic and the branches. */
+	private about(d: StudioDraft): string {
+		return this.map?.count ? `${this.map.topic || d.title}\n${this.map.outline}` : "";
+	}
+
+	/** 「마인드맵 정리하기」 · 「다시 정리」: only `## AI 초안` changes; 내 글 stays as it is. */
+	private async tidyMap(): Promise<void> {
+		await this.flush();
+		const d = this.d;
+		if (!d) return;
+		await this.loadMap(d);
+		const m = this.map;
+		if (!m) return void new Notice("마인드맵을 찾지 못했어요. 「마인드맵 바꾸기」로 이어 주세요.");
+		if (!m.count) return void new Notice("마인드맵에 가지가 없어요. 떠오르는 생각을 몇 가지 적은 뒤 정리해 주세요.");
+		const ai = await this.ai(hasLink(d.material) ? "링크를 읽고 정리하는 중…" : "마인드맵 정리하는 중…", (signal) =>
+			aiMapDraft(this.plugin, { topic: m.topic || d.title, kind: d.kind, outline: m.outline, material: d.material, questions: d.questions, ...(d.ai ? { current: d.ai, request: this.request } : {}) }, signal),
+		);
+		if (ai === null) return;
+		this.host.hush(2000);
+		try {
+			this.d = await saveAiDraft(this.plugin, this.path, ai);
+			this.request = "";
+		} catch (e) {
+			err(e);
+		}
+		this.host.rerender();
+	}
+
+	/** The mind map in this tab; 「← 글로 돌아가기」 comes back here. */
+	async drawMap(): Promise<void> {
+		await this.flush();
+		if (!this.map) return void new Notice("마인드맵을 찾지 못했어요.");
+		await openMindmap(this.plugin, this.map.file.path, this.host.view.leaf, { label: "글로 돌아가기", type: this.host.view.getViewType(), state: { draft: this.path } });
+	}
+
+	private async changeMap(data: StudioData): Promise<void> {
+		const maps = await studioMaps(this.plugin);
+		const v = await askForm(this.plugin.app, {
+			title: "마인드맵 바꾸기",
+			desc: "이 글이 읽을 마인드맵을 골라요. 지금 마인드맵 파일은 그대로 남아요.",
+			fields: [{ key: "map", label: "마인드맵", type: "select", value: this.map?.file.path ?? "", options: [["", "＋ 빈 마인드맵 새로 만들기"], ...maps.map((m) => [m.path, `${m.title} (${m.nodes})`] as [string, string])] }],
+			cta: "바꾸기",
+		});
+		if (!v || !this.d) return;
+		await this.flush();
+		this.host.hush(1500);
+		try {
+			this.d = await setDraftMap(this.plugin, this.path, v.map || (await newMap(this.plugin, data.root, data.today, this.d.title)));
+		} catch (e) {
+			err(e);
+		}
+		await this.host.refresh();
+	}
+
+	private async step(step: StudioDraft["step"]): Promise<void> {
 		await this.flush();
 		this.host.hush(1500);
 		try {
@@ -275,6 +384,7 @@ export class DraftScreen {
 		let targets = this.targets();
 		if (!targets.length) return void new Notice("채널을 하나 이상 골라 주세요.");
 		if (!d.body.trim()) return void new Notice("원고가 비어 있어요.");
+		if (needsCheck(d.body)) return void new Notice(`글에 ${NEEDS_CHECK} 표시가 ${needsCheck(d.body)}곳 남아 있어요. 확인해서 고치거나 지운 뒤 채널로 보내 주세요.`, 8000);
 		const conflicts = await conflictsFor(this.plugin, data, d, targets);
 		const modes = new Map<string, "overwrite" | "new" | "skip">();
 		if (conflicts.length) {
@@ -284,8 +394,8 @@ export class DraftScreen {
 			targets = targets.filter((t) => modes.get(t.id) !== "skip");
 			if (!targets.length) return;
 		}
-		const needsAi = targets.some((t) => t.kind !== "th");
-		if (needsAi && !ampAvailable(this.plugin)) return void new Notice(`스레드는 지금 만들 수 있어요. 다른 채널은 ${DESKTOP}`);
+		const needsAi = targets.some((t) => !asIs(d, t.kind));
+		if (needsAi && !ampAvailable(this.plugin)) return void new Notice(`${d.mapped ? "스레드·링크드인은" : "스레드는"} 지금 만들 수 있어요. 다른 채널은 ${DESKTOP}`);
 		const content = needsAi ? await this.ai("채널 초안 쓰는 중…", (signal) => aiConvert(this.plugin, data, d, targets, signal)) : await aiConvert(this.plugin, data, d, targets, null);
 		if (!content) return;
 		const plan: ConvertPlanItem[] = targets.map((t) => {
@@ -349,10 +459,14 @@ export class DraftScreen {
 
 		const meta = wrap.createDiv({ cls: "st-row st-wrap dr-meta" });
 		meta.createSpan({ cls: "st-faint st-small", text: d.date });
-		const kind = meta.createDiv({ cls: "st-seg" });
-		for (const k of DRAFT_KINDS) {
+		const groups: { name: string; kinds: readonly string[] }[] = d.mapped ? [...MAP_TRACKS] : [{ name: "", kinds: DRAFT_KINDS }];
+		const segs = groups.map((g) => {
+			if (g.name) meta.createSpan({ cls: "st-small st-muted", text: g.name });
+			return { g, el: meta.createDiv({ cls: "st-seg" }) };
+		});
+		for (const { k, kind } of segs.flatMap(({ g, el }) => g.kinds.map((k) => ({ k, kind: el })))) {
 			const b = kind.createEl("button", { cls: k === d.kind ? "is-on" : "", text: k, attr: { type: "button" } });
-			tip(b, KIND_HINT[k]);
+			tip(b, isMapKind(k) ? KIND_GUIDE[k].hint : KIND_HINT[k]);
 			b.addEventListener("click", async () => {
 				if (k === d.kind) return;
 				this.host.hush(1500);
@@ -365,8 +479,14 @@ export class DraftScreen {
 			});
 		}
 		const steps = meta.createDiv({ cls: "st-stagebar dr-steps st-grow" });
-		const at = DRAFT_STEPS.indexOf(d.step);
-		DRAFT_STEPS.forEach((s, i) => steps.createEl("button", { cls: i < at ? "is-past" : i === at ? "is-now" : "", text: s, attr: { type: "button", disabled: "true" } }));
+		const all: readonly string[] = d.mapped ? MAP_STEPS : DRAFT_STEPS;
+		const at = all.indexOf(d.step);
+		all.forEach((s, i) => steps.createEl("button", { cls: i < at ? "is-past" : i === at ? "is-now" : "", text: s, attr: { type: "button", disabled: "true" } }));
+
+		if (d.mapped) {
+			this.renderMapped(wrap, data, d);
+			return;
+		}
 
 		const grid = wrap.createDiv({ cls: "st-edgrid" });
 		const main = grid.createDiv({ cls: "st-edmain" });
@@ -383,6 +503,153 @@ export class DraftScreen {
 		if (d.step === "완료") this.renderConvert(main, data, d);
 		this.renderPosts(main, data, d);
 		this.renderSide(side, d);
+	}
+
+	// ── 마인드맵으로 시작한 글 (0.78) ──
+
+	private renderMapped(wrap: HTMLElement, data: StudioData, d: StudioDraft): void {
+		this.renderMap(wrap, data, d);
+		this.renderBusy(wrap);
+		const two = wrap.createDiv({ cls: "dm-two" });
+		this.renderAi(two, d);
+		this.renderMine(two, d);
+		if (d.step === "완료") this.renderConvert(wrap, data, d);
+		this.renderPosts(wrap, data, d);
+	}
+
+	private renderMap(wrap: HTMLElement, data: StudioData, d: StudioDraft): void {
+		const card = wrap.createDiv({ cls: "amp-card dm-map" });
+		const h = card.createDiv({ cls: "st-row st-wrap" });
+		h.createEl("h2", { text: "마인드맵" });
+		const m = this.map;
+		h.createSpan({ cls: "st-tiny st-faint st-grow", text: m ? (m.count ? `${m.topic} · 생각 ${m.count}개` : m.topic) : "이어진 마인드맵을 찾지 못했어요" });
+		const change = h.createEl("button", { cls: "st-btn is-sm is-ghost", text: "마인드맵 바꾸기", attr: { type: "button" } });
+		change.addEventListener("click", () => void this.changeMap(data));
+		if (m) {
+			const draw = h.createEl("button", { cls: `st-btn is-sm${m.count ? "" : " mod-cta"}`, attr: { type: "button" } });
+			setIcon(draw.createSpan({ cls: "st-ic" }), "git-fork");
+			draw.appendText(m.count ? " 이어 그리기" : " 마인드맵 그리기");
+			draw.addEventListener("click", () => void this.drawMap());
+		}
+		if (m?.branches.length) {
+			const chips = card.createDiv({ cls: "dm-chips" });
+			for (const b of m.branches) if (b.trim()) chips.createSpan({ cls: "dm-chip", text: b });
+		} else if (m) card.createDiv({ cls: "st-small st-muted", text: "주제에서 떠오르는 생각을 가지로 펼쳐 보세요. 다 그린 모양이 글의 얼개가 돼요." });
+
+		const mat = card.createEl("details", { cls: "dm-more" });
+		mat.open = this.openMat ?? (!!d.material || d.kind === "트렌드" || d.kind === "소개");
+		mat.addEventListener("toggle", () => (this.openMat = mat.open));
+		mat.createEl("summary", { text: "참고 자료 (선택)" });
+		const ta = mat.createEl("textarea", { cls: "dr-ans", attr: { rows: "2", spellcheck: "false", "data-keep": "mat", placeholder: "링크나 글을 붙여 두면 정리할 때 함께 읽어요. 링크는 적어 둔 것만 열어요." } });
+		ta.value = this.pendingMat ?? d.material;
+		fit(ta);
+		ta.addEventListener("input", () => {
+			fit(ta);
+			this.pendingMat = ta.value;
+			this.dirty();
+			this.saveMatLater();
+		});
+		mat.addEventListener("toggle", () => fit(ta));
+		this.renderFind(mat);
+
+		const asked = d.questions.some((q) => q.by !== "고정" || q.answer.trim());
+		if (asked || this.openQs) this.renderQuestions(card, d);
+		else {
+			const row = card.createDiv({ cls: "st-row st-wrap dr-actions" });
+			this.aiButton(row, "막힐 때 질문 받기", "is-sm is-ghost", () => {
+				this.openQs = true;
+				void this.askQuestions(false);
+			});
+		}
+	}
+
+	private renderAi(two: HTMLElement, d: StudioDraft): void {
+		const card = two.createDiv({ cls: "amp-card dm-ai" });
+		const h = card.createDiv({ cls: "st-row" });
+		h.createEl("h2", { cls: "st-grow", text: "AI 초안" });
+		if (d.ai) h.createSpan({ cls: "st-count", text: `${charCount(d.ai).toLocaleString()}자` });
+		if (!d.ai) {
+			card.createDiv({ cls: "st-small st-muted", text: "마인드맵과 참고 자료만 읽고 이어지는 글로 정리해요. 없는 사실이나 경험은 지어내지 않아요." });
+			const row = card.createDiv({ cls: "st-row st-wrap dr-actions" });
+			this.aiButton(row, "마인드맵 정리하기", "mod-cta", () => void this.tidyMap());
+			if (!ampAvailable(this.plugin)) row.createSpan({ cls: "st-tiny st-faint", text: DESKTOP });
+			return;
+		}
+		const n = needsCheck(d.ai);
+		if (n) card.createDiv({ cls: "dm-check", text: `확인이 필요한 곳 ${n}군데가 있어요.` });
+		const list = card.createDiv({ cls: "dm-paras" });
+		for (const p of paragraphs(d.ai)) {
+			const row = list.createDiv({ cls: "dm-para" });
+			row.createDiv({ cls: "dm-ptext", text: p });
+			const b = row.createEl("button", { cls: "clickable-icon dm-take", attr: { type: "button", "aria-label": "이 문단을 내 글로 가져오기" } });
+			setIcon(b, "arrow-right");
+			tip(b, "이 문단을 내 글로 가져오기");
+			b.addEventListener("click", () => {
+				this.take(card.ownerDocument, p);
+				row.addClass("is-taken");
+			});
+			if ((this.pendingBody ?? d.body).includes(p)) row.addClass("is-taken");
+		}
+		const row = card.createDiv({ cls: "st-row st-wrap dr-actions" });
+		const req = row.createEl("input", { cls: "st-search st-grow dr-req", attr: { type: "text", placeholder: "예) 두 번째 가지를 중심으로, 더 짧게" } });
+		req.value = this.request;
+		req.addEventListener("input", () => (this.request = req.value));
+		this.aiButton(row, "다시 정리", "", () => void this.tidyMap());
+	}
+
+	/** Put one paragraph of the AI's text into 내 글, after the paragraph the caret is in (Cmd+Z works). */
+	private take(doc: Document, para: string): void {
+		const ta = this.mineEl;
+		if (!ta || !ta.isConnected) return;
+		const { at, insert } = paragraphInsert(ta.value, this.caret, para);
+		ta.focus({ preventScroll: true });
+		ta.setSelectionRange(at, at);
+		if (!doc.execCommand("insertText", false, insert)) {
+			ta.setRangeText(insert, at, at, "end");
+			ta.dispatchEvent(new Event("input"));
+		}
+		this.caret = at + insert.length;
+	}
+
+	private renderMine(two: HTMLElement, d: StudioDraft): void {
+		const card = two.createDiv({ cls: "amp-card dm-mine" });
+		const h = card.createDiv({ cls: "st-row" });
+		h.createEl("h2", { cls: "st-grow", text: "내 글" });
+		const count = h.createSpan({ cls: "st-count" });
+		const body = this.pendingBody ?? d.body;
+		const ta = card.createEl("textarea", { cls: "dr-text", attr: { spellcheck: "false", "data-keep": "mine", "aria-label": "내 글", placeholder: "내 문체로 다시 써 보세요. 왼쪽 문단의 화살표를 누르면 그 문단만 가져와요." } });
+		this.mineEl = ta;
+		ta.value = body;
+		const foot = card.createDiv({ cls: "st-row st-wrap dr-actions" });
+		const note = foot.createSpan({ cls: "st-tiny st-faint st-grow" });
+		let done: HTMLButtonElement | null = null;
+		const upd = () => {
+			const parts = ta.value.trim() ? threadParts(ta.value).length : 0;
+			count.setText(`${charCount(ta.value).toLocaleString()}자`);
+			const left = needsCheck(ta.value);
+			note.setText(left ? `${NEEDS_CHECK} ${left}곳이 남아 있어요` : parts > 1 ? `스레드로 보내면 글 ${parts}개로 나뉘어요` : "여기 쓴 글만 채널로 나가요");
+			if (done) done.disabled = !ta.value.trim();
+		};
+		if (d.step === "완료") {
+			foot.createSpan({ cls: "st-pill is-ok", text: "✓ 완료" });
+			const again = foot.createEl("button", { cls: "st-btn is-sm is-ghost", text: "다시 고치기", attr: { type: "button" } });
+			again.addEventListener("click", () => void this.step("재작성"));
+		} else {
+			done = foot.createEl("button", { cls: "st-btn mod-cta", text: "완료", attr: { type: "button" } });
+			done.addEventListener("click", () => void this.step("완료"));
+		}
+		fit(ta);
+		upd();
+		const mark = () => (this.caret = ta.selectionStart);
+		for (const ev of ["keyup", "click", "select"]) ta.addEventListener(ev, mark);
+		ta.addEventListener("input", () => {
+			mark();
+			fit(ta);
+			upd();
+			this.pendingBody = ta.value;
+			this.dirty();
+			this.saveBodyLater();
+		});
 	}
 
 	private renderBusy(parent: HTMLElement): void {
@@ -542,7 +809,7 @@ export class DraftScreen {
 	private renderConvert(main: HTMLElement, data: StudioData, d: StudioDraft): void {
 		const card = main.createDiv({ cls: "amp-card dr-convert" });
 		card.createEl("h2", { text: "채널로" });
-		card.createDiv({ cls: "amp-sub", text: "고른 채널마다 게시물 초안(stage: 초안)을 하나씩 만들어요. 스레드는 원고 그대로, 나머지는 AI 초안이에요." });
+		card.createDiv({ cls: "amp-sub", text: `고른 채널마다 게시물 초안(stage: 초안)을 하나씩 만들어요. ${d.mapped ? "스레드와 링크드인은 내 글" : "스레드는 원고"} 그대로, 나머지는 AI 초안이에요.` });
 		const list = card.createDiv({ cls: "dr-checks" });
 		for (const g of CONVERT_GROUPS) {
 			const lab = list.createEl("label", { cls: "st-chk" });
@@ -569,7 +836,7 @@ export class DraftScreen {
 		go.appendText(" 채널로 만들기");
 		go.disabled = !!this.busy;
 		go.addEventListener("click", () => void this.convert(data));
-		if (!ampAvailable(this.plugin)) row.createSpan({ cls: "st-tiny st-faint", text: "이 기기에서는 스레드만 만들 수 있어요. 다른 채널은 데스크톱에서 이어서." });
+		if (!ampAvailable(this.plugin)) row.createSpan({ cls: "st-tiny st-faint", text: "이 기기에서는 AI가 필요 없는 채널만 만들 수 있어요. 다른 채널은 데스크톱에서 이어서." });
 	}
 
 	private renderPosts(main: HTMLElement, data: StudioData, d: StudioDraft): void {
@@ -596,7 +863,10 @@ export class DraftScreen {
 		how.createDiv({ cls: "st-small st-muted", text: `마지막 문단은 질문 3 — 「${Q3}」의 답.` });
 		how.createDiv({ cls: "st-tiny st-faint", text: "소재로 쓰지 않는 것: 가족 · 사생활 · 회사 내부 일 · 커머스 · 확인 안 된 사실." });
 
-		const find = side.createDiv({ cls: "st-sideg is-last" });
+		this.renderFind(side.createDiv({ cls: "st-sideg is-last" }));
+	}
+
+	private renderFind(find: HTMLElement): void {
 		find.createEl("h2", { text: "✦ 루미에게 찾기" });
 		find.createDiv({ cls: "st-tiny st-faint", text: "어디서 찾을지 말해 주세요. 말한 곳만 찾고, 파일에는 쓰지 않아요." });
 		const box = find.createDiv({ cls: "st-lumi" });

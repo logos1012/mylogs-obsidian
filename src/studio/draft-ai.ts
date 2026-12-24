@@ -6,23 +6,28 @@
 import type MyLogsPlugin from "../main.ts";
 import { ampAsk } from "./amp-ai.ts";
 import {
+	asIs,
+	asIsContent,
 	type ConvertContent,
 	type ConvertKind,
 	type ConvertTarget,
 	convertReply,
 	DRAFT_SYSTEM,
 	draftReply,
+	hasLink,
+	MAP_SYSTEM,
+	type MapWriteInput,
 	newsletterReply,
 	normalizeQuestions,
 	promptConvert,
 	promptDraft,
+	promptMapDraft,
 	promptNewsletter,
 	promptQuestions,
 	type QuestionsInput,
 	type QuestionsReply,
 	questionsReply,
 	type StudioDraft,
-	threadParts,
 	type WriteInput,
 } from "./draft.ts";
 import { channelByKey } from "./model.ts";
@@ -39,20 +44,25 @@ export async function aiDraft(plugin: MyLogsPlugin, i: WriteInput, signal: Abort
 	return draftReply(await ask<{ draft?: unknown }>(plugin, promptDraft(i), signal));
 }
 
-/** Content for every target: 스레드 straight from the 원고, the rest from one AI call. */
+/** 마인드맵 → 초안. The web is on only when the user attached a link (and only for that link). */
+export async function aiMapDraft(plugin: MyLogsPlugin, i: MapWriteInput, signal: AbortSignal): Promise<string> {
+	return draftReply(await ampAsk<{ draft?: unknown }>(plugin, promptMapDraft(i), { signal, instructions: MAP_SYSTEM, web: hasLink(i.material) }));
+}
+
+/** Content for every target: 스레드 (and 내 글 → 링크드인) straight from the 원고, the rest from one AI call. */
 export async function aiConvert(plugin: MyLogsPlugin, d: StudioData, draft: StudioDraft, targets: ConvertTarget[], signal: AbortSignal | null): Promise<Map<string, ConvertContent>> {
-	const kinds = [...new Set(targets.map((t) => t.kind))].filter((k): k is ConvertKind => k !== "th");
+	const kinds = [...new Set(targets.map((t) => t.kind))].filter((k) => !asIs(draft, k));
 	const out = new Map<string, ConvertContent>();
 	let byKind: Partial<Record<ConvertKind, ConvertContent>> = {};
 	if (kinds.length) {
 		if (!signal) throw new Error("AI는 데스크톱 앱에서만 쓸 수 있어요.");
 		const strategy: Record<string, string> = {};
-		for (const t of targets) if (t.kind !== "th") strategy[channelByKey(t.ch).name] = d.strategy.get(t.ch) ?? "";
+		for (const t of targets) if (!asIs(draft, t.kind)) strategy[channelByKey(t.ch).name] = d.strategy.get(t.ch) ?? "";
 		const q3 = normalizeQuestions(draft.questions).at(-1)?.answer ?? "";
 		const r = await ask<Record<string, unknown>>(plugin, promptConvert({ title: draft.title, kind: draft.kind, body: draft.body, q3, kinds, strategy }), signal);
 		byKind = convertReply(r, kinds);
 	}
-	for (const t of targets) out.set(t.id, t.kind === "th" ? { parts: threadParts(draft.body) } : byKind[t.kind]!);
+	for (const t of targets) out.set(t.id, asIs(draft, t.kind) ? asIsContent(draft, t.kind) : byKind[t.kind]!);
 	return out;
 }
 

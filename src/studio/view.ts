@@ -1,8 +1,8 @@
 /**
  * 콘텐츠 스튜디오 (`mylogs-studio`, v5 「콘텐츠 원고 PRD」) — the `workspace: studio` element only,
- * opened from its Flywheel card. Tabs: 원고 · 보드 · 예약; a 원고 or a post opens in place.
+ * opened from its Flywheel card. Tabs: 글쓰기 · 보드 · 예약; a 원고 or a post opens in place.
  *
- *   원고   던지기 칸 · 이번 주 리듬(월~금) · 이번 주 뉴스레터 · ✦ 루미에게 찾기(말한 곳만) · 지난 원고
+ *   글쓰기 새 글(종류 · 주제 · 마인드맵) · 이번 주 리듬(월~금) · 이번 주 뉴스레터 · ✦ 루미에게 찾기(말한 곳만) · 지난 원고
  *   보드   초안 → 다듬기 → 미디어 → 예약 → 발행 (끌어서 `stage`)
  *   예약   주 × 채널 표 + 목록 (보냄 · 발행 · 실패)
  *
@@ -10,7 +10,7 @@
  * lines and posts with 글 증폭 sections are read as they are and never rewritten.
  */
 
-import { debounce, ItemView, Menu, moment, Notice, setIcon, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
+import { debounce, ItemView, Menu, moment, Notice, setIcon, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { mountAppNav } from "../ui/nav.ts";
 import { tip } from "../ui/tip.ts";
@@ -21,8 +21,9 @@ import { lumiBus } from "./bus.ts";
 import { ampAvailable } from "./amp-ai.ts";
 import { DraftScreen, renderFound } from "./draft-view.ts";
 import { aiNewsletter } from "./draft-ai.ts";
-import { draftsOfWeek, isoWeekKey, linkHits, mondayOfIso, addDaysIso, weekdaysOf, type StudioDraft } from "./draft.ts";
-import { createDraft, newsletterEdited, newsletterOf, saveNewsletter } from "./draft-store.ts";
+import { draftsOfWeek, isoWeekKey, linkHits, mondayOfIso, addDaysIso, weekdaysOf, KIND_GUIDE, MAP_TRACKS, type MapKind, type StudioDraft } from "./draft.ts";
+import { createMapDraft, newsletterEdited, newsletterOf, saveNewsletter, studioMaps } from "./draft-store.ts";
+import type { MapSummary } from "../writing/store.ts";
 import { chooseFiles, dropZone, pickMedia, thumb, uploadFiles } from "./media.ts";
 import {
 	blocksNow,
@@ -86,7 +87,7 @@ export const VIEW_TYPE_STUDIO = "mylogs-studio";
 
 /** 「유튜브」 tab removed 2026-12-04 — videos live in the Wake Up Jake 스튜디오. */
 type Tab = "home" | "board" | "sched";
-const TABS: [Tab, string][] = [["home", "원고"], ["board", "보드"], ["sched", "예약"]];
+const TABS: [Tab, string][] = [["home", "글쓰기"], ["board", "보드"], ["sched", "예약"]];
 /** 옛 글감 출처 labels (old posts only). */
 const SRC_LABEL: Record<string, string> = { daily: "Daily Pad", fw: "Flywheel 기록", news: "AI 뉴스", wiki: "LLM Wiki", diary: "Diary", session: "AI 대화", hand: "직접", lumi: "✦ 루미" };
 const CH_MARK: Record<string, string> = { li: "in", th: "@", ig: "◎", yt: "▶", nl: "✉" };
@@ -105,10 +106,11 @@ export class StudioView extends ItemView {
 	private draft: Post | null = null;
 	/** The 원고 screen, when one is open. */
 	private ms: DraftScreen | null = null;
-	/** 「하나 더」: show the 던지기 box although today already has a 원고. */
-	private more = false;
-	private throwText = "";
-	private throwTitle = "";
+	private newKind: MapKind = "트렌드";
+	private newTopic = "";
+	/** A mind map already drawn, to start from ("" = a new one). */
+	private newMap = "";
+	private maps: MapSummary[] = [];
 	/** Any day of the week the 리듬 shows. */
 	private rhythmDay = moment().format("YYYY-MM-DD");
 	private nlBusy: { start: number; abort: AbortController } | null = null;
@@ -138,6 +140,17 @@ export class StudioView extends ItemView {
 	getDisplayText(): string {
 		return "콘텐츠 스튜디오";
 	}
+	/** The open 원고 (also how 「← 글로 돌아가기」 of the mind map comes back). */
+	getState(): Record<string, unknown> {
+		return { ...super.getState(), ...(this.ms ? { draft: this.ms.path } : {}) };
+	}
+
+	async setState(state: unknown, result: ViewStateResult): Promise<void> {
+		await super.setState(state, result);
+		const p = (state as { draft?: unknown } | null)?.draft;
+		if (typeof p === "string" && p !== this.ms?.path && this.app.vault.getAbstractFileByPath(p)) await this.openDraft(p);
+	}
+
 	getIcon(): string {
 		return "pen-tool";
 	}
@@ -195,8 +208,10 @@ export class StudioView extends ItemView {
 				this.idsChecked = true;
 				if (await ensureIds(this.plugin, d)) return void this.refresh();
 			}
-			this.d = d;
+			const maps = d ? await studioMaps(this.plugin) : [];
 			if (seq !== this.seq) return;
+			this.d = d;
+			this.maps = maps;
 			if (this.editing) {
 				const p = d?.posts.find((x) => x.path === this.editing);
 				if (!p) this.editing = null;
@@ -305,7 +320,19 @@ export class StudioView extends ItemView {
 
 	// ── render ──
 
+	/** Redraw; the box being typed in keeps its focus and caret. */
 	private render(): void {
+		const at = this.rootEl.ownerDocument.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+		const keep = at && this.rootEl.contains(at) ? at.dataset.keep : undefined;
+		const sel = keep ? ([at!.selectionStart, at!.selectionEnd] as const) : null;
+		this.paint();
+		if (!keep || !sel) return;
+		const next = this.rootEl.querySelector<HTMLTextAreaElement>(`[data-keep="${keep}"]`);
+		next?.focus({ preventScroll: true });
+		next?.setSelectionRange(sel[0], sel[1]);
+	}
+
+	private paint(): void {
 		const root = this.rootEl;
 		const scroll = this.contentEl.scrollTop;
 		root.empty();
@@ -383,7 +410,7 @@ export class StudioView extends ItemView {
 
 	private renderHome(root: HTMLElement, d: StudioData): void {
 		const home = root.createDiv({ cls: "dr-home" });
-		this.renderThrow(home, d);
+		this.renderNew(home, d);
 		this.renderRhythm(home, d);
 
 		const find = home.createDiv({ cls: "dr-find" });
@@ -422,74 +449,69 @@ export class StudioView extends ItemView {
 		r.createSpan({ cls: `st-pill dr-step s-${x.step}`, text: x.step });
 	}
 
-	private renderThrow(home: HTMLElement, d: StudioData): void {
-		const box = home.createDiv({ cls: "dr-throw" });
+	private renderNew(home: HTMLElement, d: StudioData): void {
 		const today = d.drafts.filter((x) => x.date === d.today);
-		if (today.length && !this.more) {
-			const h = box.createDiv({ cls: "st-row" });
-			h.createEl("h2", { cls: "st-grow", text: "오늘의 원고" });
-			const more = h.createEl("button", { cls: "st-btn is-sm", text: "＋ 하나 더", attr: { type: "button" } });
-			more.addEventListener("click", () => {
-				this.more = true;
-				this.render();
-				(this.contentEl.querySelector(".dr-throw textarea") as HTMLTextAreaElement | null)?.focus();
-			});
-			for (const x of today) {
-				const c = box.createDiv({ cls: "dr-today" });
-				c.createDiv({ cls: "dr-today-t", text: x.title });
-				c.createDiv({ cls: "st-small st-muted st-ellipsis", text: x.thrown.split("\n")[0] });
-				const row = c.createDiv({ cls: "st-row" });
-				row.createSpan({ cls: `st-pill dr-step s-${x.step}`, text: x.step });
-				row.createDiv({ cls: "st-grow" });
-				const open = row.createEl("button", { cls: "st-btn mod-cta is-sm", text: "열기", attr: { type: "button" } });
-				open.addEventListener("click", () => void this.openDraft(x.path));
-				c.addEventListener("dblclick", () => void this.openDraft(x.path));
-			}
-			return;
-		}
-		const h = box.createDiv({ cls: "st-row" });
-		h.createEl("h2", { cls: "st-grow", text: "던지기" });
 		if (today.length) {
-			const x = h.createEl("button", { cls: "st-btn is-sm is-ghost", text: "닫기", attr: { type: "button" } });
-			x.addEventListener("click", () => {
-				this.more = false;
-				this.render();
-			});
+			const t = home.createDiv({ cls: "dr-older" });
+			t.createEl("h2", { text: "오늘의 글" });
+			for (const x of today) this.draftRow(t, d, x);
 		}
-		box.createDiv({ cls: "st-small st-muted", text: "오늘 본 것, 해 본 것, 떠오른 생각을 한 줄(또는 몇 줄)로. 질문 세 개에 답하면 AI가 초안을 써요." });
-		const ta = box.createEl("textarea", { cls: "dr-throw-in", attr: { placeholder: "예) 출근 전에 30분 책 읽기를 한 달 해 봤는데 생각보다 달라진 게 있어", rows: "3", spellcheck: "false" } });
-		ta.value = this.throwText;
-		ta.addEventListener("input", () => (this.throwText = ta.value));
-		const row = box.createDiv({ cls: "st-row st-wrap" });
-		const title = row.createEl("input", { cls: "st-search st-grow", attr: { type: "text", placeholder: "제목 (비우면 AI가 짧게 제안)" } });
-		title.value = this.throwTitle;
-		title.addEventListener("input", () => (this.throwTitle = title.value));
-		const go = row.createEl("button", { cls: "st-btn mod-cta", text: "원고 만들기", attr: { type: "button" } });
-		const make = () => void this.throwLine(d);
-		go.addEventListener("click", make);
-		ta.addEventListener("keydown", (ev) => {
-			if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey) && !ev.isComposing) {
-				ev.preventDefault();
-				make();
+		const box = home.createDiv({ cls: "dr-throw dm-new" });
+		box.createEl("h2", { text: "새 글" });
+		const kinds = box.createDiv({ cls: "dm-kinds" });
+		for (const g of MAP_TRACKS) {
+			const col = kinds.createDiv({ cls: "dm-track" });
+			col.createDiv({ cls: "st-small st-muted", text: g.name });
+			const row = col.createDiv({ cls: "dm-kindrow" });
+			for (const k of g.kinds) {
+				const b = row.createEl("button", { cls: `dm-kind${k === this.newKind ? " is-on" : ""}`, attr: { type: "button", "aria-pressed": String(k === this.newKind) } });
+				b.createEl("b", { text: k });
+				b.createSpan({ text: KIND_GUIDE[k].hint });
+				b.addEventListener("click", () => {
+					this.newKind = k;
+					this.render();
+				});
 			}
+		}
+		const topic = box.createEl("input", { cls: "dm-topic", attr: { type: "text", "data-keep": "topic", "aria-label": "주제", placeholder: this.newKind === "통찰" ? "주제 — 예) 바쁜데 왜 제자리인 것 같을까" : "주제 — 예) 요즘 회사에서 AI 에이전트를 쓰는 방식" } });
+		topic.value = this.newTopic;
+		topic.addEventListener("input", () => (this.newTopic = topic.value));
+		const row = box.createDiv({ cls: "st-row st-wrap" });
+		const sel = row.createEl("select", { cls: "dropdown st-grow dm-pick", attr: { "aria-label": "마인드맵" } });
+		sel.createEl("option", { text: "마인드맵 새로 그리기", attr: { value: "" } });
+		for (const m of this.maps) sel.createEl("option", { text: `그려 둔 마인드맵: ${m.title} (${m.nodes})`, attr: { value: m.path } });
+		if (!this.maps.some((m) => m.path === this.newMap)) this.newMap = "";
+		sel.value = this.newMap;
+		const go = row.createEl("button", { cls: "st-btn mod-cta", text: this.newMap ? "이 마인드맵으로 시작" : "마인드맵 그리기", attr: { type: "button" } });
+		sel.addEventListener("change", () => {
+			this.newMap = sel.value;
+			// the map's topic is the topic, unless one was typed
+			const m = this.maps.find((x) => x.path === sel.value);
+			if (m && !this.newTopic.trim()) this.newTopic = m.title;
+			this.render();
 		});
-		if (!ampAvailable(this.plugin)) box.createDiv({ cls: "st-tiny st-faint", text: "이 기기에서는 던지기·답·원고 고치기까지. 질문 받기·초안 쓰기는 데스크톱에서 이어서 해요." });
+		const make = () => void this.startWriting(d);
+		go.addEventListener("click", make);
+		topic.addEventListener("keydown", (ev) => ev.key === "Enter" && !ev.isComposing && make());
 	}
 
-	/** 「원고 만들기」: the file first (nothing is lost), then the AI's 질문 1·2 · 유형 · 제목. */
-	private async throwLine(d: StudioData): Promise<void> {
-		const thrown = this.throwText.trim();
-		if (!thrown) return void new Notice("던질 말을 적어 주세요.");
+	/** 「마인드맵 그리기」: the 원고 first (linked to its map), then the mind map in this tab; back = the 원고. */
+	private async startWriting(d: StudioData): Promise<void> {
+		const topic = this.newTopic.trim();
+		if (!topic) {
+			new Notice("주제를 적어 주세요.");
+			(this.contentEl.querySelector(".dm-topic") as HTMLInputElement | null)?.focus();
+			return;
+		}
 		if (this.busy) return;
-		const titleWasEmpty = !this.throwTitle.trim();
 		this.busy = true;
+		const had = this.newMap;
 		let path = "";
 		try {
 			this.hush(2500);
-			path = (await createDraft(this.plugin, d.root, d.today, { thrown, title: this.throwTitle.trim() })).path;
-			this.throwText = "";
-			this.throwTitle = "";
-			this.more = false;
+			path = (await createMapDraft(this.plugin, d.root, d.today, { topic, kind: this.newKind, map: had || undefined })).path;
+			this.newTopic = "";
+			this.newMap = "";
 		} catch (e) {
 			err(e);
 		} finally {
@@ -498,7 +520,7 @@ export class StudioView extends ItemView {
 		if (!path) return;
 		await this.refresh();
 		const m = await this.openDraft(path);
-		if (ampAvailable(this.plugin)) await m.askQuestions(true, titleWasEmpty);
+		if (!had) await m.drawMap();
 	}
 
 	private renderRhythm(home: HTMLElement, d: StudioData): void {
@@ -527,14 +549,14 @@ export class StudioView extends ItemView {
 			const list = week.filter((x) => x.date === iso);
 			const cell = strip.createDiv({ cls: `dr-day${iso === d.today ? " is-today" : ""}${list.length ? " is-on" : iso < d.today ? " is-miss" : ""}` });
 			cell.createDiv({ cls: "dr-dh", text: `${DOW[i]} ${moment(iso, "YYYY-MM-DD").format("M/D")}` });
-			if (!list.length) cell.createDiv({ cls: "dr-dempty", text: iso === d.today ? "오늘 던질 한 줄" : "—" });
+			if (!list.length) cell.createDiv({ cls: "dr-dempty", text: iso === d.today ? "오늘 쓸 주제" : "—" });
 			for (const x of list) {
 				const it = cell.createDiv({ cls: "dr-ditem" });
 				it.createDiv({ cls: "dr-dt", text: x.title });
 				it.createSpan({ cls: `st-pill dr-step s-${x.step}`, text: x.step });
 				it.addEventListener("click", () => void this.openDraft(x.path));
 			}
-			if (!list.length && iso === d.today) cell.addEventListener("click", () => (this.contentEl.querySelector(".dr-throw textarea") as HTMLTextAreaElement | null)?.focus());
+			if (!list.length && iso === d.today) cell.addEventListener("click", () => (this.contentEl.querySelector(".dm-topic") as HTMLInputElement | null)?.focus());
 		});
 		const nl = strip.createDiv({ cls: "dr-day dr-nl" });
 		nl.createDiv({ cls: "dr-dh", text: "뉴스레터" });
@@ -1409,7 +1431,7 @@ export class StudioView extends ItemView {
 				r.createSpan({ cls: "st-sb", text: `원고 · ${dr.date}` });
 				r.createSpan({ cls: `st-pill dr-step s-${dr.step}`, text: dr.step });
 				q.createDiv({ cls: "st-qt", text: dr.title });
-				q.createDiv({ cls: "st-faint st-small", text: dr.thrown.split("\n")[0] });
+				q.createDiv({ cls: "st-faint st-small", text: dr.mapped ? dr.kind : dr.thrown.split("\n")[0] });
 				const o = q.createEl("a", { cls: "st-tiny", text: "원고 열기" });
 				o.addEventListener("click", async () => {
 					await this.flushBody();

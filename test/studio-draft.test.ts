@@ -46,6 +46,8 @@ import {
 	uniquePath,
 	weekdaysOf,
 } from "../src/studio/draft.ts";
+import { MAP_SYSTEM, mapDraftFileText, mapOutline, needsCheck, paragraphInsert, paragraphs, plainBody, promptConvert, promptMapDraft, setDraftAi, setDraftMaterial } from "../src/studio/draft.ts";
+import { newMindmapText } from "../src/mindmap/model.ts";
 import { canSend, channelByKey, CHANNELS, FORMATS, NO_INTAKE_NOTE, parsePost, postProblems, readFm, threadsTextLength } from "../src/studio/model.ts";
 
 // Fictional data only (김하루, 루트 AGENTS 「5」 15).
@@ -375,7 +377,7 @@ test("뉴스레터: ISO week keys (Thursday rule) and Mon–Fri days", () => {
 });
 
 test("뉴스레터: that week's 원고 only (Mon–Fri, oldest first), file name `YYYY-Www 제목`, from = every 원고", () => {
-	const mk = (date: string, title: string): StudioDraft => ({ path: `${ROOT}/02 산출물/원고/${date} ${title}.md`, date, title, kind: "", step: "완료", posts: [], thrown: "", questions: [], body: "x" });
+	const mk = (date: string, title: string): StudioDraft => ({ path: `${ROOT}/02 산출물/원고/${date} ${title}.md`, date, title, kind: "", step: "완료", posts: [], thrown: "", questions: [], body: "x", mapped: false, map: "", material: "", ai: "" });
 	const drafts = [mk("2026-12-04", "금"), mk("2026-11-30", "월"), mk("2026-12-05", "토"), mk("2026-11-28", "지난주 토"), mk("2026-12-07", "다음 주 월"), mk("2026-11-30", "월 둘째"), mk("2026-12-02", "수")];
 	assert.deepEqual(draftsOfWeek(drafts, "2026-12-01").map((x) => x.title), ["월 둘째", "월", "수", "금"]);
 	assert.deepEqual(draftsOfWeek(drafts, "2026-12-06").map((x) => x.title), ["월 둘째", "월", "수", "금"]);
@@ -414,4 +416,64 @@ test("스튜디오 v5 no longer scans sources by itself: no 후보 scan, 소스 
 	assert.ok(!/\["glgam"|\["src"/.test(view));
 	// opening the studio only reads its own files (posts · 원고 · old 글감 · 채널 전략)
 	assert.ok(!/getMarkdownFiles\(\)/.test(store));
+});
+
+// ───────── 0.78: 주제 → 마인드맵 → AI 초안 | 내 글 ─────────
+
+const MAP_LINK = "[[12 Flywheel/글쓰기/02 산출물/마인드맵/2026-01-14 바쁜데 왜 제자리일까]]";
+const NEW = mapDraftFileText({ date: "2026-01-14", kind: "통찰", map: MAP_LINK, material: "https://example.com/a\n# 제목처럼 보이는 줄" });
+
+test("새 글: 마인드맵 링크 · 자료가 남고 AI 초안과 내 글은 비어 있다", () => {
+	const d = parseDraft(DRAFT, NEW);
+	assert.deepEqual([d.mapped, d.kind, d.step, d.map, d.ai, d.body], [true, "통찰", "마인드맵", MAP_LINK, "", ""]);
+	assert.equal(d.material, "https://example.com/a\n# 제목처럼 보이는 줄");
+	assert.equal(readFm(NEW).map, MAP_LINK);
+});
+
+test("AI 초안을 다시 써도 내 글은 그대로, 내 글을 고쳐도 AI 초안은 그대로", () => {
+	let t = setDraftAi(NEW, "첫 초안\n\n## 제목 같은 줄");
+	t = setDraftBody(t, "내가 쓴 글");
+	t = setDraftAi(t, "둘째 초안");
+	t = setDraftMaterial(t, "");
+	const d = parseDraft(DRAFT, t);
+	assert.deepEqual([d.ai, d.body, d.material], ["둘째 초안", "내가 쓴 글", ""]);
+});
+
+test("옛 원고는 옛 방식 그대로 읽힌다", () => {
+	const d = parseDraft(DRAFT, AGENTS_EXAMPLE);
+	assert.equal(d.mapped, false);
+	assert.equal(d.step, "고치기");
+});
+
+test("마인드맵 가지 → 들여쓴 목록", () => {
+	const m = mapOutline(`${newMindmapText("바쁜데 왜 제자리일까", new Date(2026, 0, 14)).trimEnd()}\n- 할 일은 줄지 않는다\n  - 남의 일이 먼저\n- 멈추는 시간\n`);
+	assert.deepEqual(m, { topic: "바쁜데 왜 제자리일까", outline: "- 할 일은 줄지 않는다\n  - 남의 일이 먼저\n- 멈추는 시간", count: 3 });
+	assert.equal(mapOutline(newMindmapText("빈 것", new Date(2026, 0, 14))).count, 0);
+});
+
+test("정리 prompt: 재료만 쓰고, 링크가 있을 때만 그 링크를 연다", () => {
+	const base = { topic: "주제", kind: "소개", outline: "- 가지", questions: [], material: "" };
+	assert.match(MAP_SYSTEM, /만들지 않는다/);
+	assert.doesNotMatch(promptMapDraft(base), /링크만 열어/);
+	const p = promptMapDraft({ ...base, material: "https://example.com", current: "지난 글", request: "더 짧게" });
+	assert.match(p, /링크만 열어/);
+	assert.match(p, /더 짧게/);
+});
+
+test("문단 가져오기: 문장 가운데가 아니라 커서가 있는 문단 뒤에 들어간다", () => {
+	const put = (t: string, at: number | null, p: string) => {
+		const r = paragraphInsert(t, at, p);
+		return t.slice(0, r.at) + r.insert + t.slice(r.at);
+	};
+	assert.equal(put("", null, "가"), "가");
+	assert.equal(put("하나", null, "가"), "하나\n\n가");
+	assert.equal(put("하나\n", null, "가"), "하나\n\n가");
+	assert.equal(put("하나 둘\n\n셋", 1, "가"), "하나 둘\n\n가\n\n셋");
+	assert.deepEqual(paragraphs("가\n나\n\n\n다\n"), ["가\n나", "다"]);
+});
+
+test("링크드인은 내 글 그대로, [확인 필요]는 센다, 질문 답이 없으면 마지막 문단으로 맺는다", () => {
+	assert.equal(plainBody("가\n\n---\n\n나"), "가\n\n나");
+	assert.equal(needsCheck("가 [확인 필요] 나 [확인 필요: 도입률 숫자]"), 2);
+	assert.match(promptConvert({ title: "t", kind: "통찰", body: "글", q3: "", kinds: ["card"], strategy: {} }), /마지막 문단으로 맺는다/);
 });

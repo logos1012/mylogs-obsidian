@@ -20,23 +20,30 @@ import {
 	existingFor,
 	guessKind,
 	isDraftKind,
+	type MapKind,
+	mapDraftFileText,
 	newsletterPostText,
 	newsletterStem,
 	normalizeQuestions,
 	ownedHash,
 	parseDraft,
 	pickQuestions,
+	linkStem,
 	postLink,
 	postWasEdited,
 	provisionalTitle,
 	Q3,
+	setDraftAi,
 	setDraftBody,
 	setDraftFields,
+	setDraftMaterial,
 	setDraftQuestions,
 	type StudioDraft,
 	uniquePath,
 } from "./draft.ts";
-import { channelByKey, channelDir, newPostId, type Post, safeTitle, setPostBody, setFm, FM_ORDER } from "./model.ts";
+import { channelByKey, channelDir, newPostId, OUTPUT_DIR, type Post, safeTitle, setPostBody, setFm, FM_ORDER } from "./model.ts";
+import { newMindmapText } from "../mindmap/model.ts";
+import { listMaps, type MapSummary, mapsDir, writingElement } from "../writing/store.ts";
 import { ensureFolder, type StudioData, type StudioHost } from "./store.ts";
 
 const fileAt = (h: StudioHost, path: string): TFile | null => {
@@ -68,6 +75,68 @@ export async function createDraft(h: StudioHost, root: string, date: string, inp
 	const text = draftFileText({ date, kind, step: qs.length ? "답" : "질문", thrown, questions: qs });
 	const f = await h.app.vault.create(path, text);
 	return parseDraft(f.path, text);
+}
+
+/** The folder of 글쓰기 스튜디오 「마인드맵」 (one place for every mind map); without that element, our own. */
+async function mapFolder(h: StudioHost, root: string): Promise<string> {
+	const e = await writingElement(h);
+	return e ? mapsDir(e) : `${root}/${OUTPUT_DIR}/마인드맵`;
+}
+
+/** Mind maps to start from (the ones 글쓰기 서재 shows), newest change first. */
+export async function studioMaps(h: StudioHost): Promise<MapSummary[]> {
+	const e = await writingElement(h);
+	return e ? listMaps(h.app, e) : [];
+}
+
+/** The mind map a 원고 points at, wherever it was moved. */
+export function mapFileOf(h: StudioHost, d: Pick<StudioDraft, "map" | "path">): TFile | null {
+	if (!d.map) return null;
+	const stem = linkStem(d.map);
+	return fileAt(h, `${stem}.md`) ?? h.app.metadataCache.getFirstLinkpathDest(stem, d.path);
+}
+
+const mapLink = (path: string) => `[[${path.replace(/\.md$/i, "")}]]`;
+
+/** A blank mind map with the topic in the center (branches are the user's). */
+export async function newMap(h: StudioHost, root: string, date: string, topic: string): Promise<string> {
+	const dir = await mapFolder(h, root);
+	await ensureFolder(h, dir);
+	const path = uniquePath(dir, `${date} ${safeTitle(topic)}`, (p) => !!fileAt(h, p));
+	return (await h.app.vault.create(path, newMindmapText(topic.replace(/\s+/g, " ").trim(), new Date()))).path;
+}
+
+export interface NewMapDraft {
+	topic: string;
+	kind: MapKind;
+	material?: string;
+	/** An existing mind map; without it a blank one is made. */
+	map?: string;
+}
+
+/** 「새 글」: a 원고 linked to its mind map, step 마인드맵. */
+export async function createMapDraft(h: StudioHost, root: string, date: string, input: NewMapDraft): Promise<StudioDraft> {
+	const topic = input.topic.replace(/\s+/g, " ").trim();
+	if (!topic) throw new Error("주제를 적어 주세요.");
+	if (input.map && !fileAt(h, input.map)) throw new Error(`마인드맵이 없어요: ${input.map}`);
+	const map = input.map ?? (await newMap(h, root, date, topic));
+	const dir = draftDir(root);
+	await ensureFolder(h, dir);
+	const path = uniquePath(dir, `${date} ${safeTitle(topic)}`, (p) => !!fileAt(h, p));
+	const text = mapDraftFileText({ date, kind: input.kind, map: mapLink(map), material: input.material });
+	const f = await h.app.vault.create(path, text);
+	return parseDraft(f.path, text);
+}
+
+export const setDraftMap = (h: StudioHost, path: string, map: string) => editDraft(h, path, (t) => setDraftFields(t, { map: mapLink(map) }));
+export const saveMaterial = (h: StudioHost, path: string, v: string) => editDraft(h, path, (t) => setDraftMaterial(t, v));
+
+/** The AI's text goes to `## AI 초안` only. `## 원고` (내 글) is never touched here. */
+export async function saveAiDraft(h: StudioHost, path: string, ai: string): Promise<StudioDraft> {
+	return editDraft(h, path, (t) => {
+		const d = parseDraft(path, t);
+		return setDraftFields(setDraftAi(t, ai), { step: d.step === "완료" ? "완료" : d.body.trim() ? "재작성" : "정리" });
+	});
 }
 
 /** Read → change → write one 원고 (fails when the file is gone). */
@@ -139,6 +208,11 @@ export async function answerQuestion(h: StudioHost, path: string, n: number, cha
 export async function writeDraftBody(h: StudioHost, path: string, body: string, by: "AI" | "나"): Promise<StudioDraft> {
 	return editDraft(h, path, (t) => {
 		const d = parseDraft(path, t);
+		if (d.mapped) {
+			if (by === "AI") throw new Error("마인드맵으로 시작한 글은 사용자가 직접 써요. AI 글은 「AI 초안」에만 들어가요.");
+			const next: DraftStep = d.step === "완료" && body.trim() ? "완료" : body.trim() ? "재작성" : d.ai ? "정리" : "마인드맵";
+			return setDraftFields(setDraftBody(t, body), { step: next });
+		}
 		const step: DraftStep = by === "AI" ? "초안" : d.step === "완료" ? "완료" : atLeast(d.step, "고치기");
 		return setDraftFields(setDraftBody(t, body), { step });
 	});
@@ -146,8 +220,9 @@ export async function writeDraftBody(h: StudioHost, path: string, body: string, 
 
 export async function setDraftStep(h: StudioHost, path: string, step: DraftStep): Promise<StudioDraft> {
 	return editDraft(h, path, (t) => {
-		if (step === "완료" && !parseDraft(path, t).body.trim()) throw new Error("원고가 비어 있어요. 초안을 쓴 뒤 완료해 주세요.");
-		return setDraftFields(t, { step });
+		const d = parseDraft(path, t);
+		if (step === "완료" && !d.body.trim()) throw new Error(d.mapped ? "「내 글」이 비어 있어요. 내 문장으로 쓴 뒤 완료해 주세요." : "원고가 비어 있어요. 초안을 쓴 뒤 완료해 주세요.");
+		return setDraftFields(t, { step: d.mapped && step === "고치기" ? "재작성" : step });
 	});
 }
 
