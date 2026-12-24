@@ -104,7 +104,7 @@ export const STUDIO_TOOLS: LumiTool[] = [
 			const want = String(a.map ?? "").trim();
 			let map: string | undefined;
 			if (want) {
-				const hit = (await studioMaps(ctx.host)).filter((m) => linkHits(want, m.path) || norm(m.title) === norm(want));
+				const hit = (await studioMaps(ctx.host, d.root)).filter((m) => linkHits(want, m.path) || norm(m.title) === norm(want));
 				if (hit.length !== 1) throw new Error(hit.length ? `같은 이름의 마인드맵이 여러 개예요: ${hit.map((m) => m.path).join(", ")}. 경로로 알려 주세요.` : `마인드맵을 찾지 못했어요: ${want}`);
 				map = hit[0].path;
 			}

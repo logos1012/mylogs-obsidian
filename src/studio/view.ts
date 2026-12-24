@@ -23,7 +23,8 @@ import { DraftScreen, renderFound } from "./draft-view.ts";
 import { aiNewsletter } from "./draft-ai.ts";
 import { draftsOfWeek, isoWeekKey, linkHits, mondayOfIso, addDaysIso, weekdaysOf, KIND_GUIDE, MAP_TRACKS, type MapKind, type StudioDraft } from "./draft.ts";
 import { createMapDraft, newsletterEdited, newsletterOf, saveNewsletter, studioMaps } from "./draft-store.ts";
-import type { MapSummary } from "../writing/store.ts";
+import { DAYS, topicLinks, topicMaterial } from "./topics.ts";
+import { findTopics, type TopicResult } from "./topics-net.ts";
 import { chooseFiles, dropZone, pickMedia, thumb, uploadFiles } from "./media.ts";
 import {
 	blocksNow,
@@ -97,6 +98,9 @@ const DOW = ["월", "화", "수", "목", "금"];
 const err = (e: unknown) => new Notice(`MyLogs: ${e instanceof Error ? e.message : String(e)}`, 10000);
 const md = (iso: string) => (iso ? moment(iso, "YYYY-MM-DD").format("M/D") : "");
 
+/** 「요즘 주제 찾기」 as last found (memory only: gone when Obsidian restarts). */
+let topicCache: TopicResult | null = null;
+
 export class StudioView extends ItemView {
 	plugin: MyLogsPlugin;
 	private rootEl!: HTMLElement;
@@ -108,9 +112,7 @@ export class StudioView extends ItemView {
 	private ms: DraftScreen | null = null;
 	private newKind: MapKind = "트렌드";
 	private newTopic = "";
-	/** A mind map already drawn, to start from ("" = a new one). */
-	private newMap = "";
-	private maps: MapSummary[] = [];
+	private topicBusy: { label: string; start: number; abort: AbortController } | null = null;
 	/** Any day of the week the 리듬 shows. */
 	private rhythmDay = moment().format("YYYY-MM-DD");
 	private nlBusy: { start: number; abort: AbortController } | null = null;
@@ -190,6 +192,7 @@ export class StudioView extends ItemView {
 		await this.ms?.flush();
 		this.ms?.stop();
 		this.nlBusy?.abort.abort();
+		this.topicBusy?.abort.abort();
 		await this.flushBody();
 		this.contentEl.empty();
 	}
@@ -208,10 +211,7 @@ export class StudioView extends ItemView {
 				this.idsChecked = true;
 				if (await ensureIds(this.plugin, d)) return void this.refresh();
 			}
-			const maps = d ? await studioMaps(this.plugin) : [];
-			if (seq !== this.seq) return;
 			this.d = d;
-			this.maps = maps;
 			if (this.editing) {
 				const p = d?.posts.find((x) => x.path === this.editing);
 				if (!p) this.editing = null;
@@ -477,41 +477,121 @@ export class StudioView extends ItemView {
 		topic.value = this.newTopic;
 		topic.addEventListener("input", () => (this.newTopic = topic.value));
 		const row = box.createDiv({ cls: "st-row st-wrap" });
-		const sel = row.createEl("select", { cls: "dropdown st-grow dm-pick", attr: { "aria-label": "마인드맵" } });
-		sel.createEl("option", { text: "마인드맵 새로 그리기", attr: { value: "" } });
-		for (const m of this.maps) sel.createEl("option", { text: `그려 둔 마인드맵: ${m.title} (${m.nodes})`, attr: { value: m.path } });
-		if (!this.maps.some((m) => m.path === this.newMap)) this.newMap = "";
-		sel.value = this.newMap;
-		const go = row.createEl("button", { cls: "st-btn mod-cta", text: this.newMap ? "이 마인드맵으로 시작" : "마인드맵 그리기", attr: { type: "button" } });
-		sel.addEventListener("change", () => {
-			this.newMap = sel.value;
-			// the map's topic is the topic, unless one was typed
-			const m = this.maps.find((x) => x.path === sel.value);
-			if (m && !this.newTopic.trim()) this.newTopic = m.title;
-			this.render();
-		});
-		const make = () => void this.startWriting(d);
+		if (this.newKind !== "통찰") {
+			const find = row.createEl("button", { cls: "st-btn dm-find", attr: { type: "button" } });
+			setIcon(find.createSpan({ cls: "st-ic" }), "trending-up");
+			find.appendText(topicCache ? " 요즘 주제 다시 찾기" : " 요즘 주제 찾기");
+			find.disabled = !!this.topicBusy || !ampAvailable(this.plugin);
+			tip(find, ampAvailable(this.plugin) ? "최근 7일 뉴스 · GeekNews · Hacker News에서 많이 다룬 AI 이야기를 찾아요" : "데스크톱에서 이어서 해 주세요");
+			find.addEventListener("click", () => void this.searchTopics());
+		}
+		row.createDiv({ cls: "st-grow" });
+		const old = row.createEl("button", { cls: "st-btn is-ghost", text: "기존 마인드맵 불러오기", attr: { type: "button" } });
+		old.addEventListener("click", () => void this.startFromMap(d));
+		const go = row.createEl("button", { cls: "st-btn mod-cta", text: "마인드맵 그리기", attr: { type: "button" } });
+		const make = () => void this.startTyped(d);
 		go.addEventListener("click", make);
 		topic.addEventListener("keydown", (ev) => ev.key === "Enter" && !ev.isComposing && make());
+		if (this.newKind !== "통찰") this.renderTopics(box, d);
 	}
 
-	/** 「마인드맵 그리기」: the 원고 first (linked to its map), then the mind map in this tab; back = the 원고. */
-	private async startWriting(d: StudioData): Promise<void> {
-		const topic = this.newTopic.trim();
-		if (!topic) {
-			new Notice("주제를 적어 주세요.");
-			(this.contentEl.querySelector(".dm-topic") as HTMLInputElement | null)?.focus();
+	/** 「요즘 주제 찾기」 results: the score's own numbers, the sources, and two topics to start from. */
+	private renderTopics(box: HTMLElement, d: StudioData): void {
+		if (this.topicBusy) {
+			const b = box.createDiv({ cls: "amp-busy" });
+			b.createSpan({ cls: "amp-dots" });
+			b.createSpan({ cls: "dm-topic-t", text: this.topicBusyText() });
+			const stop = b.createEl("button", { cls: "st-btn is-sm is-ghost", text: "멈추기", attr: { type: "button" } });
+			stop.addEventListener("click", () => this.topicBusy?.abort.abort());
 			return;
 		}
+		const r = topicCache;
+		if (!r) return;
+		const wrap = box.createDiv({ cls: "dm-found" });
+		const h = wrap.createDiv({ cls: "st-row st-wrap" });
+		h.createEl("h2", { text: "요즘 많이 다룬 이야기" });
+		h.createSpan({ cls: "st-tiny st-faint st-grow", text: `${moment(r.at).format("M/D HH:mm")} 기준 · 최근 ${DAYS}일 ${r.read}개에서` });
+		const x = h.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "찾은 주제 닫기" } });
+		setIcon(x, "x");
+		x.addEventListener("click", () => {
+			topicCache = null;
+			this.render();
+		});
+		if (r.failed.length) wrap.createDiv({ cls: "dm-check", text: `읽지 못한 곳이 있어요: ${r.failed.join(", ")}. 나머지로 찾은 결과예요.` });
+		for (const t of r.list) {
+			const card = wrap.createDiv({ cls: "dm-story" });
+			const top = card.createDiv({ cls: "dm-story-h" });
+			const sc = top.createSpan({ cls: "dm-score", text: String(t.score.total) });
+			tip(sc, "퍼짐 40 · 반응 30 · 최신 20 · 검색 10으로 계산한 점수");
+			top.createDiv({ cls: "dm-story-t", text: t.story });
+			const facts = [`${t.score.outlets}곳에서 다룸`, `최근 이틀 ${t.score.fresh}/${t.score.count}건`, t.score.reaction ? `Hacker News 반응 ${t.score.reaction.toLocaleString()}` : ""];
+			card.createDiv({ cls: "st-small st-muted", text: facts.filter(Boolean).join(" · ") });
+			if (t.score.searches.length) card.createDiv({ cls: "st-small st-muted", text: `함께 찾는 말: ${[...new Set(t.score.searches)].slice(0, 5).join(", ")}` });
+			const links = card.createDiv({ cls: "dm-links" });
+			for (const i of topicLinks(t, 3)) links.createEl("a", { text: `${i.title} (${i.outlets[0]})`, href: i.url, attr: { target: "_blank", rel: "noopener" } });
+			for (const name of t.topics) {
+				const b = card.createEl("button", { cls: "dm-start", attr: { type: "button", "aria-label": `「${name}」로 시작` } });
+				b.createSpan({ cls: "st-grow", text: name });
+				b.createSpan({ cls: "dm-start-go", text: "이 주제로 시작" });
+				b.addEventListener("click", () => void this.startWriting(d, { topic: name, material: topicMaterial(t) }));
+			}
+		}
+	}
+
+	private topicBusyText = () => (this.topicBusy ? `${this.topicBusy.label} ${Math.round((Date.now() - this.topicBusy.start) / 1000)}초` : "");
+
+	private async searchTopics(): Promise<void> {
+		if (this.topicBusy) return;
+		const abort = new AbortController();
+		const busy = { label: "", start: Date.now(), abort };
+		this.topicBusy = busy;
+		this.render();
+		const show = () => this.contentEl.querySelector(".dm-topic-t")?.setText(this.topicBusyText());
+		const timer = window.setInterval(show, 1000);
+		try {
+			topicCache = await findTopics(this.plugin, KIND_GUIDE[this.newKind].hint, abort.signal, (label) => {
+				busy.label = label;
+				show();
+			});
+		} catch (e) {
+			if (!abort.signal.aborted) err(e);
+		} finally {
+			window.clearInterval(timer);
+			this.topicBusy = null;
+			this.render();
+		}
+	}
+
+	private async startTyped(d: StudioData): Promise<void> {
+		const topic = this.newTopic.trim();
+		if (topic) return this.startWriting(d, { topic });
+		new Notice("주제를 적어 주세요.");
+		(this.contentEl.querySelector(".dm-topic") as HTMLInputElement | null)?.focus();
+	}
+
+	/** 「기존 마인드맵 불러오기」: pick one; its center is the topic unless one was typed. */
+	private async startFromMap(d: StudioData): Promise<void> {
+		const maps = await studioMaps(this.plugin, d.root);
+		if (!maps.length) return void new Notice("아직 그려 둔 마인드맵이 없어요.");
+		const v = await askForm(this.app, {
+			title: "기존 마인드맵 불러오기",
+			desc: `「${this.newKind}」 글을 이 마인드맵으로 시작해요. 마인드맵 파일은 지금 자리에 그대로 있어요.`,
+			fields: [{ key: "map", label: "마인드맵", type: "select", value: maps[0].path, options: maps.map((m) => [m.path, `${m.from} · ${m.title} (${m.nodes})`] as [string, string]) }],
+			cta: "이 마인드맵으로 시작",
+		});
+		const m = v && maps.find((x) => x.path === v.map);
+		if (m) await this.startWriting(d, { topic: this.newTopic.trim() || m.title, map: m.path });
+	}
+
+	/** The 원고 first (linked to its map), then the mind map in this tab; back = the 원고. */
+	private async startWriting(d: StudioData, o: { topic: string; map?: string; material?: string }): Promise<void> {
 		if (this.busy) return;
 		this.busy = true;
-		const had = this.newMap;
 		let path = "";
 		try {
 			this.hush(2500);
-			path = (await createMapDraft(this.plugin, d.root, d.today, { topic, kind: this.newKind, map: had || undefined })).path;
+			path = (await createMapDraft(this.plugin, d.root, d.today, { kind: this.newKind, ...o })).path;
 			this.newTopic = "";
-			this.newMap = "";
 		} catch (e) {
 			err(e);
 		} finally {
@@ -520,7 +600,7 @@ export class StudioView extends ItemView {
 		if (!path) return;
 		await this.refresh();
 		const m = await this.openDraft(path);
-		if (!had) await m.drawMap();
+		if (!o.map) await m.drawMap();
 	}
 
 	private renderRhythm(home: HTMLElement, d: StudioData): void {

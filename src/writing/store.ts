@@ -144,8 +144,11 @@ export interface MapSummary {
 }
 
 /** The mind maps in `02 산출물/마인드맵/`, newest change first. */
-export async function listMaps(app: App, e: FlywheelElement): Promise<MapSummary[]> {
-	const dir = mapsDir(e) + "/";
+export const listMaps = (app: App, e: FlywheelElement): Promise<MapSummary[]> => listMapsIn(app, mapsDir(e));
+
+/** The mind maps under one folder, newest change first. */
+export async function listMapsIn(app: App, folder: string): Promise<MapSummary[]> {
+	const dir = folder + "/";
 	const files = app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(dir));
 	const out = await Promise.all(
 		files.map(async (f) => {

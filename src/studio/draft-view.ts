@@ -342,11 +342,11 @@ export class DraftScreen {
 	}
 
 	private async changeMap(data: StudioData): Promise<void> {
-		const maps = await studioMaps(this.plugin);
+		const maps = await studioMaps(this.plugin, data.root);
 		const v = await askForm(this.plugin.app, {
 			title: "마인드맵 바꾸기",
 			desc: "이 글이 읽을 마인드맵을 골라요. 지금 마인드맵 파일은 그대로 남아요.",
-			fields: [{ key: "map", label: "마인드맵", type: "select", value: this.map?.file.path ?? "", options: [["", "＋ 빈 마인드맵 새로 만들기"], ...maps.map((m) => [m.path, `${m.title} (${m.nodes})`] as [string, string])] }],
+			fields: [{ key: "map", label: "마인드맵", type: "select", value: this.map?.file.path ?? "", options: [["", "＋ 빈 마인드맵 새로 만들기"], ...maps.map((m) => [m.path, `${m.from} · ${m.title} (${m.nodes})`] as [string, string])] }],
 			cta: "바꾸기",
 		});
 		if (!v || !this.d) return;

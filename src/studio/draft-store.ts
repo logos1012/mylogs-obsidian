@@ -43,7 +43,7 @@ import {
 } from "./draft.ts";
 import { channelByKey, channelDir, newPostId, OUTPUT_DIR, type Post, safeTitle, setPostBody, setFm, FM_ORDER } from "./model.ts";
 import { newMindmapText } from "../mindmap/model.ts";
-import { listMaps, type MapSummary, mapsDir, writingElement } from "../writing/store.ts";
+import { listMaps, listMapsIn, type MapSummary, writingElement } from "../writing/store.ts";
 import { ensureFolder, type StudioData, type StudioHost } from "./store.ts";
 
 const fileAt = (h: StudioHost, path: string): TFile | null => {
@@ -77,16 +77,15 @@ export async function createDraft(h: StudioHost, root: string, date: string, inp
 	return parseDraft(f.path, text);
 }
 
-/** The folder of 글쓰기 스튜디오 「마인드맵」 (one place for every mind map); without that element, our own. */
-async function mapFolder(h: StudioHost, root: string): Promise<string> {
-	const e = await writingElement(h);
-	return e ? mapsDir(e) : `${root}/${OUTPUT_DIR}/마인드맵`;
-}
+/** 퍼스널 브랜딩's own mind maps (2026-12-24 사용자 결정: 글쓰기 · 유튜브 것과 섞지 않는다). */
+export const mapFolder = (root: string) => `${root}/${OUTPUT_DIR}/마인드맵`;
 
-/** Mind maps to start from (the ones 글쓰기 서재 shows), newest change first. */
-export async function studioMaps(h: StudioHost): Promise<MapSummary[]> {
+/** Mind maps for 「기존 마인드맵 불러오기」: our own first, then the ones of 글쓰기 서재. */
+export async function studioMaps(h: StudioHost, root: string): Promise<(MapSummary & { from: string })[]> {
 	const e = await writingElement(h);
-	return e ? listMaps(h.app, e) : [];
+	const own = (await listMapsIn(h.app, mapFolder(root))).map((m) => ({ ...m, from: "퍼스널 브랜딩" }));
+	const other = e ? (await listMaps(h.app, e)).map((m) => ({ ...m, from: e.name })) : [];
+	return [...own, ...other];
 }
 
 /** The mind map a 원고 points at, wherever it was moved. */
@@ -100,7 +99,7 @@ const mapLink = (path: string) => `[[${path.replace(/\.md$/i, "")}]]`;
 
 /** A blank mind map with the topic in the center (branches are the user's). */
 export async function newMap(h: StudioHost, root: string, date: string, topic: string): Promise<string> {
-	const dir = await mapFolder(h, root);
+	const dir = mapFolder(root);
 	await ensureFolder(h, dir);
 	const path = uniquePath(dir, `${date} ${safeTitle(topic)}`, (p) => !!fileAt(h, p));
 	return (await h.app.vault.create(path, newMindmapText(topic.replace(/\s+/g, " ").trim(), new Date()))).path;
