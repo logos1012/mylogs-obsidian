@@ -212,7 +212,7 @@ export interface Places {
 	rooms: string[];
 }
 
-export type OwnerType = "project" | "request" | "book" | "diary" | "room" | "wake" | "none";
+export type OwnerType = "project" | "request" | "book" | "diary" | "room" | "wake" | "plugin" | "none";
 export interface Owner {
 	type: OwnerType;
 	name: string;
@@ -222,6 +222,9 @@ export interface Owner {
 const NOBODY: Owner = { type: "none", name: "", side: "" };
 export const WAKE_NAME = "Wake Up Jake";
 export const DIARY_NAME = "일기";
+/** 「아침 시작」's pictures and music (`../morning/media.ts`): used by the plugin itself, so no note links to them. */
+export const MORNING_PREFIX = "private/projects/morning/";
+export const MORNING_NAME = "아침 시작";
 
 const under = (path: string, dir: string) => !!dir && path.startsWith(`${dir}/`);
 
@@ -247,6 +250,7 @@ const dirOf = (fn: (id: string) => string, id: string) => {
 function ownerOfKey(key: string, dirs: Map<string, Place>): Owner {
 	if (key.startsWith(WAKE_PREFIX)) return { type: "wake", name: WAKE_NAME, side: "개인" };
 	if (!key.startsWith(PROJECTS_PREFIX)) return NOBODY;
+	if (key.startsWith(MORNING_PREFIX)) return { type: "plugin", name: MORNING_NAME, side: "" };
 	const [a, b] = key.slice(PROJECTS_PREFIX.length).split("/");
 	if (a === "diary") return { type: "diary", name: DIARY_NAME, side: "개인" };
 	const p = dirs.get(a === "inbox" ? `inbox/${b}` : a);
@@ -262,7 +266,7 @@ export interface NoteUse {
 	by: "link" | "name" | "folder";
 }
 /** Not linked, yet not said to be unused. */
-export type Hold = "scan" | "unread" | "recent" | "waiting" | "app" | "page" | "name" | "folder";
+export type Hold = "scan" | "unread" | "recent" | "waiting" | "app" | "plugin" | "page" | "name" | "folder";
 
 export interface MediaFile {
 	key: string;
@@ -401,7 +405,7 @@ function findUses(entries: Entry[], roots: string[], notes: NoteScan[]): Map<Ent
 	return new Map([...uses].map(([e, u]) => [e, [...u].map(([path, by]) => ({ path, by })).sort((a, b) => rank[a.by] - rank[b.by] || a.path.localeCompare(b.path, "ko"))]));
 }
 
-const RANK: Record<OwnerType, number> = { request: 0, project: 1, book: 1, room: 2, diary: 3, wake: 4, none: 9 };
+const RANK: Record<OwnerType, number> = { request: 0, project: 1, book: 1, room: 2, diary: 3, wake: 4, plugin: 5, none: 9 };
 
 /** Newest first. */
 export function buildMedia({ lists, scan, places, now, waiting }: BuildInput): MediaFile[] {
@@ -433,6 +437,7 @@ export function buildMedia({ lists, scan, places, now, waiting }: BuildInput): M
 	const holdOf = (e: Entry, u: NoteUse[], page: string): MediaFile["use"] => {
 		if (u.some((x) => x.by === "link")) return "used";
 		if (e.source === "wake") return "app";
+		if (e.o.key.startsWith(MORNING_PREFIX)) return "plugin";
 		if (page) return "page";
 		if (u.length) return u[0].by === "folder" ? "folder" : "name";
 		if (waiting?.has(e.o.key)) return "waiting";
