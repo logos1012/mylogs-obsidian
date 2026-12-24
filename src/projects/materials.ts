@@ -104,7 +104,7 @@ export const newMaterial = (o: { dir: string; folder?: string; wait?: boolean; n
 const escapeLabel = (s: string) => s.replace(/[\\[\]*`<>|~$]|%(?=%)|=(?==)/g, "\\$&");
 const unescapeLabel = (s: string) => s.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 /** Readable Korean stays; what would end or change the link is %-encoded. */
-const encodeKey = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}/._-]/gu, (c) => encodeURIComponent(c).replace(/[!'()*~]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`));
+export const encodeKey = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}/._-]/gu, (c) => encodeURIComponent(c).replace(/[!'()*~]/g, (x) => `%${x.charCodeAt(0).toString(16).toUpperCase()}`));
 
 const LINE_RE = /^[-*+] (\d{4}-\d{2}-\d{2}) \[((?:\\.|[^\\\]])+)\]\(s3:\/\/([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])\/([^\s()<>]+)\)(?: · (\d+(?:\.\d+)?(?:B|KB|MB|GB)))?(?=\s|$)(.*)$/;
 

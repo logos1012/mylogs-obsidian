@@ -86,6 +86,9 @@ function storedPending(app: App): Record<string, Material[]> {
 	return raw && typeof raw === "object" ? (raw as Record<string, Material[]>) : {};
 }
 
+/** Files S3 has whose line is not in their note yet (this device). */
+export const unwrittenKeys = (app: App): Set<string> => new Set(Object.values(storedPending(app)).flatMap((l) => (Array.isArray(l) ? l.map((m) => m.key) : [])));
+
 export function materialsState(host: ProjectsHost, id: string): MaterialsState {
 	let all = states.get(host.app);
 	if (!all) states.set(host.app, (all = new Map()));
