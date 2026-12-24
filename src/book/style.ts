@@ -65,8 +65,8 @@ export function pickKoPub(list: { family: string; fullName: string; postscriptNa
 	return out.batang.regular || out.dotum.regular || out.dotum.bold ? out : null;
 }
 
-const SERIF = `"MyLogs KoPub Batang", "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", "Batang", serif`;
-const SANS = `"MyLogs KoPub Dotum", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+export const SERIF = `"MyLogs KoPub Batang", "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", "AppleMyungjo", "Batang", serif`;
+export const SANS = `"MyLogs KoPub Dotum", "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
 
 export const trimVars = (t: Trim): string => `--bw:${t.w};--bh:${t.h};--mt:${t.top};--mb:${t.bottom};--mi:${t.inner};--mo:${t.outer};`;
 
