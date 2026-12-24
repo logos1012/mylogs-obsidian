@@ -118,8 +118,8 @@ test("the record says what was left, how much was written and which pages were r
 	};
 	assert.deepEqual(recordLines(d, plan), [
 		"- 한 것: 비전, 글쓰기 25분 (모두 26분)",
-		"- 못 한 것: 책 읽고 세 줄 요약(시간이 없어요), 영어 카드 복습",
-		"- 오늘 쓴 글: +420자 (「1장 시작」)",
+		"- 못 한 것: 책 읽고 요약 · 내 생각(시간이 없어요), 영어",
+		"- 오늘 쓴 글: 책 +420자 (「1장 시작」)",
 		"- 읽은 책: 《사피엔스》 112→118쪽 (6쪽)",
 		"- 책 세 줄 요약",
 		"\t- 하나",

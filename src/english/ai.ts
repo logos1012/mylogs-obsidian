@@ -56,18 +56,19 @@ export function askNotes(r: AskResult, patternBack?: string): string[] {
 	];
 }
 
-export async function askEnglish(plugin: MyLogsPlugin, korean: string, patterns: Pick<Card, "id" | "back">[], signal: AbortSignal): Promise<AskResult> {
-	if (!askAvailable(plugin)) throw new Error("「영어로 뭐라고 해?」는 데스크톱 앱에서만 쓸 수 있어요.");
+/** One prompt through 루미's engine, answered with one JSON object. */
+async function runJson(plugin: MyLogsPlugin, prompt: string, instructions: string, signal: AbortSignal): Promise<unknown> {
+	if (!askAvailable(plugin)) throw new Error("AI는 데스크톱 앱에서만 쓸 수 있어요.");
 	const { runLumi } = await import("../lumi/engines.ts");
 	const s = plugin.settings;
 	const engine = s.lumiEngine;
 	let text = "";
-	for await (const ev of runLumi(askPrompt(korean, patterns), {
+	for await (const ev of runLumi(prompt, {
 		engine,
 		path: engine === "claude" ? s.lumiClaudePath : s.lumiCodexPath,
 		model: engine === "claude" ? s.lumiClaudeModel : s.lumiCodexModel,
 		vaultPath: (plugin.app.vault.adapter as FileSystemAdapter).getBasePath(),
-		instructions: SYSTEM,
+		instructions,
 		resume: null,
 		signal,
 		tools: { tools: [], call: async () => ({ text: "", isError: true }) },
@@ -82,5 +83,18 @@ export async function askEnglish(plugin: MyLogsPlugin, korean: string, patterns:
 	const a = t.indexOf("{");
 	const b = t.lastIndexOf("}");
 	if (a < 0 || b < a) throw new Error("AI 답에서 결과를 읽지 못했어요. 다시 해 주세요.");
-	return parseAsk(JSON.parse(t.slice(a, b + 1)));
+	return JSON.parse(t.slice(a, b + 1));
+}
+
+export async function askEnglish(plugin: MyLogsPlugin, korean: string, patterns: Pick<Card, "id" | "back">[], signal: AbortSignal): Promise<AskResult> {
+	return parseAsk(await runJson(plugin, askPrompt(korean, patterns), SYSTEM, signal));
+}
+
+// ── 내가 쓴 영어 문장 고치기 (「아침 시작」 영어: 오늘의 패턴 · 오늘의 한 문장) ──
+
+import { CHECK_SYSTEM, checkPrompt, parseCheck, type Checked } from "./check.ts";
+export type { Checked } from "./check.ts";
+
+export async function checkEnglish(plugin: MyLogsPlugin, sentences: string[], use: string[], about: string, signal: AbortSignal): Promise<Checked[]> {
+	return parseCheck(await runJson(plugin, checkPrompt(sentences, use, about), CHECK_SYSTEM, signal), sentences);
 }

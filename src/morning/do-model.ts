@@ -6,7 +6,7 @@
  */
 
 import { plainLine } from "../book/model.ts";
-import type { MorningDay, Read, StepId, StepLog, StepSetting, Wrote } from "./model.ts";
+import type { MorningDay, Piece, Read, StepId, StepLog, StepSetting, Wrote } from "./model.ts";
 
 // ───────────────────────── 반드시 하는 단계 ─────────────────────────
 
@@ -128,4 +128,89 @@ export function readWord(r: Read | undefined): string {
 	const title = r.title.trim() ? `《${r.title.trim().replace(/\s+/g, " ")}》` : "";
 	const pages = r.from > 0 && r.to > 0 ? `${r.from}→${r.to}쪽${pagesRead(r) ? ` (${pagesRead(r)}쪽)` : ""}` : "";
 	return [title, pages].filter(Boolean).join(" ");
+}
+
+/** The same, with a link to the book's note when the day is in it (Daily Pad). */
+export function readLine(r: Read | undefined): string {
+	const w = readWord(r);
+	return w && r?.note ? `${w} · [[${r.note.replace(/\.md$/, "")}|독서 노트]]` : w;
+}
+
+// ───────────────────────── 글쓰기: 책 · 주제 글 ─────────────────────────
+
+export type WriteKind = "book" | "topic";
+export const writeKind = (v: unknown): WriteKind => (v === "topic" ? "topic" : "book");
+
+/** Written today in the piece of the day. */
+export const pieceToday = (p: Piece | undefined) => (p ? p.now - p.start : 0);
+
+/** 「책 +420자 (「꼭지」), 주제 글 +800자 (「주제」)」; "" when nothing was written. */
+export function wroteWord(d: Pick<MorningDay, "wrote" | "piece">): string {
+	const name = (s: string | undefined) => (s?.trim() ? ` (「${s.trim().replace(/\s+/g, " ")}」)` : "");
+	const out: string[] = [];
+	if (wroteToday(d.wrote)) out.push(`책 ${signed(wroteToday(d.wrote))}자${name(d.wrote?.title)}`);
+	if (pieceToday(d.piece)) out.push(`주제 글 ${signed(pieceToday(d.piece))}자${name(d.piece?.topic)}`);
+	return out.join(", ");
+}
+
+// ───────────────────────── 책 읽기: 독서 노트 ─────────────────────────
+
+export const READ_DIR = "08 My Life/독서";
+
+/** A file name for the book's note: nothing a path cannot hold. "" when the title is empty. */
+export function noteName(title: string): string {
+	return title
+		.replace(/[\\/:*?"<>|#^[\]]/g, " ")
+		.replace(/\s+/g, " ")
+		.replace(/^[. ]+|[. ]+$/g, "")
+		.slice(0, 80)
+		.trim();
+}
+export const notePath = (title: string) => (noteName(title) ? `${READ_DIR}/${noteName(title)}.md` : "");
+
+/** Something of the day is worth a note. */
+export const hasNote = (r: Read | undefined) => !!r && !!r.title.trim() && !!((r.sum ?? "").trim() || (r.think ?? "").trim());
+
+const ENTRY_RE = /^## (\d{4}-\d{2}-\d{2})(?:\s|$)/;
+/** A line of the writer that would read as the next day's heading is kept as words. */
+const safe = (text: string) =>
+	text
+		.replace(/\r\n/g, "\n")
+		.trim()
+		.split("\n")
+		.map((l) => (/^#{1,3}\s/.test(l) ? `\\${l}` : l))
+		.join("\n");
+
+export function entryLines(r: Read, date: string): string[] {
+	const pages = r.from > 0 && r.to > 0 ? ` · ${r.from}→${r.to}쪽${pagesRead(r) ? ` (${pagesRead(r)}쪽)` : ""}` : "";
+	const out = [`## ${date}${pages}`, ""];
+	if ((r.sum ?? "").trim()) out.push("### 요약", "", safe(r.sum!), "");
+	if ((r.think ?? "").trim()) out.push("### 내 생각", "", safe(r.think!), "");
+	return out;
+}
+
+/**
+ * The book's note with the day in it: a new note, a new entry above the others (newest on top), or
+ * the same day's entry written again. Entries of other days are never touched.
+ */
+export function withEntry(text: string | null, r: Read, date: string): string {
+	const entry = entryLines(r, date);
+	const title = r.title.trim().replace(/\s+/g, " ");
+	if (text === null || !text.trim()) return [`---`, `type: reading-note`, `title: ${JSON.stringify(title)}`, `created: ${date}`, `updated: ${date}`, `---`, `# ${title}`, "", ...entry].join("\n");
+	const eol = text.includes("\r\n") ? "\r\n" : "\n";
+	const lines = text.split(/\r?\n/);
+	const heads = lines.flatMap((l, i) => (ENTRY_RE.test(l) ? [{ i, date: ENTRY_RE.exec(l)![1] }] : []));
+	const mine = heads.findIndex((h) => h.date === date);
+	if (mine >= 0) {
+		const end = heads[mine + 1]?.i ?? lines.length;
+		lines.splice(heads[mine].i, end - heads[mine].i, ...entry);
+	} else if (heads.length) lines.splice(heads[0].i, 0, ...entry);
+	else {
+		while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+		lines.push("", ...entry);
+	}
+	const fm = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
+	const up = fm > 0 ? lines.findIndex((l, i) => i < fm && /^updated:/.test(l)) : -1;
+	if (up >= 0) lines[up] = `updated: ${date}`;
+	return lines.join(eol);
 }

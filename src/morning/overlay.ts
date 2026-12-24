@@ -33,7 +33,7 @@ export interface MorningHost {
 	/** Change a day and save it. */
 	change(date: string, fn: (d: MorningDay) => MorningDay): MorningDay;
 	/** Open the screen of a 2부 step. */
-	openStep(id: StepId): Promise<void>;
+	openStep(id: StepId, kind?: "book" | "topic"): Promise<void>;
 	/** The short record in the Daily Pad: what to say about it. */
 	record(date: string): Promise<string>;
 	/** 「물어보기」: this device can run 루미's engine. */
@@ -199,9 +199,15 @@ export class MorningOverlay {
 				this.renderFoot();
 				this.paintRun();
 			},
-			repaint: () => !this.closed && this.renderFoot(),
+			repaint: () => {
+				if (this.closed) return;
+				this.renderFoot();
+				// 「책」 ↔ 「주제 글」: the screen the step can open changes with it
+				if (this.step === "write") this.stage.querySelector(".mlmo-open span:last-child")?.setText(this.desk.kind === "topic" ? T.openWriting : T.openBook);
+			},
 			again: () => this.again,
 			say: (text) => this.say(text),
+			left: (id) => this.minutes(id) * 60 - this.spent(id),
 		}));
 	}
 	private inside(id: StepId | null): id is StepId {
@@ -306,6 +312,7 @@ export class MorningOverlay {
 		if (!id) return;
 		this.keepTime();
 		this.change((d) => (d.log[id]?.state === "done" ? d : { ...d, log: { ...d.log, [id]: { state: "done", sec: d.log[id]?.sec ?? Math.round(d.spent?.[id] ?? 0) } } }));
+		if (this.inside(id) && !this.again) void this.deskOf?.done(id);
 		this.onward();
 	}
 
@@ -390,7 +397,7 @@ export class MorningOverlay {
 		this.run(true);
 		this.shrink();
 		try {
-			await this.host.openStep(id);
+			await this.host.openStep(id, id === "write" ? this.desk.kind : undefined);
 		} catch (e) {
 			console.error("[MyLogs] 아침 시작", e);
 			new Notice(T.openFailed);
@@ -960,7 +967,7 @@ export class MorningOverlay {
 		el.createEl("p", { cls: "mlmo-muted mlmo-do-say", text: [say, this.day.must ? `${T.must}: ${this.day.must}` : ""].filter(Boolean).join("  ·  ") });
 		this.desk.draw(el, id);
 		if (id === "write" && Platform.isPhone) el.createEl("p", { cls: "mlmo-muted", text: T.doPhone });
-		const open = { write: T.openBook, english: T.openEnglish }[id as string];
+		const open = { write: this.desk.kind === "topic" ? T.openWriting : T.openBook, english: T.openEnglish }[id as string];
 		if (open && !this.again) this.button(el.createDiv({ cls: "mlmo-acts mlmo-do-more" }), open, () => void this.openScreen(), "is-plain mlmo-open", "arrow-up-right");
 		this.paintRun();
 	}
@@ -1039,7 +1046,7 @@ export class MorningOverlay {
 			el.createEl("p", { cls: "mlmo-muted", text: T.leftSay });
 		}
 		rows(T.skipped, r.skipped, (x) => whyWord(x.log));
-		if (r.wrote || r.read) {
+		if (r.wrote || r.piece || r.read) {
 			el.createEl("h2", { text: T.todayWork });
 			const ul = el.createEl("ul", { cls: "mlmo-rows" });
 			const row = (name: string, end: string) => {
@@ -1048,7 +1055,13 @@ export class MorningOverlay {
 				li.createSpan({ cls: "is-end", text: end });
 			};
 			if (r.wrote) row(`${T.wrote}${r.wroteIn ? ` · 「${r.wroteIn}」` : ""}`, `${signed(r.wrote)}자`);
+			if (r.piece) row(`${T.wrotePiece}${r.pieceTopic ? ` · 「${r.pieceTopic}」` : ""}`, `${signed(r.piece)}자`);
 			if (r.read) row(T.readBook, r.read);
+		}
+		for (const [name, text] of [[T.doReadSum, r.sum], [T.doReadThink, r.think]] as const) {
+			if (!text) continue;
+			el.createEl("h2", { text: name });
+			el.createEl("p", { cls: "mlmo-text mlmo-report-note", text });
 		}
 		if (r.book.length) {
 			el.createEl("h2", { text: T.book });

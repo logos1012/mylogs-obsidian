@@ -48,6 +48,9 @@ export interface MorningSettings {
 	readGoal: number;
 	/** 「위키에 넣기」: the wiki chosen last. */
 	askWiki: string;
+	/** 영어 듣기: the clips heard, in the order they were (YouTube ids), and the ones that would not play. */
+	heard: string[];
+	badClips: string[];
 }
 
 const ALL = [0, 1, 2, 3, 4, 5, 6];
@@ -67,7 +70,7 @@ export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "read", on: true, minutes: 20, days: ALL },
 	{ id: "english", on: true, minutes: 10, days: ALL },
 ];
-export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, askWiki: "" };
+export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, askWiki: "", heard: [], badClips: [] };
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && v in PART_OF;
 
@@ -99,8 +102,12 @@ export function mergeMorning(saved: unknown): MorningSettings {
 		readTitle: str(s.readTitle, "").slice(0, 120),
 		readGoal: clampPages(s.readGoal),
 		askWiki: str(s.askWiki, ""),
+		heard: ids11(s.heard),
+		badClips: ids11(s.badClips),
 	};
 }
+
+const ids11 = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{11}$/.test(x)))];
 
 export function clampPages(v: unknown): number {
 	const n = Math.round(Number(v));
@@ -155,6 +162,10 @@ export interface MorningDay {
 	read?: Read;
 	/** 글쓰기: the size of the book when the day began and now. */
 	wrote?: Wrote;
+	/** 글쓰기 「주제 글」: the piece of the day in the 글쓰기 스튜디오. */
+	piece?: Piece;
+	/** 영어: what was done in each part of the step (`./eng-model.ts`). */
+	eng?: EngDay;
 	finished?: boolean;
 }
 
@@ -163,6 +174,53 @@ export interface Read {
 	/** 0 = not said */
 	from: number;
 	to: number;
+	/** 읽은 쪽의 요약 · 내 생각, as typed (any length). */
+	sum?: string;
+	think?: string;
+	/** Vault path of the book's 독서 노트, once this day is written in it. */
+	note?: string;
+}
+
+export interface Piece {
+	/** Vault path; "" until the first words are saved. */
+	path: string;
+	topic: string;
+	/** Characters (no spaces) at the first look of the day, and at the last save. */
+	start: number;
+	now: number;
+}
+
+/** One sentence the AI looked at. */
+export interface Fix {
+	mine: string;
+	ok: boolean;
+	fixed: string;
+	ko: string;
+	note: string;
+}
+
+export interface EngDay {
+	/** Parts passed over today. */
+	skip?: string[];
+	/** Cards reviewed in this step today, and how many more than the morning's share were asked for. */
+	reviewed?: number;
+	more?: number;
+	/** 오늘의 패턴: the three sentences as typed, and as corrected. */
+	mine?: string[];
+	fixes?: Fix[];
+	/** 구동사: what was typed in each blank, by card id. */
+	blanks?: Record<string, string>;
+	checked?: boolean;
+	/** 오늘의 한 문장 */
+	one?: string;
+	oneFix?: Fix;
+	oneCard?: string;
+	/** 듣기: the clip of the day (YouTube id), the one put aside as broken, whether it was heard, lines noted and made cards. */
+	clip?: string;
+	bad?: string[];
+	heard?: boolean;
+	heardLines?: string;
+	heardCards?: number;
 }
 
 export interface Wrote {

@@ -88,6 +88,11 @@ export async function learnCard(h: EnglishHost, e: FlywheelElement, c: Card, tod
 	await editDeck(h, e, c.deck, (t) => updateCardText(t, c.id, learnFields(today)));
 }
 
+/** Study several 서고 cards of one deck today, in one write (a group of 구동사). */
+export async function learnCards(h: EnglishHost, e: FlywheelElement, deck: DeckName, ids: string[], today = todayIso()): Promise<void> {
+	await editDeck(h, e, deck, (t) => ids.reduce((text, id) => updateCardText(text, id, learnFields(today)), t));
+}
+
 /** Put a card back on the 서고 (undo of 「오늘 새 카드로」). */
 export async function unlearnCard(h: EnglishHost, e: FlywheelElement, c: Card): Promise<void> {
 	await editDeck(h, e, c.deck, (t) => updateCardText(t, c.id, { learned: null, step: null, next: null }));
@@ -131,11 +136,11 @@ async function checkedToday(h: EnglishHost, e: FlywheelElement, today: string): 
 }
 
 /** A new 「영어로 뭐라고 해?」 card in `내 말` (learned today). Returns its id. */
-export async function addAskedCard(h: EnglishHost, e: FlywheelElement, front: string, back: string, notes: string[], today = todayIso()): Promise<string> {
+export async function addAskedCard(h: EnglishHost, e: FlywheelElement, front: string, back: string, notes: string[], today = todayIso(), from?: string): Promise<string> {
 	if (!front.trim() || !back.trim()) throw new Error("한국어와 영어가 모두 있어야 카드가 돼요.");
 	const d = await loadEnglish(h);
 	const id = nextCardId(d?.cards ?? [], today);
-	const lines = cardLines(front, back, notes, id, today);
+	const lines = cardLines(front, back, notes, id, today, from);
 	const path = deckPath(e, "내 말");
 	const f = fileOf(h.app, path);
 	if (f) await h.app.vault.process(f, (t) => insertIntoMine(t, today, lines));
