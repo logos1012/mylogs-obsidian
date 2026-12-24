@@ -7,7 +7,7 @@
 
 import { weekdayMon0 } from "../desk/model.ts";
 import { splitDash, startDate } from "./news-text.ts";
-import { chartWords, isMark, MAX_CHARTS, type NewsChart, type NewsPicture, takeVisuals, type Visual } from "./news-visual.ts";
+import { chartWords, isMark, MAX_CHARTS, MAX_PICTURES, type NewsChart, type NewsPicture, takeVisuals, type Visual } from "./news-visual.ts";
 
 export interface Para {
 	/** 「왜 지금」 · 「먼저 단어부터」, or "". */
@@ -36,7 +36,10 @@ export interface NewsItem {
 	marks: string[];
 	parts: NewsPart[];
 	links: NewsLink[];
+	/** The first of `pictures`: the one of the card. */
 	picture: NewsPicture | null;
+	/** Up to three; each one only once. */
+	pictures: NewsPicture[];
 	charts: NewsChart[];
 	/** Questions the note itself suggests. */
 	asks: string[];
@@ -46,7 +49,8 @@ export interface NewsItem {
 /** Small news under one heading. */
 export interface NewsGroup {
 	title: string;
-	items: { title: string; mark: string; paras: Para[]; links: NewsLink[] }[];
+	/** `picture`: the one picture a small item may bring; not there when it has none. */
+	items: { title: string; mark: string; paras: Para[]; links: NewsLink[]; picture?: NewsPicture }[];
 }
 export interface News {
 	/** 한눈에: paragraphs or list lines. */
@@ -241,6 +245,8 @@ function articleOf(title: string, lines: string[], at: (l: string) => Visual | n
 	}
 	const visuals = lines.map(at).filter((v) => v !== null);
 	const charts = visuals.flatMap((v) => ("chart" in v ? [v.chart] : [])).slice(0, MAX_CHARTS);
+	const pictures: NewsPicture[] = [];
+	for (const v of visuals) if ("picture" in v && pictures.length < MAX_PICTURES && !pictures.some((p) => p.link === v.picture.link)) pictures.push(v.picture);
 	const steps = parts.find((p) => p.kind === "back")?.steps ?? [];
 	const asks = [...(easy?.ask ? [easy.ask] : []), ...steps.slice(0, 2).map((s) => askOf(s.title))];
 	if (!asks.length && parts.some((p) => p.kind === "back")) asks.push("배경을 더 쉽게 알려 주세요");
@@ -253,7 +259,8 @@ function articleOf(title: string, lines: string[], at: (l: string) => Visual | n
 		marks: fields.filter((f) => f.kind === "mark").flatMap((f) => plainText(f.lines[0].replace(/^[-*+]\s+/, "")).split(/\s+·\s+/)).map((x) => x.replace(/^(?:확인 수준|AI 판단)\s*[:：]\s*/, "")).filter(Boolean),
 		parts,
 		links: linksIn(lines),
-		picture: visuals.flatMap((v) => ("picture" in v ? [v.picture] : []))[0] ?? null,
+		picture: pictures[0] ?? null,
+		pictures,
 		charts,
 		asks: asks.slice(0, 3),
 		raw: raw.join("\n").slice(0, RAW_MAX),
@@ -292,15 +299,22 @@ function byDot(s: string): string[] {
 }
 
 /** `- **제목** (공식) — 배경: … / 의미: … [링크](…)`, and lists written more loosely. */
-function listItems(lines: string[]): NewsGroup["items"] {
+function listItems(lines: string[], at?: (l: string) => Visual | null): NewsGroup["items"] {
 	const own: string[][] = [];
+	/** The picture written under an item, by the place of the item. A chart there is not shown. */
+	const pics = new Map<number, NewsPicture>();
 	for (const l of lines) {
-		if (isMark(l) || !l.trim()) continue;
+		if (isMark(l)) {
+			const v = at?.(l);
+			if (v && "picture" in v && own.length && !pics.has(own.length - 1)) pics.set(own.length - 1, v.picture);
+			continue;
+		}
+		if (!l.trim()) continue;
 		const top = /^[-*+]\s+(.*)$/.exec(l);
 		if (top) own.push([top[1]]);
 		else own[own.length - 1]?.push(l.trim().replace(/^[-*+]\s+/, ""));
 	}
-	return own.map((ls) => {
+	return own.map((ls, i) => {
 		const all = ls.join(" ");
 		const m = /^\*\*(.+?)\*\*\s*(?:\(([^)]{1,12})\))?\s*(?:[—–:-]\s*)?(.*)$/.exec(all) ?? /^()?()?(.*)$/.exec(all)!;
 		const rest = m[3].split(/\s+\/\s+(?=의미\s*[:：])/);
@@ -316,7 +330,8 @@ function listItems(lines: string[]): NewsGroup["items"] {
 			if (cut) body[0].text = cut[2];
 			else body.shift();
 		}
-		return { title, mark: m[2] ?? "", paras: body, links: linksIn(ls) };
+		const picture = pics.get(i);
+		return { title, mark: m[2] ?? "", paras: body, links: linksIn(ls), ...(picture ? { picture } : {}) };
 	}).filter((x) => x.title);
 }
 
@@ -353,7 +368,7 @@ export function parseAiNews(text: string): News {
 	const also = rest < 0 ? [] : lead.slice(rest).flatMap((p) => byDot(p.replace(/^그 밖의 핵심\s*[:：]?\s*/, "")));
 	const groups = all
 		.filter((s) => /흐름|기술|변화|쓰는\s*모습|한국/.test(s.head))
-		.map((s) => ({ title: plainText(s.head), items: listItems(s.lines) }))
+		.map((s) => ({ title: plainText(s.head), items: listItems(s.lines, at) }))
 		.filter((g) => g.items.length);
 	return { lead, also, items, groups };
 }

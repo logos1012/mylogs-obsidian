@@ -36,7 +36,7 @@ test("AI 뉴스: 오늘의 셋 with its marks, a card's line, and the small news
 	assert.deepEqual(x.marks, ["공식", "써볼 것"]);
 	assert.equal(cardLine(x), "휴대폰에서 도는 번역 모델");
 	assert.deepEqual([x.charts[0].rows.map((r) => r.values[0]), x.picture?.caption], [[64, 81, 78], "휴대폰에서 메뉴판을 번역하는 '보기 2'"]);
-	assert.deepEqual(n.groups[0].items[0], { title: "작은 도구", mark: "공식", paras: [{ label: "배경", text: "앞말" }, { label: "의미", text: "뒷말" }], links: [{ text: "글", url: "https://example.com/a" }] });
+	assert.deepEqual(n.groups[1].items[0], { title: "작은 도구", mark: "공식", paras: [{ label: "배경", text: "앞말" }, { label: "의미", text: "뒷말" }], links: [{ text: "글", url: "https://example.com/a" }] });
 });
 
 test("early notes: labels in a list instead of headings, links with brackets in their title", () => {
@@ -167,4 +167,52 @@ test("an answer is words only, and says where it comes from", () => {
 	const b = answerBlocks("[기사] **굵게** [링크](https://example.com) 있어요.\n이어서요.\n\n[배경지식]\n- 하나\n- 둘\n끝이에요.");
 	assert.deepEqual(b, [{ from: "note", kind: "p", text: "굵게 링크 있어요. 이어서요." }, { from: "own", kind: "li", text: "하나" }, { from: "own", kind: "li", text: "둘" }, { from: "own", kind: "p", text: "끝이에요." }]);
 	assert.match(answerSpoken("[기사] 가\n\n[배경지식] 나"), /기사에 있는 내용이에요\. 가\n배경지식이에요\. 나/);
+});
+
+// ───────── 그림 여러 장 ─────────
+
+const pic = (name: string, cap = "가") => ["```news-picture", `파일: s3://bk/private/projects/news/${name}`, `설명: ${cap}`, "출처: 나", "링크: https://example.com/p", "```"];
+
+test("an article: up to three pictures, the first one on the card, the same file once", () => {
+	const x = parseAiNews(AI).items[0];
+	assert.deepEqual(x.pictures.map((p) => p.link.split("/").pop()), ["2026-01-05-ai-1.png", "2026-01-05-ai-1b.png"]);
+	assert.equal(x.picture, x.pictures[0]);
+	const many = parseMaeil(["## 기사 01. 가", "요지다.", ...pic("1.jpg"), ...pic("1.jpg"), ...pic("2.jpg"), ...pic("https.jpg").map((l) => l.replace("s3://bk/private", "s3://bk/public")), ...pic("3.jpg"), ...pic("4.jpg")].join("\n")).items[0];
+	assert.deepEqual(many.pictures.map((p) => p.link.split("/").pop()), ["1.jpg", "2.jpg", "3.jpg"]);
+	assert.equal(many.gist.join(), "요지다.");
+	assert.deepEqual(parseMaeil("## 기사 01. 가\n요지다.\n").items[0].pictures, []);
+});
+
+test("AI 뉴스의 묶음 항목: one picture under its line, and nothing else changes", () => {
+	const n = parseAiNews(AI);
+	const g = n.groups.find((x) => x.title === "새 기술·제품")!;
+	assert.deepEqual(g.items.map((x) => [x.title, x.picture?.caption ?? null, "picture" in x]), [["바사 편집기 3.1", "표를 막대 그림으로 바꾼 바사 편집기 화면", true], ["그림 없는 소식", null, false]]);
+	assert.deepEqual(g.items[0].paras, [{ label: "배경", text: "글을 고치는 도구다." }, { label: "의미", text: "표를 그림으로 바꿔 준다." }]);
+	// a second picture, a chart and a broken block under an item: only the first good picture counts
+	const lines = ["## 한국", "- **가** (공식) — 배경: 앞 / 의미: 뒤 [글](https://example.com/a)", ...pic("x.gif").map((l) => l.replace("출처: 나", "")), ...pic("a.png", "첫"), ...pic("b.png", "둘"), "  ```news-chart", "  모양: 막대", "  제목: 가", "  단위: 점", "  출처: 나", "  - 가 | 1", "  - 나 | 2", "  ```", "- **나** — 배경: 앞"];
+	const k = parseAiNews(lines.join("\n")).groups[0].items;
+	assert.deepEqual(k.map((x) => [x.title, x.picture?.caption]), [["가", "첫"], ["나", undefined]]);
+	assert.deepEqual(k[0].links, [{ text: "글", url: "https://example.com/a" }]);
+});
+
+test("a note in the shape written so far (no blocks) reads as before", () => {
+	// the shape of the notes in the vault up to 2026-12-24: 셋 with labels, lists of one line each
+	const old = [
+		"---", "type: source", "---", "# AI 뉴스 브리핑 2026-01-05", "", "## 오늘 한눈에", "- 가 회사, 모델 '하나' 공개 (공식 · AI 판단: 써볼 것)", "- 그 밖의 핵심: 나 도구 업데이트 (공식) · 다 연구 결과 (언론)", "- 읽는 판: [판](https://example.com/read)", "",
+		"## 이어지는 흐름", "- **가 회사의 연속 공개** — 어제의 '영'에 이어 오늘 '하나'가 나왔다. ([[2026-01-04_AI 뉴스 브리핑]])", "",
+		"## 오늘의 셋", "1. **가 회사, '하나' 공개 — 값은 그대로**", "   - **무슨 일**: 가 회사가 '하나'를 공개했다. 값은 100만 토큰에 5달러다.", "   - **배경**: 지난달의 '영'은 느렸다.", "   - **의미**: 같은 값에 더 빠르다.", "   - 확인 수준: 공식 · AI 판단: 써볼 것", "   - [X · 가 회사] [링크](https://x.com/ga/status/1) · [가 블로그](https://example.com/one)", "",
+		"## 새 기술·제품", "- **나 도구 2.0** (공식) — 배경: 표를 읽는다. / 의미: 손으로 옮기지 않아도 된다. [X · 나] [링크](https://x.com/na/status/2)", "- **다 연구** (언론) — 배경: 실험 결과다. / 의미: 아직 이르다. [기사](https://example.com/da)", "",
+		"## 한국", "- **라 서비스** (주장) — 배경: 국내 출시. / 의미: 써 볼 만하다. [글](https://example.com/ra)", "",
+		"## 뺀 것", "- 소문 하나: 근거 없음", "",
+		"## 입문자를 위한 다시 읽기", "### 1. \"'하나'가 뭐예요?\" — 가 회사 '하나'", "**먼저 단어부터.** 토큰은 글자 조각이다.", "**무슨 일이 있었나.** 새 모델이 나왔다.", "> 👉 다음 소식으로.",
+	].join("\n");
+	const n = parseAiNews(old);
+	assert.deepEqual([n.items.length, n.items[0].pictures, n.items[0].picture, n.items[0].charts], [1, [], null, []]);
+	assert.deepEqual(n.items[0].marks, ["공식", "써볼 것"]);
+	assert.deepEqual(n.items[0].links.map((l) => l.text), ["X · 가 회사", "가 블로그"]);
+	assert.deepEqual(n.items[0].parts.map((p) => p.kind), ["easy", "back", "why"]);
+	assert.deepEqual(n.also, ["나 도구 업데이트 (공식)", "다 연구 결과 (언론)"]);
+	assert.deepEqual(n.groups.map((g) => [g.title, g.items.map((x) => x.title)]), [["이어지는 흐름", ["가 회사의 연속 공개"]], ["새 기술·제품", ["나 도구 2.0", "다 연구"]], ["한국", ["라 서비스"]]]);
+	for (const g of n.groups) for (const x of g.items) assert.deepEqual(Object.keys(x).sort(), ["links", "mark", "paras", "title"]);
+	assert.deepEqual(n.groups[1].items[0], { title: "나 도구 2.0", mark: "공식", paras: [{ label: "배경", text: "표를 읽는다." }, { label: "의미", text: "손으로 옮기지 않아도 된다." }], links: [{ text: "X · 나", url: "https://x.com/na/status/2" }] });
 });
