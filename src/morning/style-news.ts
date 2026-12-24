@@ -113,10 +113,10 @@ export const NEWS_CSS = `
 .mlmo-val.is-last, .mlmo-x.is-last { transform: translateX(-100%); margin-left: 8px; }
 .mlmo-x { top: calc(100% + 10px); font-size: 14px; color: var(--cream-2); }
 
-.mlmo-ask { position: sticky; top: 0; display: flex; flex-direction: column; max-height: calc(100vh - 312px); min-height: 0; padding: 14px 18px 12px; border-radius: 16px; background: rgba(30, 21, 16, .86); border: 1px solid var(--line); }
+.mlmo-ask { position: sticky; top: 0; display: flex; flex-direction: column; height: calc(100vh - 312px); max-height: calc(100vh - 312px); min-height: 0; padding: 14px 18px 12px; border-radius: 16px; background: rgba(30, 21, 16, .86); border: 1px solid var(--line); }
 .mlmo-ask-h { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
 .mlmo-ask h2 { margin: 0; font-size: 17px; }
-.mlmo-ask-log { overflow-y: auto; min-height: 60px; margin: 4px -6px 4px 0; padding-right: 6px; scrollbar-color: rgba(248, 239, 223, .3) transparent; font-size: 16px; line-height: 1.75; }
+.mlmo-ask-log { flex: 1 1 auto; overflow-y: auto; min-height: 60px; margin: 4px -6px 4px 0; padding-right: 6px; scrollbar-color: rgba(248, 239, 223, .3) transparent; font-size: 16px; line-height: 1.75; }
 .mlmo-q { width: fit-content; max-width: 92%; margin: 8px 0 10px auto; padding: 8px 14px; border-radius: 16px 16px 4px 16px; background: rgba(240, 189, 98, .2); }
 .mlmo-a { margin: 0 0 18px; overflow-wrap: anywhere; }
 .mlmo .mlmo-a p { margin: 0 0 8px; }
@@ -127,7 +127,7 @@ export const NEWS_CSS = `
 .mlmo-from.is-own { color: #a9cdee; }
 .mlmo-ask .mlmo-picks { flex: none; margin: 4px 0 12px; gap: 8px; }
 .mlmo-ask button.mlmo-pick { font-size: 15px; padding: 7px 13px; border-radius: 16px; }
-.mlmo-ask-in { flex: none; position: relative; }
+.mlmo-ask-in { flex: none; position: relative; margin-top: auto; }
 .mlmo-ask-in textarea { min-height: 72px; max-height: 160px; padding: 11px 54px 11px 14px; field-sizing: content; }
 .mlmo button.mlmo-ic.mlmo-send { position: absolute; right: 8px; bottom: 8px; width: 38px; height: 38px; background: var(--honey); color: #2b1c0e; }
 .mlmo button.mlmo-ic.mlmo-send:hover { background: #f8cd7e; color: #2b1c0e; }
@@ -136,7 +136,7 @@ export const NEWS_CSS = `
 
 @media (max-width: 1100px), (max-aspect-ratio: 1/1) {
 	.mlmo-cols { grid-template-columns: minmax(0, 1fr); gap: 26px; }
-	.mlmo-ask { position: static; max-height: none; }
+	.mlmo-ask { position: static; height: auto; max-height: none; }
 	.mlmo-ask-log { max-height: none; overflow: visible; }
 	.mlmo-groups { columns: 1; }
 }

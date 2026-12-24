@@ -247,14 +247,6 @@ export class AskDesk {
 			return;
 		}
 
-		const left = of.asks.filter((q) => !past.some((x) => x.q === q) && mine?.q !== q);
-		if (left.length && !run) {
-			const picks = el.createDiv({ cls: "mlmo-picks", attr: { role: "group", "aria-label": T.askPick } });
-			for (const q of left) {
-				const b = picks.createEl("button", { cls: "mlmo-pick", text: q, attr: { type: "button" } });
-				b.addEventListener("click", () => void this.send(of, q));
-			}
-		}
 		const form = el.createDiv({ cls: "mlmo-ask-in" });
 		const box = form.createEl("textarea", { attr: { rows: "2", placeholder: past.length ? T.askMore : T.askPlace, "aria-label": T.ask, maxlength: String(MAX_QUESTION) } });
 		box.value = this.drafts.get(of.key) ?? "";
