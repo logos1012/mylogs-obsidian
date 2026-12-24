@@ -14582,3 +14582,10 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .mylogs-projects .pf-mat-warn { font-size: 12px; line-height: 1.5; color: var(--pf-ink-2); background: var(--pf-warn-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
 .mylogs-projects .pf-mat-warn-names { color: var(--pf-warn); font-weight: 600; }
 .mylogs-projects .pf-mat-warn .pf-btn { margin-top: 8px; }
+/* 참고자료: 올리는 중 (퍼센트 · 막대 · 취소) */
+.mylogs-projects .pf-mat-step-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mylogs-projects .pf-mat-step-text { min-width: 0; font-variant-numeric: tabular-nums; }
+.mylogs-projects .pf-mat-step-line .pf-btn { flex: none; }
+.mylogs-projects .pf-mat-bar { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--pf-line); overflow: hidden; }
+.mylogs-projects .pf-mat-bar > div { height: 100%; border-radius: 2px; background: var(--pf-accent); transition: width .3s; }
+@media (prefers-reduced-motion: reduce) { .mylogs-projects .pf-mat-bar > div { transition: none; } }

@@ -6,7 +6,7 @@ import { chooseFiles } from "../ui/mobile.ts";
 import { tip } from "../ui/tip.ts";
 import type { ProjectsHost } from "./actions.ts";
 import { extOf, type MaterialLine } from "./materials.ts";
-import { loadMaterials, materialsState, openMaterial, pendingText, removeMaterial, retryPending, uploadMaterials } from "./materials-actions.ts";
+import { cancelUploads, loadMaterials, materialsState, openMaterial, pendingText, removeMaterial, retryPending, uploadMaterials } from "./materials-actions.ts";
 import type { Project } from "./model.ts";
 
 const FEW = 8;
@@ -32,7 +32,7 @@ export function renderMaterials(parent: HTMLElement, host: ProjectsHost, p: Proj
 	const st = materialsState(host, p.id);
 	const box = parent.createDiv({ cls: "pf-workspace-group pf-mat" });
 	const head = box.createDiv({ cls: "pf-mat-head" });
-	tip(head.createEl("h2", { text: "참고자료" }), "파일은 볼트가 아니라 S3 비공개 폴더에 올라가고, 노트에는 링크만 남아요. 한 파일에 16MB까지.");
+	tip(head.createEl("h2", { text: "참고자료" }), "파일은 볼트가 아니라 S3 비공개 폴더에 올라가고, 노트에는 링크만 남아요. 한 파일에 5GB까지.");
 	const body = box.createDiv();
 	const add = (files: File[]) => void (files.length && uploadMaterials(host, p, files).catch(say));
 
@@ -58,9 +58,31 @@ export function renderMaterials(parent: HTMLElement, host: ProjectsHost, p: Proj
 	}
 
 	let items = seen.get(p.folder) ?? null;
+	/** The upload line. Returns what moves the text and the bar without drawing the rest again. */
+	const progress = (el: HTMLElement): (() => void) => {
+		const step = el.createDiv({ cls: "pf-mat-step" });
+		const line = step.createDiv({ cls: "pf-mat-step-line" });
+		// Read out once per file, not at every percent: the bar says that.
+		const text = line.createSpan({ cls: "pf-mat-step-text", attr: st.percent === null ? { role: "status" } : {} });
+		if (st.canCancel) {
+			const b = line.createEl("button", { cls: "pf-btn pf-btn-quiet", text: "취소", attr: { type: "button", "aria-label": "올리기 취소" } });
+			b.addEventListener("click", () => cancelUploads(host, p.id));
+		}
+		const bar = st.percent === null ? null : step.createDiv({ cls: "pf-mat-bar", attr: { role: "progressbar", "aria-label": "올리기", "aria-valuemin": "0", "aria-valuemax": "100" } });
+		const fill = bar?.createDiv();
+		const move = () => {
+			text.setText(st.step);
+			if (!bar || !fill) return;
+			fill.style.width = `${st.percent ?? 0}%`;
+			bar.setAttr("aria-valuenow", String(st.percent ?? 0));
+		};
+		move();
+		return move;
+	};
+	let tick = () => {};
 	const draw = () => {
 		body.empty();
-		if (st.running && st.step) body.createDiv({ cls: "pf-mat-step", text: st.step, attr: { role: "status" } });
+		tick = st.running && st.step ? progress(body) : () => {};
 		if (!st.running && st.pending.length) {
 			const w = body.createDiv({ cls: "pf-mat-warn", attr: { role: "alert" } });
 			w.createDiv({ cls: "pf-mat-warn-names", text: st.pending.map((m) => m.name).join(", ") });
@@ -129,7 +151,12 @@ export function renderMaterials(parent: HTMLElement, host: ProjectsHost, p: Proj
 		void load().catch(say);
 	};
 	st.listeners.add(onChange);
-	component.register(() => st.listeners.delete(onChange));
+	const onTick = () => tick();
+	st.ticks.add(onTick);
+	component.register(() => {
+		st.listeners.delete(onChange);
+		st.ticks.delete(onTick);
+	});
 	draw();
 	void load().catch(say);
 }

@@ -5,6 +5,7 @@ import { DailyPadView, VIEW_TYPE_DAILY_PAD } from "./view.ts";
 import { PinboardView, VIEW_TYPE_PINBOARD } from "./pinboard/view.ts";
 import { VIEW_TYPE_WALL_CALENDAR, WallCalendarView } from "./wall/view.ts";
 import { activateDeskCalendar, refreshDeskCalendars, registerDeskCalendar } from "./desk/register.ts";
+import { stopUploads } from "./projects/materials-actions.ts";
 import { activateProjectFolders, refreshProjectFolders, registerProjectFolders } from "./projects/register.ts";
 import { refreshDrawers, registerDrawer } from "./drawer/register.ts";
 import { activateMyLife, refreshMyLife, registerMyLife } from "./mylife/register.ts";
@@ -101,6 +102,7 @@ export default class MyLogsPlugin extends Plugin {
 		this.workInbox = new WorkInboxStore(this);
 		setWorkInboxService({ store: this.workInbox, open: (id) => void this.openWorkRequest(id), today: todayIsoLocal });
 		this.register(() => setWorkInboxService(null));
+		this.register(() => stopUploads(this.app));
 		const forget = (path: string) => this.workInbox.invalidate(path);
 		this.registerEvent(this.app.vault.on("modify", (f) => forget(f.path)));
 		this.registerEvent(this.app.vault.on("create", (f) => forget(f.path)));
