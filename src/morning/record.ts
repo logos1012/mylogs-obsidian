@@ -9,7 +9,7 @@
  * Pure module (no Obsidian imports).
  */
 
-import { mustLeft, readWord, signed, wroteToday } from "./do-model.ts";
+import { mustLeft, pieceToday, readLine, readWord, wroteToday, wroteWord } from "./do-model.ts";
 import { type MorningDay, PART_OF, type StepId, type StepLog, type StepSetting } from "./model.ts";
 import { T } from "./strings.ts";
 import { getSectionContent, replaceSectionContent, setFrontmatterScalar } from "../writer.ts";
@@ -36,6 +36,12 @@ export interface Report {
 	/** Characters written today in the book; 0 = none or not known. */
 	wrote: number;
 	wroteIn: string;
+	/** 주제 글: characters written today, and the topic. */
+	piece: number;
+	pieceTopic: string;
+	/** 요약 · 내 생각 of the pages read. */
+	sum: string;
+	think: string;
 }
 /** `plan`: the whole plan of the day. Without it nothing counts as 못 한 것. */
 export function reportOf(day: MorningDay, plan: readonly StepSetting[] = []): Report {
@@ -51,6 +57,10 @@ export function reportOf(day: MorningDay, plan: readonly StepSetting[] = []): Re
 		read: readWord(day.read),
 		wrote: wroteToday(day.wrote),
 		wroteIn: day.wrote?.title?.trim() ?? "",
+		piece: pieceToday(day.piece),
+		pieceTopic: day.piece?.topic?.trim() ?? "",
+		sum: day.read?.sum?.trim() ?? "",
+		think: day.read?.think?.trim() ?? "",
 	};
 }
 
@@ -69,8 +79,8 @@ export function recordLines(day: MorningDay, plan: readonly StepSetting[] = []):
 	if (r.done.length) out.push(`- ${T.done}: ${r.done.map((x) => T.steps[x.id] + (PART_OF[x.id] === 2 ? took(x.log) : "")).join(", ")}${spentWord(r.sec) ? ` (모두 ${spentWord(r.sec)})` : ""}`);
 	if (r.skipped.length) out.push(`- ${T.skipped}: ${r.skipped.map((x) => `${T.steps[x.id]}(${flat(whyWord(x.log))})`).join(", ")}`);
 	if (r.left.length) out.push(`- ${T.undone}: ${r.left.map(leftWord).join(", ")}`);
-	if (r.wrote) out.push(`- ${T.wrote}: ${signed(r.wrote)}자${r.wroteIn ? ` (「${flat(r.wroteIn)}」)` : ""}`);
-	if (r.read) out.push(`- ${T.readBook}: ${r.read}`);
+	if (wroteWord(day)) out.push(`- ${T.wrote}: ${wroteWord(day)}`);
+	if (r.read) out.push(`- ${T.readBook}: ${readLine(day.read)}`);
 	if (r.book.length) out.push(`- ${T.book}`, ...r.book.map((b) => `\t- ${flat(b)}`));
 	return out;
 }
