@@ -243,3 +243,75 @@ export function withEntry(text: string | null, r: Read, date: string, info?: Boo
 	if (up >= 0) lines[up] = `updated: ${date}`;
 	return lines.join(eol);
 }
+
+// ───────────────────────── 책: 어느 꼭지를 열까 ─────────────────────────
+
+/** `status` words of a chapter still to be written. Any other word (「초고」 · 「퇴고」 · 「완료」 …) says it is written. */
+export const NOT_WRITTEN: readonly string[] = ["쓰기 전", "쓰는 중", "작성 중", "진행"];
+/** What 「다 썼어요」 writes into the chapter, and what taking it back writes. */
+export const WRITTEN = "초고";
+export const UNWRITTEN = "쓰기 전";
+
+export interface ChapterLike {
+	path: string;
+	chars: number;
+	target: number;
+	status: string;
+}
+
+/** Written: the chapter's own `status` when it has one; without one, its length reached `target_chars`. */
+export function chapterDone(c: Pick<ChapterLike, "chars" | "target" | "status">): boolean {
+	if (c.status) return !NOT_WRITTEN.includes(c.status);
+	return c.target > 0 && c.chars >= c.target;
+}
+
+/**
+ * The chapter to open: the one worked on last (`last`, the later of this step and 「책 쓰기」) while it
+ * is not written; once it is, the next one in book order that is not (going round to the start);
+ * a book written to the end opens where it was. `want` (picked by hand) always wins.
+ */
+export function chapterToOpen<C extends ChapterLike>(chapters: readonly C[], last: string, want = ""): C | null {
+	if (!chapters.length) return null;
+	const wanted = chapters.find((c) => c.path === want);
+	if (wanted) return wanted;
+	const at = chapters.findIndex((c) => c.path === last);
+	if (at >= 0 && !chapterDone(chapters[at])) return chapters[at];
+	const from = at < 0 ? 0 : at + 1;
+	for (let i = 0; i < chapters.length; i++) {
+		const c = chapters[(from + i) % chapters.length];
+		if (!chapterDone(c)) return c;
+	}
+	return chapters[Math.max(0, at)];
+}
+
+/** The picker: chapters to write in book order, then the written ones. */
+export function chapterOrder<C extends ChapterLike>(chapters: readonly C[]): C[] {
+	return [...chapters.filter((c) => !chapterDone(c)), ...chapters.filter(chapterDone)];
+}
+
+/** The later of two paths by when each was worked on (0 = never). */
+export function laterOf(a: { path: string; at: number }, b: { path: string; at: number }): string {
+	if (!a.path) return b.path;
+	if (!b.path) return a.path;
+	return b.at > a.at ? b.path : a.path;
+}
+
+// ───────────────────────── 글 옆의 마인드맵 ─────────────────────────
+
+export interface MapSidePrefs {
+	open: boolean;
+	/** 「이 꼭지」 · 「책 전체」 */
+	scope: string;
+}
+
+/** Whether the mind map was open beside the text, as kept between mornings. Anything unreadable = closed. */
+export function parseMapSide(raw: unknown): MapSidePrefs {
+	let v: unknown = raw;
+	try {
+		if (typeof raw === "string") v = JSON.parse(raw);
+	} catch {
+		v = null;
+	}
+	const o = (v && typeof v === "object" ? v : {}) as Partial<MapSidePrefs>;
+	return { open: o.open === true, scope: typeof o.scope === "string" ? o.scope : "" };
+}

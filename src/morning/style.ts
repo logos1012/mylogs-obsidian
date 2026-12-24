@@ -103,6 +103,30 @@ export const MORNING_CSS = `
 .mlmo.is-do .mlmo-shade { background: rgba(24, 16, 12, max(var(--veil), .8)); }
 .mlmo.is-do .mlmo-stage { padding-top: 18px; padding-bottom: 14px; }
 .mlmo.is-do .mlmo-slide { max-width: 940px; margin: 0 auto; }
+.mlmo.is-do .mlmo-slide:has(.mlmo-write-wrap.is-map) { max-width: min(1720px, 100%); }
+.mlmo.is-do .mlmo-stage:has(.mlmo-write-wrap.is-map) { padding-left: 4vw; padding-right: 4vw; }
+.mlmo-map-bar { display: flex; justify-content: flex-end; margin: -4px 0 6px; }
+.mlmo .mlmo-map-bar button.mlmo-btn { min-height: 34px; padding: 4px 14px; font-size: 14.5px; }
+.mlmo .mlmo-map-bar button.mlmo-btn.is-on { border-color: var(--honey); color: var(--honey); }
+.mlmo-write-wrap.is-map { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(420px, 1.2fr); gap: 0 18px; align-items: start; }
+.mlmo-write-wrap.is-map > .mlmo-map-bar { grid-column: 1 / -1; }
+.mlmo-write-col { min-width: 0; }
+.mlmo-map { min-width: 0; display: flex; flex-direction: column; height: calc(100vh - 385px); min-height: 320px; border-radius: 14px; border: 1px solid rgba(248, 239, 223, .3); background: rgba(20, 13, 9, .66); overflow: hidden; }
+.mlmo-map[hidden] { display: none; }
+.mlmo-map-h { display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 46px; flex: none; }
+.mlmo .mlmo-map-h button.mlmo-btn { min-height: 30px; padding: 3px 12px; font-size: 14px; }
+.mlmo .mlmo-map-h button.mlmo-btn.is-on { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }
+.mlmo .mlmo-map-h button.mlmo-btn.mlmo-map-back { display: none; }
+.mlmo-map-seg { display: flex; gap: 6px; }
+.mlmo .mlmo-map-name { margin: 0 0 0 auto; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mlmo-map-body { flex: 1 1 auto; min-height: 0; position: relative; }
+.mlmo-map-none { padding: 28px 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.mlmo-map-none p { margin: 0; }
+@media (max-width: 1100px), (max-aspect-ratio: 1/1) {
+	.mlmo-write-wrap.is-map { display: block; }
+	.mlmo-write-wrap.is-map .mlmo-map { position: fixed; inset: 0; z-index: 40; height: auto; border-radius: 0; border: 0; background: #1a120d; padding-top: env(safe-area-inset-top); }
+	.mlmo .mlmo-write-wrap.is-map .mlmo-map-h button.mlmo-btn.mlmo-map-back { display: inline-flex; }
+}
 .mlmo-do-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .mlmo-do-t { min-width: 0; }
 .mlmo.is-do h1.is-mid { margin-bottom: 6px; }

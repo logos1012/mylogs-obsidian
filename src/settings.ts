@@ -83,6 +83,8 @@ export interface MyLogsSettings {
 	sections: SectionNames;
 	/** 개인 / 회사 / 전체: what Pinboard · Wall · Desk · Projects show, and the side of new lines (set by hand, remembered). */
 	sideMode: SideMode;
+	/** Tabs of the top bar that are off unless asked for (2026-12-25: 「미디어 탭, 스터디 탭은 없어도 될 것 같아」). */
+	navTabs: { study: boolean; media: boolean };
 	/** Show `#test` markers on test data. */
 	showTestMarkers: boolean;
 	/** Desk Calendar: hide 완료 · 옮김 · 놓아줌 lines (screen only; remembered). */
@@ -187,6 +189,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 		refs: "자료",
 	},
 	sideMode: "전체",
+	navTabs: { study: false, media: false },
 	showTestMarkers: true,
 	deskHideClosed: false,
 	deskShowAssignedInbox: false,
@@ -229,6 +232,7 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 		...s,
 		sections: migrateSections({ ...DEFAULT_SETTINGS.sections, ...(s.sections ?? {}) }),
 		sideMode: asSideMode(s.sideMode),
+		navTabs: { study: s.navTabs?.study === true, media: s.navTabs?.media === true },
 		wallShow: { ...DEFAULT_SETTINGS.wallShow, ...(s.wallShow ?? {}) },
 		wallLayout: s.wallLayout === "months" ? "months" : "roadmap",
 		studio: {
@@ -275,6 +279,18 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		const s = this.plugin.settings;
+
+		new Setting(containerEl).setName("위쪽 탭").setHeading();
+		for (const [k, name] of [["study", "Study 탭 보이기"], ["media", "Media 탭 보이기"]] as const)
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc("꺼 두어도 화면은 그대로 있어요. 명령어나 왼쪽 리본 아이콘으로 열 수 있어요. 바꾼 뒤 화면을 다시 열면 보여요.")
+				.addToggle((t) =>
+					t.setValue(s.navTabs[k]).onChange(async (v) => {
+						s.navTabs = { ...s.navTabs, [k]: v };
+						await this.plugin.saveSettings();
+					}),
+				);
 
 		new Setting(containerEl).setName("루미 (AI)").setHeading();
 		new Setting(containerEl)

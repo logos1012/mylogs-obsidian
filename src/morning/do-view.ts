@@ -7,6 +7,7 @@
  *   영어      `./do-english.ts`: 복습 · 오늘의 패턴 · 구동사 한 묶음 · 오늘의 한 문장 · 듣기
  */
 
+import { MapSide } from "./do-map.ts";
 import type MyLogsPlugin from "../main.ts";
 import { BookWrite } from "./do-book.ts";
 import { EngDesk } from "./do-english.ts";
@@ -38,17 +39,29 @@ export class DoDesk {
 	private readonly read: ReadDesk;
 	private readonly eng: EngDesk;
 
+	/** The mind map beside 글쓰기 · 주제 글. */
+	private readonly map: MapSide;
+
 	constructor(host: DoHost) {
 		this.book = new BookWrite(host);
 		this.topic = new TopicWrite(host);
+		this.map = new MapSide(host);
+		this.book.onState = this.topic.onState = () => this.map.refresh();
 		this.read = new ReadDesk(host);
 		this.eng = new EngDesk(host);
 	}
 
 	draw(el: HTMLElement, id: StepId): void {
-		if (id === "write") this.book.draw(el.createDiv({ cls: "mlmo-write-wrap" }));
-		else if (id === "topic") this.topic.draw(el.createDiv({ cls: "mlmo-write-wrap" }));
-		else if (id === "read") this.read.draw(el);
+		if (id === "write" || id === "topic") {
+			const wrap = el.createDiv({ cls: "mlmo-write-wrap" });
+			const col = wrap.createDiv({ cls: "mlmo-write-col" });
+			if (id === "write") this.book.draw(col);
+			else this.topic.draw(col);
+			this.map.mount(wrap, () => (id === "write" ? this.book.mapSource() : this.topic.mapSource()));
+			return;
+		}
+		this.map.shut();
+		if (id === "read") this.read.draw(el);
 		else if (id === "english") this.eng.draw(el);
 	}
 
@@ -79,6 +92,7 @@ export class DoDesk {
 
 	/** Before the step is left: what was typed is written. */
 	async leave(): Promise<void> {
+		this.map.shut();
 		await Promise.all([this.book.leave(), this.topic.leave(), this.read.leave(), this.eng.leave()]);
 	}
 
@@ -89,6 +103,7 @@ export class DoDesk {
 	}
 
 	close(): void {
+		this.map.shut();
 		this.book.close();
 		this.topic.close();
 		this.read.close();

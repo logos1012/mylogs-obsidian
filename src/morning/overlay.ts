@@ -201,7 +201,7 @@ export class MorningOverlay {
 			// the seconds not kept yet stay counted
 			change: (fn) => void this.host.change(this.date, fn),
 			active: () => {
-				if (this.again || this.running || !this.step || this.day.log[this.step]) return;
+				if (this.running || !this.step) return;
 				this.run(true);
 				this.renderFoot();
 				this.paintRun();
@@ -210,7 +210,8 @@ export class MorningOverlay {
 				if (this.closed) return;
 				this.renderFoot();
 			},
-			again: () => this.again,
+			// 2부 is worked on whenever it is open, also on a second look and after it was finished
+			again: () => false,
 			say: (text) => this.say(text),
 			left: (id) => this.minutes(id) * 60 - this.spent(id),
 		}));
@@ -271,6 +272,7 @@ export class MorningOverlay {
 
 	private lookAgain(): void {
 		this.again = true;
+		if (!this.recorded) this.recorded = this.dayKey();
 		const first = this.path()[0];
 		if (!first) return void (this.again = false);
 		void this.goFull();
@@ -280,7 +282,8 @@ export class MorningOverlay {
 	private go(id: StepId, slide = 0): void {
 		this.keepTime();
 		void this.deskOf?.leave();
-		this.running = (PART_OF[id] === 1 || this.inside(id)) && !this.again && (PART_OF[id] === 1 || !this.day.log[id]);
+		// 1부 counts while it is looked at; a 2부 step already in the day's record starts its clock with the first thing done
+		this.running = PART_OF[id] === 1 ? !this.again : this.inside(id) && !this.day.log[id];
 		this.rang = false;
 		this.step = id;
 		this.slide = slide;
@@ -305,7 +308,8 @@ export class MorningOverlay {
 			this.step = null;
 			this.music.play("morning");
 			this.page = "report";
-			return this.render();
+			this.render();
+			return void this.recordAgain();
 		}
 		const next = nextStep(this.plan(), this.day, id);
 		if (next) this.go(next);
@@ -317,7 +321,7 @@ export class MorningOverlay {
 		if (!id) return;
 		this.keepTime();
 		this.change((d) => (d.log[id]?.state === "done" ? d : { ...d, log: { ...d.log, [id]: { state: "done", sec: d.log[id]?.sec ?? Math.round(d.spent?.[id] ?? 0) } } }));
-		if (this.inside(id) && !this.again) void this.deskOf?.done(id);
+		if (this.inside(id)) void this.deskOf?.done(id);
 		this.onward();
 	}
 
@@ -333,6 +337,7 @@ export class MorningOverlay {
 	private next(): void {
 		const id = this.step;
 		if (this.page !== "step" || !id) return;
+		if (PART_OF[id] === 2 && this.inside(id) && this.day.log[id]) return this.day.log[id]!.state === "done" || this.desk.fulfilled(id) ? this.done() : this.onward();
 		if (this.again && PART_OF[id] === 2) return this.onward();
 		if (PART_OF[id] === 2) return this.day.log[id] ? this.onward() : this.spent(id) >= SHORT || (this.inside(id) && this.desk.fulfilled(id)) ? this.done() : this.ask(true);
 		if (this.slide < this.slides(id).length - 1) {
@@ -381,9 +386,27 @@ export class MorningOverlay {
 		this.expand();
 		this.render();
 		this.padWord = await this.host.record(this.date);
+		this.recorded = this.dayKey();
 		if (this.closed) return;
 		const el = this.stage.querySelector(".mlmo-pad");
 		if (el) el.textContent = this.padWord;
+	}
+
+	/** What the day's record is written from. */
+	private recorded = "";
+	private dayKey(): string {
+		const d = this.day;
+		return JSON.stringify([d.log, d.wrote, d.piece, d.read, d.must]);
+	}
+	/** More was done after the day was finished: its record is written again (the same lines, changed). */
+	private async recordAgain(): Promise<void> {
+		if (!this.day.finished || this.recorded === this.dayKey()) return;
+		this.recorded = this.dayKey();
+		const word = await this.host.record(this.date);
+		if (this.closed) return;
+		this.padWord = word;
+		const el = this.stage.querySelector(".mlmo-pad");
+		if (el) el.textContent = word;
 	}
 
 	private ask(on: boolean): void {
@@ -1002,12 +1025,12 @@ export class MorningOverlay {
 		side.createDiv({ cls: "mlmo-clock is-small", attr: { role: "timer", "aria-label": T.timer } });
 		side.createDiv({ cls: "mlmo-run-at" });
 		el.createEl("p", { cls: "mlmo-muted mlmo-over", text: T.over }).hidden = true;
-		const say = this.again ? T.againDo : this.day.log[id]?.state === "done" ? T.doDone : (T.doingIn[id] ?? "");
+		const say = this.day.log[id]?.state === "done" ? T.doDone : (T.doingIn[id] ?? "");
 		el.createEl("p", { cls: "mlmo-muted mlmo-do-say", text: [say, this.day.must ? `${T.must}: ${this.day.must}` : ""].filter(Boolean).join("  ·  ") });
 		this.desk.draw(el, id);
 		if (id === "write" && Platform.isPhone) el.createEl("p", { cls: "mlmo-muted", text: T.doPhone });
 		const open = { write: T.openBook, topic: T.openWriting, english: T.openEnglish }[id as string];
-		if (open && !this.again) this.button(el.createDiv({ cls: "mlmo-acts mlmo-do-more" }), open, () => void this.openScreen(), "is-plain mlmo-open", "arrow-up-right");
+		if (open) this.button(el.createDiv({ cls: "mlmo-acts mlmo-do-more" }), open, () => void this.openScreen(), "is-plain mlmo-open", "arrow-up-right");
 		this.paintRun();
 	}
 	/** 「잠시 멈춤 · 이어서」 beside the small clock. */
@@ -1016,7 +1039,6 @@ export class MorningOverlay {
 		const id = this.step;
 		if (!at || !id) return;
 		at.empty();
-		if (this.again || this.day.log[id]) return;
 		this.button(at, this.running ? T.pause : T.goOn, () => {
 			this.run(!this.running);
 			this.paintRun();
@@ -1180,6 +1202,8 @@ export class MorningOverlay {
 		e.stopPropagation();
 		if (e.isComposing) return;
 		const at = e.target as HTMLElement;
+		// the mind map has its own keys (Tab · Enter · arrows · Esc): none of them is the screen's
+		if (at.closest?.(".mlmo-map-body")) return;
 		const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
 		if (e.key === "Escape") {
 			e.preventDefault();
@@ -1261,6 +1285,7 @@ export class MorningOverlay {
 		this.keepTime();
 		this.news.ask.close();
 		this.deskOf?.close();
+		if (this.day.finished && this.recorded && this.recorded !== this.dayKey()) void this.host.record(this.date);
 		this.closed = true;
 		this.sized?.disconnect();
 		window.clearInterval(this.timer);

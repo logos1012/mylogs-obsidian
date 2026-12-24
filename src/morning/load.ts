@@ -18,7 +18,7 @@ import { cleanFolder } from "../settings.ts";
 import { visionFile } from "../vision/actions.ts";
 import { parseVisionBoard, visionPath } from "../vision/model.ts";
 import type { Morning, NewsRead, Sources } from "./brief.ts";
-import { BACK_DAYS, collectGoals, collectSchedule, type PadText, type Schedule } from "./collect.ts";
+import { BACK_DAYS, collectGoals, ownGoals, collectSchedule, type PadText, type Schedule } from "./collect.ts";
 import type { StepId } from "./model.ts";
 import { newsDate, type News, NO_NEWS, parseAiNews, parseMaeil, pickNews } from "./news.ts";
 
@@ -78,7 +78,7 @@ export async function loadMorning(plugin: MyLogsPlugin, date: string): Promise<M
 			const [all, progress] = await Promise.all([readGoals(plugin), loadProjectProgress(plugin)]);
 			const list = all.map((g) => g.goal);
 			applyProjectProgress(list, progress);
-			return collectGoals(list, date);
+			return ownGoals(collectGoals(list, date));
 		}),
 		part(["week", "today"], failed, NO_SCHEDULE, () => readSchedule(plugin, date)),
 		part(["maeil"], failed, none, () => readNews(plugin, "maeil", date)),
