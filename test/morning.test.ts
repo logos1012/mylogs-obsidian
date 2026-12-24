@@ -4,7 +4,7 @@ import { parseMonthFile } from "../src/desk/model.ts";
 import { loopRange } from "../src/morning/audio.ts";
 import { briefNote, josa, type Morning, mustPicks, sameBrief, speak, timeWord, todaySentences } from "../src/morning/brief.ts";
 import { collectSchedule, type Schedule } from "../src/morning/collect.ts";
-import { autoStart, DEFAULT_MORNING, elapsed, mergeMorning, type MorningDay, moveStep, nextStep, planOf, pruneDays, resumeAt, secondsLeft, totalMinutes } from "../src/morning/model.ts";
+import { autoStart, DEFAULT_MORNING, elapsed, mergeMorning, type MorningDay, moveStep, nextStep, planOf, pruneDays, resumeAt, secondsLeft, seenSteps, totalMinutes } from "../src/morning/model.ts";
 import { aiPath, maeilPath, type News, newsDate, NO_NEWS, parseAiNews, parseMaeil, pickNews } from "../src/morning/news.ts";
 import { PAD_HEADING, recordLines, withRecord } from "../src/morning/record.ts";
 import { canRecord, dateIn, isEmpty, mergeResult, parseResult } from "../src/morning/result.ts";
@@ -275,4 +275,16 @@ test("the loop leaves out a decoder's silence, not the music's own", () => {
 	assert.deepEqual(loopRange([at(0, 0)], rate), { start: 0, end: 2 });
 	assert.deepEqual(loopRange([at(50, 30), at(48, 30)], rate), { start: 0.048, end: 1.97 });
 	assert.deepEqual(loopRange([at(400, 0)], rate), { start: 0, end: 2 });
+});
+
+test("처음부터 다시 보기: 오늘 한 단계만, 계획 순서대로", () => {
+	const plan = planOf(DEFAULT_MORNING, "2026-12-24", "all");
+	const done = { state: "done", sec: 60 } as const;
+	const d: MorningDay = { log: { [plan[2].id]: done, [plan[0].id]: { state: "skipped", sec: 0, why: "time" } } };
+	assert.deepEqual(seenSteps(plan, d).map((s) => s.id), [plan[0].id, plan[2].id]);
+	assert.deepEqual(seenSteps(plan, { log: {} }), []);
+	// 다 마친 날에는 이어서 할 것이 없고, 다시 볼 것은 전부다
+	const all: MorningDay = { log: Object.fromEntries(plan.map((s) => [s.id, done])), finished: true };
+	assert.equal(resumeAt(plan, all), null);
+	assert.equal(seenSteps(plan, all).length, plan.length);
 });

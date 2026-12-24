@@ -165,6 +165,11 @@ export function nextStep(plan: StepSetting[], d: MorningDay, id: StepId): StepId
 	return [...plan.slice(i + 1), ...plan.slice(0, Math.max(0, i))].find((s) => !d.log[s.id])?.id ?? null;
 }
 
+/** 「처음부터 다시 보기」: the steps that have a record today, in the order of the plan. */
+export function seenSteps(plan: StepSetting[], d: MorningDay): StepSetting[] {
+	return plan.filter((s) => d.log[s.id]);
+}
+
 const spentOn = (d: MorningDay, id: StepId) => d.log[id]?.sec ?? d.spent?.[id] ?? 0;
 
 /** Seconds left in the plan; a step that ran over counts as nothing left. */
