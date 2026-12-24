@@ -44,7 +44,7 @@ import { hubLocation, KINDS, type NewProjectInput, type Project, SCOPES, validat
 import { parseRegistry } from "../projects/ops.ts";
 import { parseFrontmatterText } from "../pinboard/model.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
-import { addRecordLine, changeElement, createElement, loadWheel, nowHm, renameElement as renameFlywheelElement, setDay } from "../flywheel/actions.ts";
+import { addRecordLine, changeElement, createElement, loadWheel, renameElement as renameFlywheelElement } from "../flywheel/actions.ts";
 import { setHubFm, setHubMethod } from "../flywheel/wheel.ts";
 
 export interface ToolCtx {
@@ -618,28 +618,8 @@ export const LUMI_TOOLS: LumiTool[] = [
 		},
 	},
 	{
-		name: "flywheel_check",
-		description:
-			"Flywheel 요소의 하루 수행을 수행 표에 기록(또는 취소). 사용자가 그 요소의 최소 행동을 했다고 말했을 때만. said에는 사용자가 한 말을 그대로(예: \"점심에 20분 걸었어\") — 근거 줄과 그 요소 기록에 남아요. date를 비우면 오늘. element는 요소 이름(또는 id).",
-		shape: { element: z.string(), done: z.boolean().default(true), said: z.string().default(""), date: isoDate.optional() },
-		async run(ctx, a) {
-			const e = findElement((await readWheel(ctx)).elements, String(a.element));
-			const iso = a.date ? String(a.date) : ctx.today;
-			if (e.status !== "사용") throw new Error(`「${e.name}」은(는) ${e.status || "상태 없음"}이라 체크하지 않아요.`);
-			if (e.since && iso < e.since) throw new Error(`「${e.name}」은(는) ${e.since}부터 시작해요.`);
-			if (a.done === false) {
-				await setDay(ctx.host, e, iso, "", null);
-				return `${iso} 「${e.name}」 표시를 지웠어요`;
-			}
-			const said = String(a.said ?? "").trim();
-			await setDay(ctx.host, e, iso, "x", `사용자 보고 (루미 ${nowHm()})${said ? ` “${said.replace(/[“”"]/g, "")}”` : ""}`);
-			if (said) await addRecordLine(ctx.host, e, iso, said);
-			return `${iso} 「${e.name}」 했음으로 기록했어요${said ? " (말씀하신 내용도 기록에 남겼어요)" : ""}`;
-		},
-	},
-	{
 		name: "flywheel_record",
-		description: "Flywheel 요소의 그날 기록에 한 줄 남기기(체크와 별개). 사용자가 말한 그대로. material=true면 #재료(콘텐츠 재료). date를 비우면 오늘.",
+		description: "Flywheel 요소의 그날 기록에 한 줄 남기기. 사용자가 남겨 달라고 했을 때만, 말한 그대로. material=true면 #재료(콘텐츠 재료). date를 비우면 오늘.",
 		shape: { element: z.string(), text: z.string(), material: z.boolean().default(false), date: isoDate.optional() },
 		async run(ctx, a) {
 			const e = findElement((await readWheel(ctx)).elements, String(a.element));
@@ -651,16 +631,16 @@ export const LUMI_TOOLS: LumiTool[] = [
 	},
 	{
 		name: "flywheel_add",
-		description: "Flywheel에 요소 추가(확인 카드) — 폴더와 허브를 만든다. 반복할수록 내가 강해지고, 바쁜 날 2분 버전(min)이 있는 것만. identity는 '나는 매일 ~하는 사람이다'.",
-		shape: { name: z.string(), identity: z.string().default(""), min: z.string(), normal: z.string().default(""), next: z.string().default("") },
+		description: "Flywheel에 요소 추가(확인 카드) — 폴더와 허브를 만든다. 반복할수록 내가 강해지는 것만. min(바쁜 날 2분 버전)은 선택. identity는 '나는 ~하는 사람이다'.",
+		shape: { name: z.string(), identity: z.string().default(""), min: z.string().default(""), normal: z.string().default(""), next: z.string().default("") },
 		big: () => true,
 		async preview(_ctx, a) {
-			if (!String(a.name).trim() || !String(a.min).trim()) throw new Error("이름과 최소 행동이 필요해요.");
-			return { title: `Flywheel 요소 추가: ${String(a.name)}`, lines: [String(a.identity), `최소 · ${String(a.min)}`, ...(a.normal ? [`보통 · ${String(a.normal)}`] : []), ...(a.next ? [`다음 · ${String(a.next)}`] : [])].filter(Boolean) };
+			if (!String(a.name).trim()) throw new Error("이름이 필요해요.");
+			return { title: `Flywheel 요소 추가: ${String(a.name)}`, lines: [String(a.identity), ...(a.min ? [`최소 · ${String(a.min)}`] : []), ...(a.normal ? [`보통 · ${String(a.normal)}`] : []), ...(a.next ? [`다음 · ${String(a.next)}`] : [])].filter(Boolean) };
 		},
 		async run(ctx, a) {
 			const n = String(a.next ?? "").replace(/^→\s*/, "");
-			const id = await createElement(ctx.host, { name: String(a.name), identity: String(a.identity ?? ""), min: String(a.min), normal: String(a.normal ?? ""), next: n ? `→ ${n}` : "", since: addDays(ctx.today, 1) });
+			const id = await createElement(ctx.host, { name: String(a.name), identity: String(a.identity ?? ""), min: String(a.min ?? ""), normal: String(a.normal ?? ""), next: n ? `→ ${n}` : "", since: addDays(ctx.today, 1) });
 			return `Flywheel에 「${String(a.name)}」을(를) 넣었어요 (${id}, 내일부터)`;
 		},
 	},

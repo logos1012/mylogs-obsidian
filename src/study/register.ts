@@ -3,11 +3,11 @@ import type MyLogsPlugin from "../main.ts";
 import { StudyView, VIEW_TYPE_STUDY } from "./view.ts";
 
 /** Open (or reveal) the Study view. */
-export async function activateStudy(plugin: MyLogsPlugin): Promise<StudyView | null> {
+export async function activateStudy(plugin: MyLogsPlugin, from?: WorkspaceLeaf): Promise<StudyView | null> {
 	const { workspace } = plugin.app;
 	let leaf = workspace.getLeavesOfType(VIEW_TYPE_STUDY)[0];
 	if (!leaf) {
-		leaf = workspace.getLeaf("tab");
+		leaf = from ?? workspace.getLeaf("tab");
 		await leaf.setViewState({ type: VIEW_TYPE_STUDY, active: true });
 	}
 	await workspace.revealLeaf(leaf);

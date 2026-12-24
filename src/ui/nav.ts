@@ -18,7 +18,7 @@ export const APP_VIEWS: { type: string; label: string; icon: string; desc: strin
 	{ type: "mylogs-my-life", label: "My Life", icon: "book-open", desc: "하루·주·달·해의 정리" },
 	{ type: "mylogs-diary", label: "Diary", icon: "feather", desc: "일기" },
 	{ type: "mylogs-toolbox", label: "Toolbox", icon: "wrench", desc: "AI 스킬 등록부" },
-	{ type: "mylogs-flywheel", label: "Flywheel", icon: "repeat", desc: "매일 조금씩 나를 키우는 바퀴" },
+	{ type: "mylogs-flywheel", label: "Flywheel", icon: "repeat", desc: "나를 키우는 일과 그 스튜디오" },
 	{ type: "mylogs-study", label: "Study", icon: "graduation-cap", desc: "Study · 자료를 넣고 읽고 묻고 형광펜으로 남기는 공부" },
 ];
 
@@ -28,8 +28,7 @@ export const APP_VIEWS: { type: string; label: string; icon: string; desc: strin
  * with the view. A tab switches to an open view of that type, or opens it in this tab.
  */
 export function mountAppNav(view: ItemView): void {
-	// The 콘텐츠 스튜디오 and 글쓰기 스튜디오 live under Flywheel.
-	const current = view.getViewType() === "mylogs-studio" || view.getViewType() === "mylogs-writing" || view.getViewType() === "mylogs-writing-work" ? "mylogs-flywheel" : view.getViewType();
+	const current = UNDER_FLYWHEEL.has(view.getViewType()) ? "mylogs-flywheel" : view.getViewType();
 	view.containerEl.querySelectorAll(":scope > .mylogs-appnav").forEach((e) => e.remove());
 	const nav = createDiv({ cls: "mylogs-appnav", attr: { role: "navigation", "aria-label": "MyLogs 화면" } });
 	view.contentEl.before(nav);
@@ -69,6 +68,9 @@ export function mountAppNav(view: ItemView): void {
 	mountLumiButton(view, plugin);
 	mountMemoButton(view, plugin);
 }
+
+/** Studios opened from a Flywheel card keep the Flywheel tab lit. */
+const UNDER_FLYWHEEL = new Set(["mylogs-studio", "mylogs-english-studio", "mylogs-writing", "mylogs-writing-work", "mylogs-wakeupjake-studio"]);
 
 /** Views with their own 개인 / 회사 / 전체 switch in the page, so the bar does not repeat it. */
 const OWN_SIDE_SWITCH = new Set(["mylogs-daily-pad", "mylogs-project-folders"]);

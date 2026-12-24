@@ -12,7 +12,7 @@
  *   Drawer     drawer_item (today · month · letgo · section · edit · delete)
  *   Toolbox    skill (status · run · discard · create)
  *   Mode       side_mode (개인 · 회사 · 전체, when the user asks)
- *   Vision     vision_card (add · edit · move · delete) · vision_affirmation (읽음은 flywheel_check)
+ *   Vision     vision_card (add · edit · move · delete) · vision_affirmation (읽음은 화면에서만)
  *   Studio     studio_candidates (찾은 것 보여 주기) · 원고 도구는 `./tools-studio.ts`
  *
  * Not here on purpose: Diary body (the user's own words — 09 Diary AGENTS), My Life (Hermes writes it).
@@ -582,7 +582,7 @@ export const MORE_TOOLS: LumiTool[] = [
 	},
 	{
 		name: "vision_affirmation",
-		description: "Vision Board 확언 전문을 통째로 바꾸기(화면의 「확언 고치기」와 같다). 사용자가 불러 준 말 그대로 쓰고, 다듬은 초안은 먼저 보여 주고 승인받은 뒤에 쓴다. 읽음 체크는 여기서 하지 않는다(사용자가 화면에서 끝까지 읽고 넘길 때, 또는 flywheel_check).",
+		description: "Vision Board 확언 전문을 통째로 바꾸기(화면의 「확언 고치기」와 같다). 사용자가 불러 준 말 그대로 쓰고, 다듬은 초안은 먼저 보여 주고 승인받은 뒤에 쓴다. 읽음 체크는 여기서 하지 않는다(사용자가 화면에서 끝까지 읽고 넘길 때만).",
 		shape: { text: z.string() },
 		async run(ctx, a) {
 			await editVisionBoard(ctx.host.app, ctx.host.settings.visionBoardPath, ctx.today, "확언 고침", (t) => setAffirmation(t, String(a.text)));

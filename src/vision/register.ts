@@ -3,11 +3,11 @@ import type MyLogsPlugin from "../main.ts";
 import { VisionBoardView, VIEW_TYPE_VISION } from "./view.ts";
 
 /** Open (or reveal) the Vision Board view. */
-export async function activateVisionBoard(plugin: MyLogsPlugin): Promise<VisionBoardView | null> {
+export async function activateVisionBoard(plugin: MyLogsPlugin, from?: WorkspaceLeaf): Promise<VisionBoardView | null> {
 	const { workspace } = plugin.app;
 	let leaf = workspace.getLeavesOfType(VIEW_TYPE_VISION)[0];
 	if (!leaf) {
-		leaf = workspace.getLeaf("tab");
+		leaf = from ?? workspace.getLeaf("tab");
 		await leaf.setViewState({ type: VIEW_TYPE_VISION, active: true });
 	}
 	await workspace.revealLeaf(leaf);

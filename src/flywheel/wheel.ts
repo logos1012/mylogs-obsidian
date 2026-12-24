@@ -24,6 +24,14 @@ export const OUTPUT_DIR = "02 산출물";
 export const WORK_DIR = "99 작업실";
 export const WEEKLY_DIR = "주간";
 export const MATERIAL_TAG = "#재료";
+/** Hub `workspace` values: the screen the element's card opens (「3-2」). */
+export const WORKSPACE_KEYS = ["studio", "english", "writing", "youtube", "study", "vision"] as const;
+export type WorkspaceKey = (typeof WORKSPACE_KEYS)[number];
+
+export function workspaceKey(v: string | undefined): WorkspaceKey | null {
+	return WORKSPACE_KEYS.find((k) => k === v) ?? null;
+}
+
 export const METHOD_KEYS = ["정체성", "최소", "보통", "다음"] as const;
 
 const eolOf = (t: string) => (t.includes("\r\n") ? "\r\n" : "\n");
@@ -466,30 +474,6 @@ export function setEvidence(text: string, iso: string, id: string, note: string 
 		else lines.push("", line);
 	}
 	return lines.join(eol) + eol;
-}
-
-/** How a check got there (shown on the card). */
-export type CheckSource = "none" | "me" | "agent" | "vision" | "fix" | "rest";
-
-export const SOURCE_LABEL: Record<CheckSource, string> = { none: "아직", me: "직접", agent: "에이전트", vision: "Vision Board", fix: "고침", rest: "쉼" };
-
-export function sourceOf(mark: string, evidence: string | undefined): CheckSource {
-	if (mark === "쉼") return "rest";
-	if (mark !== "x") return "none";
-	if (!evidence) return "me";
-	if (evidence.includes("Vision Board")) return "vision";
-	if (evidence.includes("사용자 수정")) return "fix";
-	return "agent";
-}
-
-/** `HH:MM` in an evidence line, or "". */
-export function evidenceTime(evidence: string | undefined): string {
-	return /\b(\d{1,2}:\d{2})\b/.exec(evidence ?? "")?.[1] ?? "";
-}
-
-/** The user's words quoted in an evidence line (`“…”` or `"…"`), or "". */
-export function evidenceQuote(evidence: string | undefined): string {
-	return /[“"]([^”"]+)[”"]/.exec(evidence ?? "")?.[1] ?? "";
 }
 
 // ───────────────────────── 산출물 · 작업실 ─────────────────────────

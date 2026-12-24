@@ -54,11 +54,8 @@ import {
 import { asSide, lineSide, type ScopeLookup, shows } from "./side.ts";
 import { MAIN_SECTION_KEYS, type MainSectionKey } from "./settings.ts";
 import { flywheelIdOf, isFlywheelLine, missedCount, weeklyDone } from "./flywheel/model.ts";
-import { linkMemo, loadWheelCached, memoLines, setDay, wheelRoot } from "./flywheel/actions.ts";
-import { logPath } from "./flywheel/store.ts";
-import { parseEvidence, recordLinksOf, recordName, sourceOf } from "./flywheel/wheel.ts";
-import { parseLogTable } from "./flywheel/ops.ts";
-import { activateFlywheel, openFlywheelElement } from "./flywheel/register.ts";
+import { linkMemo, loadWheelCached, memoLines } from "./flywheel/actions.ts";
+import { recordLinksOf, recordName } from "./flywheel/wheel.ts";
 import { weekMonday } from "./mylife/model.ts";
 import { AutoGrow } from "./ui/autogrow.ts";
 import { adjustMemoIndent, type MemoIndentDirection } from "./memo-indent.ts";
@@ -716,8 +713,6 @@ export class DailyPadView extends ItemView {
 	private headerEl!: HTMLElement;
 	private emptyEl!: HTMLElement;
 	private deskEl!: HTMLElement;
-	private wheelEl!: HTMLElement;
-	private wheelSeq = 0;
 	private milestoneEl!: HTMLElement;
 	private milestoneSeq = 0;
 	/** A task being dragged onto the move strip (or the 시간표): a Desk day line or a Pad 할 일 line. */
@@ -866,7 +861,6 @@ export class DailyPadView extends ItemView {
 			endDrag: (el) => this.endDrag(el),
 			setTime: (d, time) => this.setLineTime(d, time),
 		});
-		this.wheelEl = this.rootEl.createDiv({ cls: "ml-panel ml-wheel" });
 		this.pendingEl = this.rootEl.createDiv({ cls: "ml-panel ml-pending" });
 		this.gridEl = this.rootEl.createDiv({ cls: "ml-grid" });
 		const mode = this.plugin.settings.sideMode;
@@ -936,7 +930,6 @@ export class DailyPadView extends ItemView {
 		this.renderEmptyState();
 		this.renderDesk(deskText);
 		this.renderTimeline(padText, deskText);
-		void this.renderWheel();
 		this.renderPending(padText);
 		this.gridEl.toggle(this.padExists);
 		if (padText !== null) this.panels.forEach((p) => p.sync(padText));
@@ -957,67 +950,6 @@ export class DailyPadView extends ItemView {
 			this.renderTimeline(await this.readPad(), t);
 		});
 		if (paths.includes(pad)) void this.onPadChanged();
-		const wr = wheelRoot(this.plugin.settings) + "/";
-		if (paths.some((p) => p && p.startsWith(wr) && !p.includes("/01 기록/") && !p.includes("/02 산출물/"))) void this.renderWheel();
-	}
-
-	// ── 오늘의 바퀴 (12 Flywheel AGENTS v3.0 「4-2」): no line goes into the Daily Pad file ──
-
-	private async renderWheel(): Promise<void> {
-		const seq = ++this.wheelSeq;
-		const el = this.wheelEl;
-		const date = this.date;
-		if (!el) return;
-		if (date !== todayIso()) {
-			el.empty();
-			el.hide();
-			return;
-		}
-		let w;
-		let table;
-		let evidence;
-		try {
-			w = await loadWheelCached(this.plugin);
-			const lt = await this.readVaultFile(logPath(w.root, date.slice(0, 7)));
-			table = parseLogTable(lt).get(date.slice(8, 10));
-			evidence = parseEvidence(lt);
-		} catch (e) {
-			console.error("[MyLogs] Daily Pad: Flywheel read failed", e);
-			return;
-		}
-		if (seq !== this.wheelSeq) return;
-		const live = w.elements.filter((e) => e.status === "사용" && (!e.since || e.since <= date));
-		el.empty();
-		el.toggle(live.length > 0);
-		if (!live.length) return;
-		const head = el.createDiv({ cls: "ml-panel-head" });
-		const titles = head.createDiv({ cls: "ml-panel-titles" });
-		tip(titles.createEl("h3", { cls: "ml-panel-title", text: "오늘의 바퀴" }), "누르면 오늘 했음 · Flywheel 수행 표에 적혀요. 이 Daily Pad 파일에는 줄이 생기지 않아요.");
-		const done = live.filter((e) => table?.get(e.id) === "x").length;
-		titles.createSpan({ cls: "ml-wheel-count", text: `${done}/${live.length}` });
-		const go = head.createEl("button", { cls: "ml-btn ml-btn-ghost", text: "Flywheel →", attr: { type: "button" } });
-		go.addEventListener("click", () => void activateFlywheel(this.plugin));
-		const chips = el.createDiv({ cls: "ml-wheel-chips" });
-		for (const e of live) {
-			const mark = table?.get(e.id) ?? "";
-			const src = sourceOf(mark, evidence.get(`${date}|${e.id}`));
-			const c = chips.createEl("button", { cls: `ml-wheel-chip${mark === "x" ? " is-done" : ""}`, attr: { type: "button", "aria-pressed": String(mark === "x") } });
-			c.createSpan({ cls: "ml-wheel-dot" });
-			c.appendText(e.name);
-			if (src === "agent") tip(c.createSpan({ cls: "ml-wheel-agent", text: "✦" }), evidence.get(`${date}|${e.id}`) ?? "");
-			tip(c, `${e.fields["최소"] ? `최소: ${e.fields["최소"]}` : ""}${mark === "x" ? " · 누르면 풀어요" : ""}`);
-			c.addEventListener("click", () => {
-				void setDay(this.plugin, e, date, mark === "x" ? "" : "x", mark === "x" ? null : undefined)
-					.catch((err) => new Notice(`MyLogs: ${err instanceof Error ? err.message : String(err)}`))
-					.finally(() => void this.renderWheel());
-			});
-			c.addEventListener("contextmenu", (ev) => {
-				ev.preventDefault();
-				const m = new Menu();
-				m.addItem((i) => i.setTitle(`${e.name} 열기`).setIcon("panel-top-open").onClick(() => void openFlywheelElement(this.plugin, e.id)));
-				m.showAtMouseEvent(ev);
-			});
-		}
 	}
 
 	/** 메모 줄마다 「바퀴 기록으로 잇기」 (AGENTS 「3-6」): the memo stays, both sides get a link. */
@@ -1204,7 +1136,7 @@ export class DailyPadView extends ItemView {
 				}
 			}
 			const s = this.plugin.settings;
-			// Flywheel is checked in the Flywheel view (수행 표), not as Daily Pad lines (12 Flywheel AGENTS 「4-2」, 2026-10-28).
+			// No Flywheel lines go into the Daily Pad (12 Flywheel AGENTS 「4-2」, 2026-10-28).
 			const content = dailyPadSkeleton({
 				isoDate: this.date,
 				weekday: moment(this.date, "YYYY-MM-DD").format("ddd"),

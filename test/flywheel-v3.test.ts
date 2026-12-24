@@ -19,7 +19,8 @@ import {
 	setEvidence,
 	setHubFm,
 	setHubMethod,
-	sourceOf,
+	WORKSPACE_KEYS,
+	workspaceKey,
 	toggleMaterial,
 	unlinkMemoLine,
 	upsertRegistryRow,
@@ -90,7 +91,7 @@ test("records: date blocks in order, material tag, embeds, unlink removes an emp
 	assert.ok(removeRecordEmbed(r, "2026-01-09", "04 Daily Pad/2026/2026-01-09#^fw-1").includes("### 2026-01-09\n- 아침에"));
 });
 
-test("evidence lines: set/replace/remove; source of a check", () => {
+test("evidence lines: set/replace/remove", () => {
 	const t = "| 날짜 | F-1 | 합 |\n|---|---|---|\n| 09 | x | 1/1 |\n";
 	let a = setEvidence(t, "2026-01-09", "F-1", "사용자 보고 (루미 21:32) “점심에 20분 걸었어”");
 	a = setEvidence(a, "2026-01-09", "F-2", "Vision Board 확언 끝까지 (07:02)");
@@ -100,12 +101,6 @@ test("evidence lines: set/replace/remove; source of a check", () => {
 	assert.equal(ev.size, 2);
 	assert.ok(a.startsWith(t.trimEnd()), "the table is untouched");
 	assert.equal(parseEvidence(setEvidence(a, "2026-01-09", "F-1", null)).size, 1);
-	assert.equal(sourceOf("x", undefined), "me");
-	assert.equal(sourceOf("x", ev.get("2026-01-09|F-1")), "agent");
-	assert.equal(sourceOf("x", ev.get("2026-01-09|F-2")), "vision");
-	assert.equal(sourceOf("x", "사용자 수정 (2026-01-10 09:00)"), "fix");
-	assert.equal(sourceOf("-", undefined), "none");
-	assert.equal(sourceOf("쉼", undefined), "rest");
 });
 
 test("files: records, posts per channel, weekly, channel docs, outputs, 작업실", () => {
@@ -196,4 +191,12 @@ test("hub cover: quoted wikilink, embed, alias and bare path all resolve to the 
 	assert.equal(coverValue("a/b.jpg"), '"[[a/b.jpg]]"');
 	const hub = '---\ntype: flywheel-element\nid: F-1\ntitle: 운동\nstatus: 사용\ncover: "[[12 Flywheel/99 작업실/images/운동.jpg]]"\n---\n# 운동\n';
 	assert.equal(elementOf(null, hub, "12 Flywheel/운동/운동.md").cover, "12 Flywheel/99 작업실/images/운동.jpg");
+});
+
+test("hub workspace: known screens only; anything else opens the info popup", () => {
+	for (const k of WORKSPACE_KEYS) assert.equal(workspaceKey(k), k);
+	assert.equal(workspaceKey("shop"), null, "프로젝트의 workspace 값은 카드에서 쓰지 않는다");
+	assert.equal(workspaceKey(""), null);
+	assert.equal(workspaceKey(undefined), null);
+	assert.equal(workspaceKey("toString"), null);
 });
