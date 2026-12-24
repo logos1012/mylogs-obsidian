@@ -9,7 +9,7 @@
  * Pure module (no Obsidian imports).
  */
 
-import { mustLeft, pieceToday, readLine, readWord, wroteToday, wroteWord } from "./do-model.ts";
+import { mustLeft, pieceToday, readLine, readWord, signed, wroteToday } from "./do-model.ts";
 import { type MorningDay, PART_OF, type StepId, type StepLog, type StepSetting } from "./model.ts";
 import { T } from "./strings.ts";
 import { getSectionContent, replaceSectionContent, setFrontmatterScalar } from "../writer.ts";
@@ -68,6 +68,7 @@ export function reportOf(day: MorningDay, plan: readonly StepSetting[] = []): Re
 export const leftWord = (x: { id: StepId; log?: StepLog }) => `${T.steps[x.id]}${x.log ? `(${flat(whyWord(x.log))})` : ""}`;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+const named = (s: string) => (flat(s) ? ` (「${flat(s)}」)` : "");
 
 /** The lines of the section (and of 「기록 복사」). */
 export function recordLines(day: MorningDay, plan: readonly StepSetting[] = []): string[] {
@@ -79,7 +80,8 @@ export function recordLines(day: MorningDay, plan: readonly StepSetting[] = []):
 	if (r.done.length) out.push(`- ${T.done}: ${r.done.map((x) => T.steps[x.id] + (PART_OF[x.id] === 2 ? took(x.log) : "")).join(", ")}${spentWord(r.sec) ? ` (모두 ${spentWord(r.sec)})` : ""}`);
 	if (r.skipped.length) out.push(`- ${T.skipped}: ${r.skipped.map((x) => `${T.steps[x.id]}(${flat(whyWord(x.log))})`).join(", ")}`);
 	if (r.left.length) out.push(`- ${T.undone}: ${r.left.map(leftWord).join(", ")}`);
-	if (wroteWord(day)) out.push(`- ${T.wrote}: ${wroteWord(day)}`);
+	if (r.wrote) out.push(`- ${T.wrote}: ${signed(r.wrote)}자${named(r.wroteIn)}`);
+	if (r.piece) out.push(`- ${T.wrotePiece}: ${signed(r.piece)}자${named(r.pieceTopic)}`);
 	if (r.read) out.push(`- ${T.readBook}: ${readLine(day.read)}`);
 	if (r.book.length) out.push(`- ${T.book}`, ...r.book.map((b) => `\t- ${flat(b)}`));
 	return out;

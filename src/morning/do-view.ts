@@ -1,8 +1,8 @@
 /**
  * 「아침 시작」 2부 inside the screen. Each step is a desk of its own:
  *
- *   글쓰기    「책」 (`./do-book.ts`, the chapter of the book) or 「주제 글」 (`./do-topic.ts`, the
- *             topic of the day in the 글쓰기 스튜디오); the one chosen last comes up
+ *   글쓰기    `./do-book.ts`: the chapter of the book
+ *   주제 글   `./do-topic.ts`: the topic of the day in the 글쓰기 스튜디오
  *   책 읽기   `./do-read.ts`: pages, 요약, 내 생각, and a small window that stays above other apps
  *   영어      `./do-english.ts`: 복습 · 오늘의 패턴 · 구동사 한 묶음 · 오늘의 한 문장 · 듣기
  */
@@ -10,12 +10,9 @@
 import type MyLogsPlugin from "../main.ts";
 import { BookWrite } from "./do-book.ts";
 import { EngDesk } from "./do-english.ts";
-import { type WriteKind, writeKind } from "./do-model.ts";
 import { ReadDesk } from "./do-read.ts";
 import { TopicWrite } from "./do-topic.ts";
-import { button } from "./do-ui.ts";
 import type { MorningDay, StepId } from "./model.ts";
-import { T } from "./strings.ts";
 
 export interface DoHost {
 	plugin: MyLogsPlugin;
@@ -33,67 +30,46 @@ export interface DoHost {
 	left(id: StepId): number;
 }
 
-export const IN_SCREEN: readonly StepId[] = ["write", "read", "english"];
-const KIND = "mylogs-morning-write-kind";
+export const IN_SCREEN: readonly StepId[] = ["write", "topic", "read", "english"];
 
 export class DoDesk {
 	private readonly book: BookWrite;
 	private readonly topic: TopicWrite;
 	private readonly read: ReadDesk;
 	private readonly eng: EngDesk;
-	private writeEl: HTMLElement | null = null;
 
-	constructor(private readonly host: DoHost) {
+	constructor(host: DoHost) {
 		this.book = new BookWrite(host);
 		this.topic = new TopicWrite(host);
 		this.read = new ReadDesk(host);
 		this.eng = new EngDesk(host);
 	}
 
-	/** 「책」 or 「주제 글」: the one chosen last on this computer. */
-	get kind(): WriteKind {
-		return writeKind(this.host.plugin.app.loadLocalStorage(KIND));
-	}
-
 	draw(el: HTMLElement, id: StepId): void {
-		if (id === "write") this.drawWrite(el);
+		if (id === "write") this.book.draw(el.createDiv({ cls: "mlmo-write-wrap" }));
+		else if (id === "topic") this.topic.draw(el.createDiv({ cls: "mlmo-write-wrap" }));
 		else if (id === "read") this.read.draw(el);
 		else if (id === "english") this.eng.draw(el);
 	}
 
-	private drawWrite(el: HTMLElement): void {
-		this.writeEl = el.createDiv({ cls: "mlmo-write-wrap" });
-		this.fillWrite(this.writeEl);
-	}
-
-	private fillWrite(wrap: HTMLElement): void {
-		wrap.empty();
-		const kind = this.kind;
-		const tabs = wrap.createDiv({ cls: "mlmo-eng-tabs mlmo-write-kind", attr: { role: "tablist", "aria-label": T.doWriteKind } });
-		for (const k of ["book", "topic"] as const) {
-			const b = button(tabs, T.doWriteKinds[k], () => void this.choose(k), k === kind ? "is-on" : "");
-			b.setAttr("role", "tab");
-			b.setAttr("aria-selected", String(k === kind));
-		}
-		if (kind === "book") this.book.draw(wrap);
-		else this.topic.draw(wrap);
-	}
-
-	private async choose(k: WriteKind): Promise<void> {
-		if (k === this.kind) return;
-		// what was typed in the one is in its file before the other comes up
-		await (this.kind === "book" ? this.book : this.topic).leave();
-		this.host.plugin.app.saveLocalStorage(KIND, k);
-		if (this.writeEl?.isConnected) this.fillWrite(this.writeEl);
-		this.host.repaint();
-	}
-
 	/** The step did what it is for, whatever the clock says. */
+	/** A listening lesson is being heard (the music steps back). */
+	sounding(): boolean {
+		return this.eng.sounding();
+	}
+
 	fulfilled(id: StepId): boolean {
-		if (id === "write") return this.book.fulfilled() || this.topic.fulfilled();
+		if (id === "write") return this.book.fulfilled();
+		if (id === "topic") return this.topic.fulfilled();
 		if (id === "read") return this.read.fulfilled();
 		if (id === "english") return this.eng.fulfilled();
 		return false;
+	}
+
+	/** How far the step is by its own count (0…1); null when only the clock says. */
+	progress(id: StepId): number | null {
+		if (id === "english") return this.eng.progress();
+		return this.fulfilled(id) ? 1 : null;
 	}
 
 	/** Keys of the step. True when the key was used. */
@@ -108,7 +84,7 @@ export class DoDesk {
 
 	/** The step was finished (「끝냈어요」). */
 	async done(id: StepId): Promise<void> {
-		if (id === "write") await this.topic.done();
+		if (id === "topic") await this.topic.done();
 		else if (id === "read") await this.read.done();
 	}
 

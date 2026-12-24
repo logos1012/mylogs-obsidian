@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { checkPrompt, parseCheck } from "../src/english/check.ts";
 import { blankRight, feelNotes, groupBlank, particleOf, phrasalGroup, phraseRe, verbOf } from "../src/english/group.ts";
 import { cardLines, parseDeck, type Card } from "../src/english/model.ts";
-import { entryLines, hasNote, noteName, notePath, pieceToday, readLine, withEntry, writeKind, wroteWord } from "../src/morning/do-model.ts";
-import { clipBefore, clipGone, clipLine, clipOfDay, embedUrl, examplesOf, heardLines, loopOf, MORNING_REVIEWS, morningQueue, orderClips, parseClips, patternOfDay, reviewsBeyond, stageDone, stagesLeft, STAGES, tipsOf, type EngState } from "../src/morning/eng-model.ts";
+import { entryLines, hasNote, noteName, notePath, pieceToday, readLine, withEntry, wroteWord } from "../src/morning/do-model.ts";
+import { examplesOf, MORNING_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, stageDone, stagesLeft, STAGES, tipsOf, type EngState } from "../src/morning/eng-model.ts";
 import { floatHtml, floatMsg, inScript } from "../src/morning/float-page.ts";
 import { mergeMorning, type MorningDay } from "../src/morning/model.ts";
 import { recordLines, reportOf } from "../src/morning/record.ts";
@@ -14,14 +14,14 @@ const TODAY = "2026-12-25";
 // ───────────────────────── 글쓰기: 책 · 주제 글 ─────────────────────────
 
 test("the record says which kind of writing and how much", () => {
-	assert.deepEqual([writeKind("topic"), writeKind("book"), writeKind(undefined), writeKind("x")], ["topic", "book", "book", "book"]);
 	assert.equal(pieceToday({ path: "a.md", topic: "주제", start: 100, now: 900 }), 800);
 	assert.equal(pieceToday(undefined), 0);
 	const d: MorningDay = { log: {}, wrote: { book: "책", start: 1000, now: 1420, title: "1장" }, piece: { path: "글.md", topic: "성실함은  재능인가", start: 0, now: 800 } };
 	assert.equal(wroteWord(d), "책 +420자 (「1장」), 주제 글 +800자 (「성실함은 재능인가」)");
 	assert.equal(wroteWord({ piece: d.piece }), "주제 글 +800자 (「성실함은 재능인가」)");
 	assert.equal(wroteWord({}), "");
-	assert.deepEqual(recordLines({ log: {}, piece: d.piece }), ["- 오늘 쓴 글: 주제 글 +800자 (「성실함은 재능인가」)"]);
+	assert.deepEqual(recordLines({ log: {}, piece: d.piece }), ["- 오늘 쓴 주제 글: +800자 (「성실함은 재능인가」)"]);
+	assert.deepEqual(recordLines(d), ["- 오늘 쓴 글: +420자 (「1장」)", "- 오늘 쓴 주제 글: +800자 (「성실함은 재능인가」)"], "책과 주제 글은 따로 적힌다");
 	const r = reportOf(d);
 	assert.deepEqual([r.wrote, r.piece, r.pieceTopic], [420, 800, "성실함은  재능인가"]);
 });
@@ -30,8 +30,8 @@ test("the record says which kind of writing and how much", () => {
 
 test("a book's note: one file a book, today's entry on top, other days never touched", () => {
 	assert.equal(noteName(" 사피엔스: 유인원에서 / 사이보그까지? "), "사피엔스 유인원에서 사이보그까지");
-	assert.equal(notePath("사피엔스"), "08 My Life/독서/사피엔스.md");
-	assert.equal(notePath("  "), "");
+	assert.equal(notePath("12 Flywheel/책 읽기", "사피엔스"), "12 Flywheel/책 읽기/02 산출물/사피엔스.md");
+	assert.equal(notePath("12 Flywheel/책 읽기", "  "), "");
 	assert.equal(hasNote({ title: "책", from: 1, to: 11 }), false);
 	assert.equal(hasNote({ title: "", from: 1, to: 11, sum: "요약" }), false);
 	assert.equal(hasNote({ title: "책", from: 0, to: 0, think: "생각" }), true);
@@ -54,18 +54,18 @@ test("a book's note: one file a book, today's entry on top, other days never tou
 	const own = withEntry("# 사피엔스\n\n내가 따로 적은 메모\n", { title: "사피엔스", from: 0, to: 0, think: "생각" }, TODAY);
 	assert.ok(own.startsWith("# 사피엔스\n\n내가 따로 적은 메모\n\n## 2026-12-25\n\n### 내 생각\n\n생각\n"));
 	assert.deepEqual(entryLines({ title: "책", from: 0, to: 0, sum: " 요약 " }, TODAY), ["## 2026-12-25", "", "### 요약", "", "요약", ""]);
-	assert.equal(readLine({ title: "사피엔스", from: 112, to: 122, note: "08 My Life/독서/사피엔스.md" }), "《사피엔스》 112→122쪽 (10쪽) · [[08 My Life/독서/사피엔스|독서 노트]]");
+	assert.equal(readLine({ title: "사피엔스", from: 112, to: 122, note: "12 Flywheel/책 읽기/02 산출물/사피엔스.md" }), "《사피엔스》 112→122쪽 (10쪽) · [[12 Flywheel/책 읽기/02 산출물/사피엔스|독서 노트]]");
 	assert.equal(readLine({ title: "사피엔스", from: 112, to: 122 }), "《사피엔스》 112→122쪽 (10쪽)");
-	assert.deepEqual(recordLines({ log: {}, read: { title: "사피엔스", from: 112, to: 122, sum: "요약", note: "08 My Life/독서/사피엔스.md" } }), ["- 읽은 책: 《사피엔스》 112→122쪽 (10쪽) · [[08 My Life/독서/사피엔스|독서 노트]]"]);
+	assert.deepEqual(recordLines({ log: {}, read: { title: "사피엔스", from: 112, to: 122, sum: "요약", note: "12 Flywheel/책 읽기/02 산출물/사피엔스.md" } }), ["- 읽은 책: 《사피엔스》 112→122쪽 (10쪽) · [[12 Flywheel/책 읽기/02 산출물/사피엔스|독서 노트]]"]);
 });
 
 test("the note window's page carries the words safely and only known messages come back", () => {
-	const words = { name: "책 읽기 메모", from: "시작 쪽", to: "끝 쪽", page: "쪽", sum: "요약", think: "내 생각", done: "다 읽었어요", fold: "접기", close: "닫기", saved: "저장됨", noTitle: "책 읽기" };
-	const html = floatHtml({ title: "</script><b>", from: "1", to: "", sum: "줄1\n줄2 </script>", think: "\u2028", left: 600, goal: 10 }, words);
+	const words = { name: "책 읽기 메모", from: "시작 쪽", to: "끝 쪽", page: "쪽", quote: "원문", quoteHint: "붙여 넣기", sum: "요약", think: "내 생각", done: "다 읽었어요", fold: "접기", close: "닫기", saved: "저장됨", noTitle: "책 읽기" };
+	const html = floatHtml({ title: "</script><b>", from: "1", to: "", quote: "원문 </script>", sum: "줄1\n줄2 </script>", think: "\u2028", left: 600, goal: 10 }, words);
 	assert.equal(html.split("</script>").length, 3, "글 속의 </script>가 페이지를 끊지 않는다");
 	assert.ok(html.includes("\\u003c/script>\\u003cb>"));
 	assert.equal(JSON.parse(inScript({ a: "<x>\u2028" })).a, "<x>\u2028");
-	assert.deepEqual(floatMsg({ t: "text", from: "12", to: "22", sum: "가", think: 5, extra: 1 }), { t: "text", from: "12", to: "22", sum: "가", think: "" });
+	assert.deepEqual(floatMsg({ t: "text", from: "12", to: "22", sum: "가", think: 5, extra: 1 }), { t: "text", from: "12", to: "22", quote: "", sum: "가", think: "" });
 	assert.deepEqual(floatMsg({ t: "fold", on: "yes" }), { t: "fold", on: false });
 	assert.deepEqual([floatMsg({ t: "done" }), floatMsg({ t: "run" }), floatMsg(null), floatMsg("text")], [{ t: "done" }, null, null, null]);
 });
@@ -110,8 +110,8 @@ test("구동사 한 묶음: the same verb from the top of the deck, the same gro
 
 test("the five parts: what is left, and when each counts as done", () => {
 	assert.deepEqual([...STAGES], ["review", "pattern", "phrasal", "sentence", "listen"]);
-	const clips = [{ id: "aaaaaaaaaaa", title: "A", sec: 60 }, { id: "bbbbbbbbbbb", title: "B", sec: 70 }];
-	const x: EngState = { cards: CARDS, today: TODAY, reviewedToday: 0, clips, heard: [], bad: [] };
+	const lessons = [{ id: "aaaaaaaaaaa", title: "A", sec: 60, added: TODAY, note: "a.md" }, { id: "bbbbbbbbbbb", title: "B", sec: 70, added: TODAY, note: "b.md" }];
+	const x: EngState = { cards: CARDS, today: TODAY, reviewedToday: 0, lessons, heard: [] };
 	assert.equal(morningQueue(CARDS, TODAY, 0, undefined).length, MORNING_REVIEWS, "아침 몫은 10장");
 	assert.equal(reviewsBeyond(CARDS, TODAY, 0, undefined), 5);
 	assert.equal(morningQueue(CARDS, TODAY, 10, { reviewed: 10 }).length, 0);
@@ -125,7 +125,8 @@ test("the five parts: what is left, and when each counts as done", () => {
 	assert.equal(patternOfDay(learned, "2026-12-26")!.card.back, "It turns out ~", "다음 날은 다음 패턴");
 	assert.equal(stageDone("pattern", { ...x, cards: MINE }, undefined), true, "서고가 비면 할 것이 없다");
 	assert.deepEqual([stageDone("sentence", x, { one: "I have to" }), stageDone("sentence", x, { oneCard: "E-20261225-9" })], [false, true]);
-	assert.deepEqual([stageDone("listen", x, undefined), stageDone("listen", x, { heard: true }), stageDone("listen", { ...x, clips: [] }, undefined)], [false, true, true]);
+	assert.deepEqual([stageDone("listen", x, undefined), stageDone("listen", x, { heard: true }), stageDone("listen", { ...x, lessons: [] }, undefined)], [false, true, true]);
+	assert.equal(stageDone("listen", { ...x, heard: ["aaaaaaaaaaa", "bbbbbbbbbbb"] }, undefined), true, "교재를 다 들었으면 할 것이 없다");
 	assert.deepEqual(examplesOf(PATTERNS[0]), [{ en: "I ended up staying home.", ko: "결국 집에 있었어." }, { en: "We ended up ordering pizza.", ko: "결국 피자를 시켰어." }]);
 	assert.deepEqual(tipsOf(PATTERNS[0]), ["뒤에는 ~ing가 와요."]);
 });
@@ -145,34 +146,8 @@ test("내가 쓴 문장 고치기: the prompt and the answer", () => {
 	assert.ok(cardLines("책 2화를 공개해야 해", "I have to publish episode two.", [], "E-20261225-61", TODAY, "아침 한 문장")[0].endsWith("(from:: 아침 한 문장)"));
 });
 
-test("듣기: the clip list of the vault, the clip of the day, and what the player is told", () => {
-	const text = ["# 듣기 클립", "", "- [Rachel Is Moving Out](https://youtu.be/SgfSvhMqVAY) (sec:: 84) 1:24", "- 링크 없는 줄", "* https://www.youtube.com/watch?v=Z8caxxxIIbQ&t=3", "- [Rachel again](https://youtu.be/SgfSvhMqVAY)", "- [Short](https://www.youtube.com/shorts/abcdefghijk) (sec:: 30)", "글 속의 https://youtu.be/zzzzzzzzzzz 는 줄이 아니다"].join("\n");
-	const clips = parseClips(text);
-	assert.deepEqual(clips, [{ id: "SgfSvhMqVAY", title: "Rachel Is Moving Out", sec: 84 }, { id: "Z8caxxxIIbQ", title: "", sec: 0 }, { id: "abcdefghijk", title: "Short", sec: 30 }]);
-	assert.deepEqual(parseClips(null), []);
-	assert.equal(clipLine({ id: "SgfSvhMqVAY", title: "Rachel [Is] Moving Out", sec: 84 }), "- [Rachel Is Moving Out](https://youtu.be/SgfSvhMqVAY) (sec:: 84) 1:24");
-	assert.deepEqual(parseClips(clipLine(clips[0])), [clips[0]]);
-	const all = [{ id: "ccccccccccc", title: "C", sec: 200 }, { id: "aaaaaaaaaaa", title: "A", sec: 60 }, { id: "ddddddddddd", title: "Long", sec: 1292 }, { id: "bbbbbbbbbbb", title: "B", sec: 61 }, { id: "eeeeeeeeeee", title: "Tiny", sec: 59 }, { id: "bad", title: "x", sec: 100 }];
-	const order = orderClips(all);
-	assert.deepEqual(order.map((c) => c.id), ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"], "1~6분, 짧은 것부터");
-	assert.equal(clipOfDay(order, [], [], undefined)!.id, "aaaaaaaaaaa");
-	assert.equal(clipOfDay(order, ["aaaaaaaaaaa"], [], undefined)!.id, "bbbbbbbbbbb");
-	assert.equal(clipOfDay(order, ["aaaaaaaaaaa"], [], { clip: "aaaaaaaaaaa", heard: true })!.id, "aaaaaaaaaaa", "오늘 들은 클립은 오늘 내내 오늘 클립");
-	assert.equal(clipOfDay(order, [], ["aaaaaaaaaaa"], undefined)!.id, "bbbbbbbbbbb", "재생이 안 됐던 클립은 건너뛴다");
-	assert.equal(clipOfDay(order, [], [], { clip: "aaaaaaaaaaa", bad: ["aaaaaaaaaaa"] })!.id, "bbbbbbbbbbb");
-	assert.equal(clipOfDay(order, [], [], { clip: "zzzzzzzzzzz" })!.id, "aaaaaaaaaaa", "목록에서 지운 클립은 다음 것으로");
-	assert.equal(clipOfDay(order, order.map((c) => c.id), [], undefined), null);
-	assert.equal(clipBefore(order, ["aaaaaaaaaaa", "bbbbbbbbbbb"], order[1])!.id, "aaaaaaaaaaa");
-	assert.equal(clipBefore(order, ["aaaaaaaaaaa"], order[1])!.id, "aaaaaaaaaaa");
-	assert.equal(clipBefore(order, [], order[0]), null);
-	assert.ok(embedUrl("SgfSvhMqVAY").startsWith("https://www.youtube-nocookie.com/embed/SgfSvhMqVAY?enablejsapi=1"));
-	assert.deepEqual([clipGone(150), clipGone(101), clipGone(100), clipGone(153), clipGone(0)], [true, true, true, true, false]);
-	assert.deepEqual([loopOf(12.5), loopOf(3)], [{ from: 7.5, to: 12.5 }, { from: 0, to: 3 }]);
-	assert.deepEqual(heardLines("take a rain check — 다음으로 미루다\n\n- How you doin'?\n한국어만 있는 줄\nI'm on a break! = 우리 잠깐 헤어진 거야"), [
-		{ en: "take a rain check", ko: "다음으로 미루다" },
-		{ en: "How you doin'?", ko: "" },
-		{ en: "I'm on a break!", ko: "우리 잠깐 헤어진 거야" },
-	]);
-	const m = mergeMorning({ heard: ["aaaaaaaaaaa", "aaaaaaaaaaa", "nope", 3], badClips: "x" });
-	assert.deepEqual([m.heard, m.badClips], [["aaaaaaaaaaa"], []]);
+test("settings keep the ids heard and drop what is not one", () => {
+	const m = mergeMorning({ heard: ["aaaaaaaaaaa", "aaaaaaaaaaa", "nope", 3] });
+	assert.deepEqual(m.heard, ["aaaaaaaaaaa"]);
+	assert.deepEqual(mergeMorning({ heard: ["aaaaaaaaaaa"], badClips: [] }).heard, [], "0.97의 「들은 클립」은 교재가 아니라서 처음부터 다시 센다");
 });

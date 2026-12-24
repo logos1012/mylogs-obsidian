@@ -18,7 +18,7 @@ import type { Hit } from "./ask-run.ts";
 import { signed } from "./do-model.ts";
 import { DoDesk, IN_SCREEN } from "./do-view.ts";
 import { MorningMedia, veilFor } from "./media.ts";
-import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, seenSteps, type SkipWhy, START_ROOM, type StepId, type StepSetting, totalMinutes } from "./model.ts";
+import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, seenSteps, type SkipWhy, START_ROOM, type StepId, stepProgress, type StepSetting, totalMinutes } from "./model.ts";
 import { NewsDesk } from "./news-view.ts";
 import { recordLines, reportOf, spentWord, whyWord } from "./record.ts";
 import { canRecord, isEmpty, mergeResult, parseResult, type SpokenResult } from "./result.ts";
@@ -33,7 +33,7 @@ export interface MorningHost {
 	/** Change a day and save it. */
 	change(date: string, fn: (d: MorningDay) => MorningDay): MorningDay;
 	/** Open the screen of a 2부 step. */
-	openStep(id: StepId, kind?: "book" | "topic"): Promise<void>;
+	openStep(id: StepId): Promise<void>;
 	/** The short record in the Daily Pad: what to say about it. */
 	record(date: string): Promise<string>;
 	/** 「물어보기」: this device can run 루미's engine. */
@@ -109,6 +109,7 @@ export class MorningOverlay {
 	private last = Date.now();
 	private unsaved = 0;
 	private padWord = "";
+	private segTimer = 0;
 
 	constructor(
 		private readonly host: MorningHost,
@@ -170,6 +171,12 @@ export class MorningOverlay {
 		this.takeKeys(true);
 		this.timer = window.setInterval(() => this.tick(), 1000);
 		this.render();
+		// the music is there from the first moment (2026-12-25); where no sound may start without a
+		// click, the first click or key anywhere on the screen starts it
+		this.music.play("morning");
+		const wake = () => this.music.wake();
+		this.root.addEventListener("pointerdown", wake, { capture: true });
+		this.root.addEventListener("keydown", wake, { capture: true });
 		void this.findFont();
 		void this.media.keep(date);
 		void this.refresh();
@@ -202,8 +209,6 @@ export class MorningOverlay {
 			repaint: () => {
 				if (this.closed) return;
 				this.renderFoot();
-				// 「책」 ↔ 「주제 글」: the screen the step can open changes with it
-				if (this.step === "write") this.stage.querySelector(".mlmo-open span:last-child")?.setText(this.desk.kind === "topic" ? T.openWriting : T.openBook);
 			},
 			again: () => this.again,
 			say: (text) => this.say(text),
@@ -298,7 +303,7 @@ export class MorningOverlay {
 			// the end of a second look: the record of the day, not written again
 			this.again = false;
 			this.step = null;
-			this.music.stop();
+			this.music.play("morning");
 			this.page = "report";
 			return this.render();
 		}
@@ -371,7 +376,7 @@ export class MorningOverlay {
 		this.running = false;
 		this.step = null;
 		this.change((d) => ({ ...d, finished: true, at: undefined, spent: undefined }));
-		this.music.stop();
+		this.music.play("morning");
 		this.page = "report";
 		this.expand();
 		this.render();
@@ -397,7 +402,7 @@ export class MorningOverlay {
 		this.run(true);
 		this.shrink();
 		try {
-			await this.host.openStep(id, id === "write" ? this.desk.kind : undefined);
+			await this.host.openStep(id);
 		} catch (e) {
 			console.error("[MyLogs] 아침 시작", e);
 			new Notice(T.openFailed);
@@ -450,7 +455,8 @@ export class MorningOverlay {
 		const now = Date.now();
 		const sec = elapsed(this.last, now);
 		this.last = now;
-		this.music.hush(!!this.doc.querySelector(".mlwf") || this.news.ask.speaking);
+		// the music steps back for a voice: the focus timer's, the news being read, a listening lesson
+		this.music.hush(!!this.doc.querySelector(".mlwf") || this.news.ask.speaking || !!this.deskOf?.sounding());
 		if (this.page !== "step" || !this.step || !this.running) return;
 		// 1부 counts only while it is looked at
 		if (PART_OF[this.step] === 1 && this.doc.hidden) return;
@@ -458,6 +464,7 @@ export class MorningOverlay {
 		if (this.unsaved >= SAVE_EVERY) this.keepTime();
 		this.paintClock();
 		this.paintLeft();
+		this.paintProg();
 		if (PART_OF[this.step] === 2 && !this.rang && !this.day.log[this.step] && this.spent(this.step) >= this.minutes(this.step) * 60) {
 			this.rang = true;
 			new Notice(T.timeUp(T.steps[this.step]), 8000);
@@ -483,6 +490,32 @@ export class MorningOverlay {
 		const id = this.step;
 		return Math.max(0, secondsLeft(this.plan(), this.day) - (id && !this.day.log[id] && this.spent(id) < this.minutes(id) * 60 ? this.unsaved : 0));
 	}
+	/** The segment of the step on show: as full as the step is. */
+	private paintProg(): void {
+		const seg = this.top.querySelector<HTMLElement>(".mlmo-prog-line i.is-now");
+		const id = this.step;
+		if (!seg || !id) return;
+		const part = PART_OF[id];
+		const n = part === 1 ? this.slides(id).length : 0;
+		const own = part === 1 ? (n > 1 ? (this.slide + 1) / n : null) : this.inside(id) ? this.desk.progress(id) : null;
+		const p = this.again || this.day.log[id] ? null : stepProgress({ own, spent: this.spent(id), minutes: this.minutes(id), part });
+		seg.style.setProperty("--p", `${Math.round((p ?? 1) * 100)}%`);
+	}
+	/** A segment was tapped: its name shows where the step's name is, for a moment. */
+	private nameSeg(word: string): void {
+		const el = this.top.querySelector<HTMLElement>(".mlmo-prog-text > span");
+		if (!el) return;
+		const was = el.dataset.was ?? el.textContent ?? "";
+		el.dataset.was = was;
+		el.textContent = word;
+		window.clearTimeout(this.segTimer);
+		this.segTimer = window.setTimeout(() => {
+			if (el.isConnected) el.textContent = was;
+			delete el.dataset.was;
+		}, 2500);
+		this.say(word);
+	}
+
 	private paintLeft(): void {
 		const el = this.top.querySelector(".mlmo-left");
 		const text = T.left(Math.round(this.secondsLeft() / 60));
@@ -600,9 +633,15 @@ export class MorningOverlay {
 			plan.forEach((s, i) => {
 				const seg = line.createEl("i");
 				if (i && PART_OF[s.id] !== PART_OF[plan[i - 1].id]) seg.addClass("is-part");
-				if (s.id === this.step) seg.addClass("is-now");
-				else if (d.log[s.id]) seg.addClass(`is-${d.log[s.id]!.state}`);
+				const now = s.id === this.step;
+				if (now) seg.addClass("is-now");
+				// a step looked at once more keeps what the day says of it
+				if (d.log[s.id] && (!now || this.again)) seg.addClass(`is-${d.log[s.id]!.state}`);
+				const word = `${T.steps[s.id]}${now ? ` · ${T.progNow}` : d.log[s.id] ? ` · ${d.log[s.id]!.state === "done" ? T.done : T.skipped}` : ""}`;
+				seg.setAttr("title", word);
+				seg.addEventListener("click", () => this.nameSeg(word));
 			});
+			this.paintProg();
 			const text = box.createDiv({ cls: "mlmo-prog-text" });
 			text.createSpan({ text: `${this.again ? T.againOn : T.parts[PART_OF[this.step]]} · ${T.steps[this.step]}` });
 			if (!this.again) {
@@ -967,7 +1006,7 @@ export class MorningOverlay {
 		el.createEl("p", { cls: "mlmo-muted mlmo-do-say", text: [say, this.day.must ? `${T.must}: ${this.day.must}` : ""].filter(Boolean).join("  ·  ") });
 		this.desk.draw(el, id);
 		if (id === "write" && Platform.isPhone) el.createEl("p", { cls: "mlmo-muted", text: T.doPhone });
-		const open = { write: this.desk.kind === "topic" ? T.openWriting : T.openBook, english: T.openEnglish }[id as string];
+		const open = { write: T.openBook, topic: T.openWriting, english: T.openEnglish }[id as string];
 		if (open && !this.again) this.button(el.createDiv({ cls: "mlmo-acts mlmo-do-more" }), open, () => void this.openScreen(), "is-plain mlmo-open", "arrow-up-right");
 		this.paintRun();
 	}

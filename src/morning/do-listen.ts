@@ -1,88 +1,117 @@
 /**
- * 「아침 시작」 영어 「듣기」: one clip a day from the list in the vault (`듣기 클립.md`), played by
- * YouTube's own embedded player. Nothing of the clip is fetched or kept here: the player is an
- * `<iframe>` of youtube-nocookie.com and is told what to do (speed, seek, captions) through the
- * messages its embed API listens to.
+ * 「아침 시작」 영어 「듣기」: one lesson a day from the list in the vault (`듣기 목록.md`). The sound is
+ * the lesson's own file in the private S3 folder, read through the plugin's private-media route (kept
+ * on this device once read) and played by an `<audio>` of this page, so a sentence can be cut exactly.
+ * The sentences, their meaning and notes are the lesson's note (`./do-sentences.ts`).
+ *
+ * Lessons are made on the Mac (`tools/listen/make.py`); here a link can only be put in the queue.
  */
 
-import { Notice } from "obsidian";
+import { normalizePath, Notice, TFile, TFolder } from "obsidian";
 import { addAskedCard, type EnglishData } from "../english/store.ts";
-import { button, watch } from "./do-ui.ts";
+import { ownLink } from "../studio/private-images.ts";
+import { SentencePane } from "./do-sentences.ts";
+import { button } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
-import { clipBefore, clipGone, clipOfDay, embedUrl, heardLines, loopOf, type Clip } from "./eng-model.ts";
+import { cardNotes, type Lesson, lessonBefore, lessonOfDay, type LessonNote, linkState, parseLesson, parseRegistry, type Registry, REGISTRY_FILE, registrySkeleton, type Sentence, withQueued } from "./listen-model.ts";
 import type { EngDay } from "./model.ts";
 import { T } from "./strings.ts";
-
-const READY_MS = 12_000;
 
 export interface ListenHost {
 	host: DoHost;
 	data(): EnglishData;
-	clips(): Clip[];
+	registry(): Registry;
+	/** The registry changed in the vault: read it again. */
+	reload(): Promise<void>;
 	eng(): EngDay | undefined;
 	setEng(fn: (e: EngDay) => EngDay): void;
 	/** The part is done or changed: paint the whole step again. */
 	changed(): void;
 }
 
+type Why = "loading" | "no-note" | "no-audio" | "";
+
 export class ListenPart {
-	private frame: HTMLIFrameElement | null = null;
-	private which: "today" | "before" = "today";
-	private ready = false;
-	private failed = 0;
-	private slow = false;
-	private time = 0;
-	private rate = 1;
-	private cc = false;
-	private loop: { from: number; to: number } | null = null;
-	private busy = false;
-	private timers: number[] = [];
 	private el: HTMLElement | null = null;
-	private readonly onMsg = (e: MessageEvent) => this.got(e);
+	private which: "today" | "before" = "today";
+	private audio: HTMLAudioElement | null = null;
+	private url = "";
+	private pane: SentencePane | null = null;
+	/** The lesson on show, and why it cannot be played (when it cannot). */
+	private of = "";
+	private why: Why = "";
+	private rate = 1;
+	private clock = 0;
+	private adding = false;
+	/** When the sound last ran (ms): the pause between two repeats is still listening. */
+	private heardAt = 0;
 
 	constructor(private readonly x: ListenHost) {}
 
 	private get m() {
 		return this.x.host.plugin.settings.morning;
 	}
-	today(): Clip | null {
-		return clipOfDay(this.x.clips(), this.m.heard, this.m.badClips, this.x.eng());
+	today(): Lesson | null {
+		return lessonOfDay(this.x.registry().lessons, this.m.heard, this.x.eng()?.clip);
 	}
-	private before(): Clip | null {
-		return clipBefore(this.x.clips(), this.m.heard, this.today());
+	private before(): Lesson | null {
+		return lessonBefore(this.x.registry().lessons, this.m.heard, this.today());
 	}
 
+	/** The sound and the pane are let go. */
 	stop(): void {
-		window.removeEventListener("message", this.onMsg);
-		for (const t of this.timers) window.clearTimeout(t);
-		this.timers = [];
-		this.frame = null;
-		this.ready = false;
-		this.loop = null;
+		window.clearInterval(this.clock);
+		this.clock = 0;
+		this.pane?.stop();
+		this.pane = null;
+		if (this.audio) {
+			this.audio.pause();
+			this.audio.removeAttribute("src");
+			this.audio.load();
+		}
+		this.audio = null;
+		if (this.url) URL.revokeObjectURL(this.url);
+		this.url = "";
+		this.of = "";
+		this.why = "";
+	}
+
+	sounding(): boolean {
+		return !!this.audio && (!this.audio.paused || Date.now() - this.heardAt < 4000);
+	}
+
+	key(e: KeyboardEvent): boolean {
+		return !!this.pane && !this.x.host.again() && this.pane.key(e);
+	}
+
+	/** For checks from outside (how exactly a sentence stopped). */
+	get probe(): { pane: SentencePane | null; audio: HTMLAudioElement | null; why: string } {
+		return { pane: this.pane, audio: this.audio, why: this.why };
 	}
 
 	draw(el: HTMLElement): void {
-		this.stop();
 		this.el = el;
 		el.empty();
 		const again = this.x.host.again();
 		const today = this.today();
 		const e = this.x.eng();
-		if (!this.x.clips().length) return void el.createEl("p", { cls: "mlmo-text", text: T.doClipNoList });
-		if (!today) return void el.createEl("p", { cls: "mlmo-text", text: T.doClipNoMore });
-		if (again) return void el.createEl("p", { cls: "mlmo-text", text: e?.heard ? T.doClipHeard(today.title) : T.doClipNotHeard });
-		// the clip of the day is settled the first time it is shown
+		if (again) return void el.createEl("p", { cls: "mlmo-text", text: e?.heard && today ? T.doClipHeard(today.title) : T.doClipNotHeard });
+		if (!today) {
+			this.stop();
+			el.createEl("p", { cls: "mlmo-text", text: this.x.registry().lessons.length ? T.doClipNoMore : T.doClipNoList });
+			return this.drawAdd(el);
+		}
+		// the lesson of the day is settled the first time it is shown
 		if (e?.clip !== today.id) this.x.setEng((v) => ({ ...v, clip: today.id }));
 		const before = this.before();
 		if (!before) this.which = "today";
-		const clip = this.which === "before" && before ? before : today;
+		const lesson = this.which === "before" && before ? before : today;
 
 		if (before) {
 			const tabs = el.createDiv({ cls: "mlmo-eng-tabs", attr: { role: "tablist" } });
 			const tab = (w: "before" | "today", text: string) => {
 				const b = button(tabs, text, () => {
 					this.which = w;
-					this.failed = 0;
 					this.draw(el);
 				}, this.which === w ? "is-on" : "");
 				b.setAttr("role", "tab");
@@ -91,153 +120,124 @@ export class ListenPart {
 			tab("before", T.doClipBefore);
 			tab("today", T.doClipToday);
 		}
-		el.createDiv({ cls: "mlmo-clip-t", text: clip.title || T.doClipToday });
-		if (this.failed) {
-			const box = el.createDiv({ cls: "mlmo-write-clash", attr: { role: "alert" } });
-			box.createEl("p", { text: T.doClipGone(this.failed) });
-			if (clip.id === today.id) button(box.createDiv({ cls: "mlmo-acts" }), T.doClipNext, () => void this.next(today), "is-main mlmo-clip-next");
-			return;
-		}
-		const wrap = el.createDiv({ cls: "mlmo-clip" });
-		this.ready = false;
-		this.slow = false;
-		this.time = 0;
-		this.rate = 1;
-		this.cc = false;
-		const f = wrap.createEl("iframe", { attr: { src: embedUrl(clip.id), title: clip.title || "YouTube", allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowfullscreen: "true", referrerpolicy: "strict-origin-when-cross-origin" } });
-		this.frame = f;
-		window.addEventListener("message", this.onMsg);
-		const hello = () => this.frame === f && !this.ready && this.send({ event: "listening", id: 1, channel: "widget" });
-		f.addEventListener("load", () => {
-			hello();
-			for (const ms of [400, 1200, 3000]) this.timers.push(window.setTimeout(hello, ms));
-		});
-		this.timers.push(
-			window.setTimeout(() => {
-				if (this.frame !== f || this.ready) return;
-				this.slow = true;
-				this.paintCtl(clip, today);
-			}, READY_MS),
-		);
+		el.createDiv({ cls: "mlmo-clip-t", text: lesson.title || T.doClipToday });
 		el.createDiv({ cls: "mlmo-clip-ctl" });
-		this.paintCtl(clip, today);
-		if (clip.id !== today.id) return;
-
-		el.createEl("label", { cls: "mlmo-read-l", text: T.doClipNotes, attr: { for: "mlmo-clip-notes" } });
-		const notes = el.createEl("textarea", { cls: "mlmo-read-box mlmo-clip-notes", attr: { id: "mlmo-clip-notes", placeholder: T.doClipNotesHint, spellcheck: "false" } });
-		notes.value = e?.heardLines ?? "";
-		watch(notes, { typed: () => this.x.setEng((v) => (v.heardLines === notes.value ? v : { ...v, heardLines: notes.value })) });
-		const acts = el.createDiv({ cls: "mlmo-acts" });
-		button(acts, T.doClipCards, () => void this.cards(today, notes), "mlmo-clip-cards", "plus");
+		el.createDiv({ cls: "mlmo-sent" });
+		if (this.of !== lesson.id) void this.open(lesson);
+		else this.paintBody();
+		if (lesson.id !== today.id) return;
+		const acts = el.createDiv({ cls: "mlmo-acts mlmo-clip-end" });
 		acts.createSpan({ cls: "mlmo-muted mlmo-clip-made", text: e?.heardCards ? T.doClipCardsMade(e.heardCards) : "" });
 		if (!e?.heard) button(acts, T.doClipDone, () => this.heard(today), "is-main mlmo-clip-done", "check");
 		else acts.createSpan({ cls: "mlmo-muted", text: T.doClipHeard(today.title) });
+		this.drawAdd(el);
 	}
 
-	private send(o: Record<string, unknown>): void {
-		this.frame?.contentWindow?.postMessage(JSON.stringify(o), "https://www.youtube-nocookie.com");
-	}
-	private cmd(func: string, ...args: unknown[]): void {
-		this.send({ event: "command", func, args });
-	}
-
-	private got(e: MessageEvent): void {
-		if (!this.frame || e.source !== this.frame.contentWindow || !/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return;
-		type Msg = { event?: string; info?: unknown };
-		let d: Msg;
+	/** The lesson's note and its sound. */
+	private async open(lesson: Lesson): Promise<void> {
+		this.stop();
+		this.of = lesson.id;
+		this.why = "loading";
+		this.paintBody();
+		const plugin = this.x.host.plugin;
+		const f = lesson.note ? plugin.app.vault.getAbstractFileByPath(normalizePath(lesson.note)) : null;
+		const note: LessonNote | null = f instanceof TFile ? parseLesson(await plugin.app.vault.cachedRead(f)) : null;
+		if (this.of !== lesson.id) return;
+		if (!note) {
+			this.why = "no-note";
+			return this.paintBody();
+		}
+		const link = ownLink(note.audio, plugin.settings.studio.s3Bucket.trim());
+		let blob: Blob | null = null;
 		try {
-			d = (typeof e.data === "string" ? JSON.parse(e.data) : e.data) as Msg;
-		} catch {
-			return;
+			if (link) blob = await plugin.privateImages.load(link);
+		} catch (e) {
+			console.error("[MyLogs] 아침 시작 듣기 음성", e);
 		}
-		if (!d || typeof d !== "object") return;
-		if (d.event === "onReady" || d.event === "initialDelivery" || d.event === "infoDelivery") {
-			if (!this.ready) {
-				this.ready = true;
-				this.slow = false;
-				this.repaintCtl();
-			}
+		if (this.of !== lesson.id) return;
+		if (!blob) {
+			this.why = "no-audio";
+			return this.paintBody();
 		}
-		if (d.event === "onError") {
-			const code = Number(d.info);
-			if (clipGone(code)) {
-				this.failed = code;
-				if (this.el) this.draw(this.el);
-			}
-			return;
-		}
-		const info = d.info as { currentTime?: unknown; playbackRate?: unknown; playerState?: unknown } | null;
-		if (!info || typeof info !== "object") return;
-		if (typeof info.playbackRate === "number" && info.playbackRate !== this.rate) {
-			this.rate = info.playbackRate;
-			this.repaintCtl();
-		}
-		if (info.playerState === 1) this.x.host.active();
-		if (typeof info.currentTime === "number") {
-			this.time = info.currentTime;
-			if (this.loop && this.time >= this.loop.to) this.cmd("seekTo", this.loop.from, true);
-		}
+		this.url = URL.createObjectURL(blob.type.startsWith("audio/") ? blob : new Blob([blob], { type: "audio/mp4" }));
+		const audio = new Audio();
+		audio.preload = "auto";
+		audio.src = this.url;
+		audio.playbackRate = this.rate;
+		this.audio = audio;
+		const ready = () => audio.readyState >= 1;
+		const pane = new SentencePane(
+			plugin,
+			normalizePath(lesson.note),
+			note,
+			{
+				seek: (t) => (audio.currentTime = t),
+				play: () => void audio.play().catch((err) => console.error("[MyLogs] 아침 시작 듣기", err)),
+				pause: () => audio.pause(),
+				now: () => audio.currentTime,
+				ready,
+				active: () => this.x.host.active(),
+			},
+			{ card: (s) => this.card(lesson, s) },
+		);
+		this.pane = pane;
+		// `timeupdate` comes four times a second: too coarse to stop at the end of a sentence
+		this.clock = window.setInterval(() => {
+			if (this.audio !== audio || audio.paused) return;
+			this.heardAt = Date.now();
+			pane.tick();
+		}, 20);
+		audio.addEventListener("ended", () => pane.ended());
+		audio.addEventListener("playing", () => this.x.host.active());
+		audio.addEventListener("loadedmetadata", () => this.audio === audio && this.paintBody());
+		audio.addEventListener("error", () => {
+			if (this.audio !== audio) return;
+			this.pane?.stop();
+			this.pane = null;
+			this.why = "no-audio";
+			this.paintBody();
+		});
+		this.why = "";
+		this.paintBody();
 	}
 
-	private ctl: { clip: Clip; today: Clip } | null = null;
-	private repaintCtl(): void {
-		if (this.ctl) this.paintCtl(this.ctl.clip, this.ctl.today);
-	}
-	private paintCtl(clip: Clip, today: Clip): void {
-		this.ctl = { clip, today };
-		const el = this.el?.querySelector<HTMLElement>(".mlmo-clip-ctl");
-		if (!el) return;
-		el.empty();
-		const acts = el.createDiv({ cls: "mlmo-acts" });
-		const on = (b: HTMLButtonElement, v: boolean) => {
-			b.toggleClass("is-on", v);
-			b.setAttr("aria-pressed", String(v));
-			b.disabled = !this.ready;
-		};
-		on(button(acts, T.doClipPlay, () => this.cmd("playVideo"), "", "play"), false);
-		on(button(acts, T.doClipRestart, () => {
-			this.loop = null;
-			this.cmd("seekTo", 0, true);
-			this.cmd("playVideo");
-			this.repaintCtl();
-		}, "", "rotate-ccw"), false);
-		on(button(acts, T.doClipSlowRate, () => {
+	private paintBody(): void {
+		const el = this.el;
+		if (!el || !el.isConnected) return;
+		const ctl = el.querySelector<HTMLElement>(".mlmo-clip-ctl");
+		const sent = el.querySelector<HTMLElement>(".mlmo-sent");
+		if (!ctl || !sent) return;
+		ctl.empty();
+		sent.empty();
+		if (this.why || !this.pane || !this.audio) return void sent.createEl("p", { cls: "mlmo-muted mlmo-sent-none", text: T.doLessonNone[this.why || "loading"] });
+		const audio = this.audio;
+		const acts = ctl.createDiv({ cls: "mlmo-acts" });
+		const slow = button(acts, T.doClipSlowRate, () => {
 			this.rate = this.rate === 0.75 ? 1 : 0.75;
-			this.cmd("setPlaybackRate", this.rate);
-			this.repaintCtl();
-		}, "mlmo-clip-rate"), this.rate === 0.75);
-		on(button(acts, T.doClipLoop, () => {
-			this.loop = this.loop ? null : loopOf(this.time);
-			if (this.loop) {
-				this.cmd("seekTo", this.loop.from, true);
-				this.cmd("playVideo");
-			}
-			this.repaintCtl();
-		}, "mlmo-clip-loop", "repeat"), !!this.loop);
-		on(button(acts, T.doClipCc, () => {
-			this.cc = !this.cc;
-			if (this.cc) {
-				this.cmd("loadModule", "captions");
-				this.cmd("setOption", "captions", "track", { languageCode: "en" });
-			} else this.cmd("unloadModule", "captions");
-			this.repaintCtl();
-		}, "mlmo-clip-cc", "captions"), this.cc);
-		el.createEl("p", { cls: "mlmo-muted", text: this.slow ? T.doClipSlow : clip.id === today.id ? T.doClipSay : T.doClipBeforeSay });
-		if (this.slow && clip.id === today.id) button(el.createDiv({ cls: "mlmo-acts" }), T.doClipNext, () => void this.next(today), "mlmo-clip-next");
+			audio.playbackRate = this.rate;
+			this.paintBody();
+		}, `mlmo-clip-rate${this.rate === 0.75 ? " is-on" : ""}`, "gauge");
+		slow.setAttr("aria-pressed", String(this.rate === 0.75));
+		ctl.createEl("p", { cls: "mlmo-muted", text: this.which === "before" ? T.doClipBeforeSay : T.doClipSay });
+		this.pane.draw(sent);
 	}
 
-	/** The clip would not play: it is put aside for good and the next one is the day's. */
-	private async next(today: Clip): Promise<void> {
-		const m = this.m;
-		if (!m.badClips.includes(today.id)) m.badClips = [...m.badClips, today.id];
-		this.x.setEng((v) => ({ ...v, clip: undefined, bad: [...(v.bad ?? []), today.id] }));
-		this.failed = 0;
-		this.slow = false;
-		await this.x.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
-		this.x.changed();
+	private async card(lesson: Lesson, s: Sentence): Promise<boolean> {
+		const d = this.x.data();
+		try {
+			await addAskedCard(this.x.host.plugin, d.element, s.ko || T.doClipFront(lesson.title), s.text, [...cardNotes(s), T.doClipFrom(lesson.title, lesson.id)], d.today, "듣기");
+		} catch (e) {
+			console.error("[MyLogs] 아침 시작 듣기", e);
+			new Notice(T.doEngSaveFailed);
+			return false;
+		}
+		this.x.setEng((v) => ({ ...v, heardCards: (v.heardCards ?? 0) + 1 }));
+		this.el?.querySelector(".mlmo-clip-made")?.setText(T.doClipCardsMade(this.x.eng()?.heardCards ?? 1));
+		new Notice(T.doClipCardsMade(1));
+		return true;
 	}
 
-	private heard(today: Clip): void {
+	private heard(today: Lesson): void {
 		const m = this.m;
 		if (!m.heard.includes(today.id)) m.heard = [...m.heard, today.id];
 		this.x.setEng((v) => ({ ...v, clip: today.id, heard: true }));
@@ -245,30 +245,52 @@ export class ListenPart {
 		this.x.changed();
 	}
 
-	/** Each line of the box becomes a card of 「내 말」, studied today. */
-	private async cards(today: Clip, box: HTMLTextAreaElement): Promise<void> {
-		if (this.busy) return;
-		const lines = heardLines(box.value);
-		if (!lines.length) return void new Notice(T.doClipNoLines);
-		this.busy = true;
-		const d = this.x.data();
-		let made = 0;
+	// ───────── 링크 넣기 ─────────
+
+	private drawAdd(el: HTMLElement): void {
+		const box = el.createEl("details", { cls: "mlmo-clip-add" });
+		const q = this.x.registry().queue.length;
+		box.createEl("summary", { text: q ? T.doLinkHeadN(q) : T.doLinkHead });
+		box.createEl("p", { cls: "mlmo-muted", text: T.doLinkSay });
+		const row = box.createDiv({ cls: "mlmo-acts" });
+		const inp = row.createEl("input", { cls: "mlmo-clip-link", attr: { type: "text", placeholder: T.doLinkPlace, "aria-label": T.doLinkHead, inputmode: "url" } });
+		const say = box.createEl("p", { cls: "mlmo-muted mlmo-clip-link-say", attr: { "aria-live": "polite" } });
+		const add = () => void this.addLink(inp, say);
+		button(row, T.doLinkAdd, add, "mlmo-clip-link-add", "plus");
+		inp.addEventListener("keydown", (e) => {
+			if (e.key !== "Enter" || e.isComposing) return;
+			e.preventDefault();
+			e.stopPropagation();
+			add();
+		});
+	}
+
+	private async addLink(inp: HTMLInputElement, say: HTMLElement): Promise<void> {
+		if (this.adding || !inp.value.trim()) return;
+		this.adding = true;
 		try {
-			for (const l of lines) {
-				await addAskedCard(this.x.host.plugin, d.element, l.ko || T.doClipFront(today.title), l.en, [T.doClipFrom(today.title, today.id)], d.today, "듣기");
-				made++;
+			await this.x.reload();
+			const st = linkState(inp.value, this.x.registry());
+			if (st.kind === "bad") return void say.setText(T.doLinkBad);
+			if (st.kind === "have") return void say.setText(T.doLinkHave(st.lesson.title, st.lesson.added));
+			if (st.kind === "queued") return void say.setText(T.doLinkQueued);
+			const app = this.x.host.plugin.app;
+			const path = normalizePath(`${this.x.data().element.folder}/${REGISTRY_FILE}`);
+			const f = app.vault.getAbstractFileByPath(path);
+			if (f instanceof TFile) await app.vault.process(f, (text) => (linkState(st.id, parseRegistry(text)).kind === "new" ? withQueued(text, st.id) : text));
+			else {
+				const dir = path.slice(0, path.lastIndexOf("/"));
+				if (!(app.vault.getAbstractFileByPath(dir) instanceof TFolder)) await app.vault.createFolder(dir);
+				await app.vault.create(path, withQueued(registrySkeleton(this.x.data().today), st.id));
 			}
+			inp.value = "";
+			await this.x.reload();
+			say.setText(T.doLinkAdded);
 		} catch (e) {
-			console.error("[MyLogs] 아침 시작 듣기", e);
-			new Notice(T.doEngSaveFailed);
+			console.error("[MyLogs] 아침 시작 듣기 링크", e);
+			say.setText(T.doLinkFailed);
+		} finally {
+			this.adding = false;
 		}
-		this.busy = false;
-		if (!made) return;
-		// the lines that became cards leave the box; the rest stay to try again
-		const rest = heardLines(box.value).slice(made).map((l) => (l.ko ? `${l.en} — ${l.ko}` : l.en)).join("\n");
-		this.x.setEng((v) => ({ ...v, heardLines: rest, heardCards: (v.heardCards ?? 0) + made }));
-		new Notice(T.doClipCardsMade(made));
-		box.value = rest;
-		this.el?.querySelector(".mlmo-clip-made")?.setText(T.doClipCardsMade(this.x.eng()?.heardCards ?? made));
 	}
 }

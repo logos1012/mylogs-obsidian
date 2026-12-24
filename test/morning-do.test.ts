@@ -9,9 +9,12 @@ const S = mergeMorning(undefined);
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 
 test("글쓰기 · 책 읽기 · 영어 are on every day; 콘텐츠 기획 is off", () => {
-	for (const id of MUST) assert.deepEqual(DEFAULT_MORNING.steps.find((s) => s.id === id), { id, on: true, minutes: { write: 40, read: 20, english: 10 }[id as "write"], days: ALL });
+	for (const id of MUST) assert.deepEqual(DEFAULT_MORNING.steps.find((s) => s.id === id), { id, on: true, minutes: { write: 40, topic: 15, read: 20, english: 10 }[id as "write"], days: ALL });
 	assert.equal(DEFAULT_MORNING.steps.find((s) => s.id === "plan")?.on, false);
-	for (const date of ["2026-12-20", "2026-12-22", "2026-12-24", "2026-12-26"]) assert.deepEqual(planOf(S, date, "all").slice(-3).map((s) => s.id), ["write", "read", "english"]);
+	for (const date of ["2026-12-20", "2026-12-22", "2026-12-24", "2026-12-26"]) assert.deepEqual(planOf(S, date, "all").slice(-4).map((s) => s.id), ["write", "topic", "read", "english"]);
+	// 주제 글 is a step of its own since 0.98.0: settings saved before it get it right after 글쓰기
+	const old = mergeMorning({ steps: DEFAULT_MORNING.steps.filter((s) => s.id !== "topic").map((s) => (s.id === "write" ? { ...s, minutes: 30 } : s)) });
+	assert.deepEqual(old.steps.slice(old.steps.findIndex((s) => s.id === "write")).map((s) => [s.id, s.on, s.minutes]).slice(0, 2), [["write", true, 30], ["topic", true, 15]]);
 	// someone's saved choice stays
 	const kept = mergeMorning({ steps: [{ id: "read", on: false, minutes: 20, days: [1] }, { id: "plan", on: true, minutes: 40, days: [1, 3] }] });
 	assert.deepEqual(kept.steps.find((s) => s.id === "read"), { id: "read", on: false, minutes: 20, days: [1] });
@@ -22,13 +25,13 @@ test("글쓰기 · 책 읽기 · 영어 are on every day; 콘텐츠 기획 is of
 test("the must-do steps not done are 못 한 것: skipped ones and ones never reached", () => {
 	const plan = planOf(S, "2026-12-24", "all");
 	const d: MorningDay = { log: { vision: { state: "done", sec: 60 }, goals: { state: "skipped", sec: 0, why: "time" }, write: { state: "done", sec: 1200 }, read: { state: "skipped", sec: 5, why: "time" } } };
-	assert.deepEqual(mustLeft(plan, d), [{ id: "read", log: d.log.read }, { id: "english" }]);
+	assert.deepEqual(mustLeft(plan, d), [{ id: "topic" }, { id: "read", log: d.log.read }, { id: "english" }]);
 	assert.deepEqual(mustLeft(plan, { log: Object.fromEntries(MUST.map((id) => [id, { state: "done", sec: 1 }])) }), []);
 	// a step turned off is not owed
-	assert.deepEqual(mustLeft(plan.filter((s) => s.id !== "english"), d).map((x) => x.id), ["read"]);
+	assert.deepEqual(mustLeft(plan.filter((s) => s.id !== "english"), d).map((x) => x.id), ["topic", "read"]);
 	const r = reportOf(d, plan);
 	assert.deepEqual(r.skipped.map((x) => x.id), ["goals"], "못 한 것은 건너뛴 것에 또 나오지 않는다");
-	assert.deepEqual(r.left.map((x) => x.id), ["read", "english"]);
+	assert.deepEqual(r.left.map((x) => x.id), ["topic", "read", "english"]);
 	assert.deepEqual(reportOf(d).left, [], "계획을 모르면 못 한 것도 없다");
 });
 
@@ -118,8 +121,8 @@ test("the record says what was left, how much was written and which pages were r
 	};
 	assert.deepEqual(recordLines(d, plan), [
 		"- 한 것: 비전, 글쓰기 25분 (모두 26분)",
-		"- 못 한 것: 책 읽고 요약 · 내 생각(시간이 없어요), 영어",
-		"- 오늘 쓴 글: 책 +420자 (「1장 시작」)",
+		"- 못 한 것: 주제 글, 책 읽고 요약 · 내 생각(시간이 없어요), 영어",
+		"- 오늘 쓴 글: +420자 (「1장 시작」)",
 		"- 읽은 책: 《사피엔스》 112→118쪽 (6쪽)",
 		"- 책 세 줄 요약",
 		"\t- 하나",

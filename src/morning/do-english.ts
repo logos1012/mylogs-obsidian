@@ -11,15 +11,16 @@ import { blankRight, feelNotes, groupBlank } from "../english/group.ts";
 import { INTERVALS, type Card } from "../english/model.ts";
 import { addAskedCard, answerCard, type EnglishData, learnCard, learnCards, loadEnglish } from "../english/store.ts";
 import { ListenPart } from "./do-listen.ts";
+import { parseRegistry, type Registry, REGISTRY_FILE } from "./listen-model.ts";
 import { button, watch } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
-import { CLIPS_FILE, examplesOf, groupOfDay, MORE_REVIEWS, morningQueue, parseClips, patternOfDay, reviewsBeyond, type Clip, type EngState, type Stage, stageDone, STAGES, stageSkipped, stagesLeft, tipsOf } from "./eng-model.ts";
+import { examplesOf, groupOfDay, MORE_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, type EngState, type Stage, stageDone, STAGES, stageSkipped, stagesLeft, tipsOf } from "./eng-model.ts";
 import type { EngDay, Fix } from "./model.ts";
 import { T } from "./strings.ts";
 
 export class EngDesk {
 	private eng: EnglishData | null | undefined;
-	private clips: Clip[] = [];
+	private registry: Registry = { lessons: [], queue: [] };
 	private el: HTMLElement | null = null;
 	private at: Stage | null = null;
 	private revealed = false;
@@ -41,7 +42,8 @@ export class EngDesk {
 		this.listen = new ListenPart({
 			host,
 			data: () => this.eng!,
-			clips: () => this.clips,
+			registry: () => this.registry,
+			reload: () => this.readRegistry(),
 			eng: () => this.day,
 			setEng: (fn) => this.setEng(fn),
 			changed: () => this.repaint(),
@@ -63,13 +65,19 @@ export class EngDesk {
 		const d = this.eng;
 		if (!d) return null;
 		const m = this.host.plugin.settings.morning;
-		return { cards: d.cards, today: d.today, reviewedToday: d.summary.known + d.summary.unknown, clips: this.clips, heard: m.heard, bad: m.badClips };
+		return { cards: d.cards, today: d.today, reviewedToday: d.summary.known + d.summary.unknown, lessons: this.registry.lessons, heard: m.heard };
 	}
 
 	draw(el: HTMLElement): void {
 		this.el = el.createDiv({ cls: "mlmo-eng" });
 		if (this.eng === undefined && !this.busy) void this.load();
 		this.paint();
+	}
+
+	/** Parts done or passed over, of all of them (0…1); null before the cards are read. */
+	progress(): number | null {
+		const x = this.state();
+		return x ? (STAGES.length - stagesLeft(x, this.day).length) / STAGES.length : null;
 	}
 
 	fulfilled(): boolean {
@@ -79,6 +87,7 @@ export class EngDesk {
 
 	key(e: KeyboardEvent): boolean {
 		const x = this.state();
+		if (x && !this.busy && this.at === "listen") return this.listen.key(e);
 		if (!x || this.busy || this.host.again() || this.at !== "review") return false;
 		const top = morningQueue(x.cards, x.today, x.reviewedToday, this.day)[0];
 		if (!top) return false;
@@ -102,15 +111,18 @@ export class EngDesk {
 		void this.leave();
 	}
 
+	private async readRegistry(): Promise<void> {
+		if (!this.eng) return;
+		const f = this.host.plugin.app.vault.getAbstractFileByPath(normalizePath(`${this.eng.element.folder}/${REGISTRY_FILE}`));
+		this.registry = parseRegistry(f instanceof TFile ? await this.host.plugin.app.vault.cachedRead(f) : null);
+	}
+
 	private async load(): Promise<void> {
 		this.busy = true;
 		try {
 			this.eng = await loadEnglish(this.host.plugin);
 			this.error = "";
-			if (this.eng) {
-				const f = this.host.plugin.app.vault.getAbstractFileByPath(normalizePath(`${this.eng.element.folder}/${CLIPS_FILE}`));
-				this.clips = f instanceof TFile ? parseClips(await this.host.plugin.app.vault.cachedRead(f)) : [];
-			}
+			await this.readRegistry();
 		} catch (e) {
 			console.error("[MyLogs] 아침 시작 영어", e);
 			this.error = T.doEngFailed;
@@ -126,6 +138,10 @@ export class EngDesk {
 	}
 
 	/** The part on show: the one chosen, else the first one left. */
+	sounding(): boolean {
+		return this.at === "listen" && this.listen.sounding();
+	}
+
 	private stage(x: EngState): Stage {
 		if (this.at) return this.at;
 		return (this.at = stagesLeft(x, this.day)[0] ?? STAGES[0]);
