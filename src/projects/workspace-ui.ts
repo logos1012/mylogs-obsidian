@@ -17,6 +17,8 @@ export interface WorkspaceHost {
 	file(path: string): void; wheel(e: FlywheelElement): void;
 	/** 「지금 하는 업무」 (업무함의 건과 예비 플랜). */
 	work?(parent: HTMLElement): void;
+	/** 「참고자료」 (회사 프로젝트만, S3 비공개 폴더). */
+	materials?(parent: HTMLElement): void;
 	milestones(parent: HTMLElement): void;
 	schedule?(parent: HTMLElement, calendar?: HTMLElement): void;
 	/** Open folders in 작업 자료, paths relative to the project folder (`99 작업실/10 자료`). */
@@ -144,6 +146,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 			if (direct.includes(e.id)) b.createSpan({ cls: "pf-workspace-muted", text: " · 나온 요소" });
 		}
 	}
+	h.materials?.(side);
 	const files = side.createDiv({ cls: "pf-workspace-group" }); files.createEl("h2", { text: "작업 자료" });
 	for (const [relative, label] of [["01 초안", "초안"], ["02 산출물", "산출물"], ["99 작업실", "작업실"]] as const) {
 		const items = workspaceFiles(h.paths, p.folder, relative).filter((f) => relative !== "99 작업실" || !/^(로그\/|AGENTS\.md$)/.test(f.label));

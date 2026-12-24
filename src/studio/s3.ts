@@ -97,8 +97,9 @@ export async function sign(c: S3Config, req: { method: string; key: string; quer
  * Presigned GET (SigV4 query string): an address that opens one private object for `expires` seconds.
  * Signed on this device with its own key — no server. `<video>`/`<img>` can load it directly.
  * `hostName` overrides the virtual-host name (tests use AWS's documented example host).
+ * `disposition`: the Content-Disposition S3 answers with (the file name to download as).
  */
-export async function presignGet(c: S3Config, key: string, o: { expires?: number; now?: Date; hostName?: string } = {}): Promise<string> {
+export async function presignGet(c: S3Config, key: string, o: { expires?: number; now?: Date; hostName?: string; disposition?: string } = {}): Promise<string> {
 	const { amz, day } = stamp(o.now ?? new Date());
 	const hostName = o.hostName ?? host(c);
 	const scope = `${day}/${c.region}/s3/aws4_request`;
@@ -109,6 +110,7 @@ export async function presignGet(c: S3Config, key: string, o: { expires?: number
 		"X-Amz-Expires": String(Math.max(1, Math.min(604800, Math.round(o.expires ?? 3600)))),
 		"X-Amz-SignedHeaders": "host",
 	};
+	if (o.disposition) query["response-content-disposition"] = o.disposition;
 	const q = Object.entries(query)
 		.map(([k, v]) => [uriEncode(k), uriEncode(v)])
 		.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
@@ -137,6 +139,20 @@ const MIME: Record<string, string> = {
 	m4v: "video/x-m4v",
 	webm: "video/webm",
 	pdf: "application/pdf",
+	hwp: "application/x-hwp",
+	hwpx: "application/hwp+zip",
+	doc: "application/msword",
+	docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	xls: "application/vnd.ms-excel",
+	xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	ppt: "application/vnd.ms-powerpoint",
+	pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	mp3: "audio/mpeg",
+	m4a: "audio/mp4",
+	aac: "audio/aac",
+	wav: "audio/wav",
+	ogg: "audio/ogg",
+	flac: "audio/flac",
 };
 
 export const mimeOf = (name: string) => MIME[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
@@ -161,6 +177,37 @@ export async function putObject(c: S3Config, send: Send, key: string, body: Arra
 	if (r.status < 200 || r.status >= 300) throw new Error(`S3 올리기 실패 (${r.status}) ${s3Error(r.text)}`);
 	return publicUrl(c, key);
 }
+
+// ───────────────────────── private objects ─────────────────────────
+
+/** Never the media prefix: that folder is served publicly. */
+export const PRIVATE_PREFIX = "private/";
+/** A key inside `private/`, with no empty, `.` or `..` part. */
+export const isPrivateKey = (key: string) => key.startsWith(PRIVATE_PREFIX) && key.split("/").every((s) => s && s !== "." && s !== "..");
+
+/** An S3 answer that is not a success. The message has no address in it. */
+export class S3HttpError extends Error {
+	readonly status: number;
+	readonly code: string;
+	constructor(status: number, code: string) {
+		super(`S3 ${status}${code ? ` ${code}` : ""}`);
+		this.status = status;
+		this.code = code;
+	}
+}
+
+async function privateCall(c: S3Config, send: Send, method: "PUT" | "HEAD", key: string, body?: ArrayBuffer, contentType?: string): Promise<void> {
+	if (!isPrivateKey(key)) throw new Error("비공개 폴더의 파일이 아니에요.");
+	const s = await sign(c, { method, key, headers: contentType ? { "content-type": contentType } : {}, body });
+	const r = await send({ url: s.url, method, headers: s.headers, body });
+	if (r.status < 200 || r.status >= 300) throw new S3HttpError(r.status, /<Code>([^<]+)<\/Code>/.exec(r.text)?.[1] ?? "");
+}
+
+/** Upload one private object. Unlike `putObject` there is no public address to give back. */
+export const putPrivate = (c: S3Config, send: Send, key: string, body: ArrayBuffer, contentType: string): Promise<void> => privateCall(c, send, "PUT", key, body, contentType);
+
+/** Can this device read the private object? Throws `S3HttpError` when it can't. */
+export const headPrivate = (c: S3Config, send: Send, key: string): Promise<void> => privateCall(c, send, "HEAD", key);
 
 export async function deleteObject(c: S3Config, send: Send, key: string): Promise<void> {
 	const s = await sign(c, { method: "DELETE", key });

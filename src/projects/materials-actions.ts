@@ -1,0 +1,289 @@
+/**
+ * 「참고자료」 writes: file → S3 `private/projects/{id}/…` → one line in the project's note.
+ *
+ * A file that is uploaded but not in the note yet waits in `pending` (also in this device's local
+ * storage, so closing the app does not lose it); 「다시 적기」 writes the note again without a new upload.
+ * Presigned addresses are made on every click, handed to the browser and forgotten: never cached,
+ * logged or put in an error. Raw network errors are replaced for the same reason.
+ */
+
+import { type App, Platform, TFile } from "obsidian";
+import { commitBatch } from "../pinboard/batch.ts";
+import { exclusive, readProject, vaultIO } from "../pinboard/create-actions.ts";
+import { headPrivate, isS3Ready, mimeOf, presignGet, putPrivate, type S3Config, S3HttpError, type Send } from "../studio/s3.ts";
+import { obsidianSend, s3Config } from "../studio/settings.ts";
+import { activeRoot, archiveRoot, type ProjectsHost } from "./actions.ts";
+import { addMaterials, dispositionFor, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_NOTE, MATERIALS_PREFIX, MAX_BYTES, newMaterial, newMaterialsNote, readMaterials } from "./materials.ts";
+import { hubLocation, type Project } from "./model.ts";
+
+export const NEED_KEYS = "S3 버킷·리전·키가 필요해요. 설정 › 콘텐츠 스튜디오에서 넣어 주세요.";
+export const TOO_BIG = "16MB가 넘어요. 큰 파일은 다음 버전에서 지원해요.";
+const READ_ONLY = "보관된 프로젝트는 자료를 바꿀 수 없어요.";
+const NOTE_FAILED = "파일은 S3에 올라갔지만 목록에 적지 못했어요.";
+
+/** Replaced in tests: no real network, clock or browser there. */
+export interface MaterialDeps {
+	send: Send;
+	config(host: ProjectsHost): S3Config;
+	now(): Date;
+	random(): string;
+	wait(ms: number): Promise<void>;
+	open(url: string): void | Promise<void>;
+	desktop(): boolean;
+}
+
+const realDeps: MaterialDeps = {
+	send: obsidianSend,
+	config: s3Config,
+	now: () => new Date(),
+	random: () => [...crypto.getRandomValues(new Uint8Array(3))].map((b) => b.toString(16).padStart(2, "0")).join(""),
+	wait: (ms) => new Promise((r) => window.setTimeout(r, ms)),
+	// The system browser. `window.open` could end in Obsidian's own web viewer, which keeps a history.
+	open: (url) => {
+		if (!Platform.isDesktopApp) return void window.open(url, "_blank", "noopener");
+		const { shell } = (window as unknown as { require(m: string): { shell: { openExternal(u: string): Promise<void> } } }).require("electron");
+		return shell.openExternal(url);
+	},
+	desktop: () => Platform.isDesktopApp,
+};
+
+export interface Problem { names: string[]; why: string }
+export interface MaterialsState {
+	/** Uploads and note writes waiting or running. */
+	running: number;
+	/** `제안서.pdf 올리는 중… (1/3)` */
+	step: string;
+	problems: Problem[];
+	/** Uploaded, not in the note yet. */
+	pending: Material[];
+	queue: Promise<unknown>;
+	listeners: Set<() => void>;
+}
+
+// ───────────────────────── state (outlives a redraw of the view) ─────────────────────────
+
+const PENDING_KEY = "mylogs-project-materials-pending";
+const states = new WeakMap<App, Map<string, MaterialsState>>();
+
+function storedPending(app: App): Record<string, Material[]> {
+	const raw: unknown = app.loadLocalStorage(PENDING_KEY);
+	return raw && typeof raw === "object" ? (raw as Record<string, Material[]>) : {};
+}
+
+export function materialsState(host: ProjectsHost, id: string): MaterialsState {
+	let all = states.get(host.app);
+	if (!all) states.set(host.app, (all = new Map()));
+	let st = all.get(id);
+	if (!st) {
+		const kept = storedPending(host.app)[id];
+		all.set(id, (st = { running: 0, step: "", problems: [], pending: Array.isArray(kept) ? kept : [], queue: Promise.resolve(), listeners: new Set() }));
+	}
+	return st;
+}
+
+const changed = (st: MaterialsState) => [...st.listeners].forEach((fn) => fn());
+
+function setPending(host: ProjectsHost, id: string, st: MaterialsState, pending: Material[]): void {
+	st.pending = pending;
+	const { [id]: _old, ...rest } = storedPending(host.app);
+	host.app.saveLocalStorage(PENDING_KEY, pending.length ? { ...rest, [id]: pending } : Object.keys(rest).length ? rest : null);
+}
+
+function addProblem(st: MaterialsState, name: string, why: string): void {
+	const same = st.problems.find((p) => p.why === why);
+	if (same) same.names.push(name);
+	else st.problems.push({ names: [name], why });
+}
+
+/** One job at a time per project; a second drop waits for the first. */
+function enqueue<T>(st: MaterialsState, job: () => Promise<T>): Promise<T> {
+	st.running++;
+	changed(st);
+	const run = st.queue.then(job).finally(() => {
+		st.running--;
+		if (!st.running) st.step = "";
+		changed(st);
+	});
+	st.queue = run.catch(() => undefined);
+	return run;
+}
+
+// ───────────────────────── reasons in plain Korean ─────────────────────────
+
+function s3Reason(e: unknown, action: "s3:PutObject" | "s3:GetObject"): string {
+	if (!(e instanceof S3HttpError)) return "S3에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.";
+	if (/^(InvalidAccessKeyId|SignatureDoesNotMatch)$/.test(e.code)) return "S3 키가 맞지 않아요. 설정 › 콘텐츠 스튜디오에서 키를 다시 넣어 주세요.";
+	if (e.code === "RequestTimeTooSkewed") return "이 기기의 시계가 맞지 않아요. 날짜와 시간을 맞춰 주세요.";
+	if (e.status === 403) return `S3 권한이 없어요 (403). AWS에서 이 키에 ${MATERIALS_PREFIX}* 의 ${action} 권한을 주세요.`;
+	if (e.code === "NoSuchBucket") return "S3 버킷을 찾지 못했어요. 설정에서 버킷 이름을 확인해 주세요.";
+	if (e.status === 404) return "S3에 이 파일이 없어요.";
+	if (e.status === 301 || e.status === 400) return `S3가 받지 않았어요 (${e.status}). 설정에서 버킷과 리전을 확인해 주세요.`;
+	return `S3가 잠시 답하지 않아요 (${e.status}). 조금 뒤 다시 해 주세요.`;
+}
+/** The same thing will happen to every other file. */
+const isFatal = (e: unknown) => e instanceof S3HttpError && e.status >= 300 && e.status < 500;
+
+// ───────────────────────── note ─────────────────────────
+
+export const materialsPath = (p: Pick<Project, "folder">) => `${p.folder}/${MATERIALS_NOTE}`;
+
+export async function loadMaterials(host: ProjectsHost, p: Pick<Project, "folder">): Promise<MaterialLine[]> {
+	const f = host.app.vault.getAbstractFileByPath(materialsPath(p));
+	return f instanceof TFile ? readMaterials(await host.app.vault.read(f)) : [];
+}
+
+/** The project as it is now, found by id when it was renamed or moved meanwhile. */
+async function freshProject(host: ProjectsHost, p: Project): Promise<Project> {
+	const paths = [p.path, ...host.app.vault.getMarkdownFiles().map((f) => f.path).filter((x) => x !== p.path && hubLocation(x, activeRoot(host), archiveRoot(host)))];
+	for (const path of paths) {
+		const now = await readProject(host, path).catch(() => null);
+		if (now && now.p.id === p.id) return now.p;
+	}
+	throw new Error("프로젝트를 찾지 못했어요.");
+}
+
+async function writable(host: ProjectsHost, p: Project): Promise<Project> {
+	const now = await freshProject(host, p);
+	if (now.archived) throw new Error(READ_ONLY);
+	if (now.scope !== "회사") throw new Error("참고자료는 회사 프로젝트에서만 써요.");
+	return now;
+}
+
+const today = (d: MaterialDeps) => {
+	const n = d.now();
+	return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+};
+
+/** Adding lines is safe to plan again on the newer text, so a busy vault or a changed note gets three tries. */
+async function writeLines(host: ProjectsHost, p: Project, items: Material[], d: MaterialDeps): Promise<void> {
+	for (let n = 1; ; n++) {
+		try {
+			return await exclusive(host, async () => {
+				const io = vaultIO(host.app);
+				const path = materialsPath(await writable(host, p));
+				const before = await io.read(path);
+				const after = addMaterials(before ?? newMaterialsNote(p.id, today(d)), items, today(d));
+				if (after !== before) await commitBatch(io, [{ path, before, after }]);
+			});
+		} catch (e) {
+			if (n >= 3) throw e;
+			await d.wait(300 * n);
+		}
+	}
+}
+
+async function flush(host: ProjectsHost, p: Project, st: MaterialsState, d: MaterialDeps): Promise<boolean> {
+	const items = [...st.pending];
+	if (!items.length) return true;
+	try {
+		await writeLines(host, p, items, d);
+	} catch {
+		return false;
+	}
+	const done = new Set(items.map((m) => m.key));
+	setPending(host, p.id, st, st.pending.filter((m) => !done.has(m.key)));
+	return true;
+}
+
+// ───────────────────────── actions ─────────────────────────
+
+/** Upload files one by one. One that fails is listed in `problems`; the others stay. Returns how many are in the note. */
+export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], deps: Partial<MaterialDeps> = {}): Promise<number> {
+	const d = { ...realDeps, ...deps };
+	const st = materialsState(host, p.id);
+	if (!st.running) st.problems = [];
+	return enqueue(st, async () => {
+		let done = 0;
+		const failAll = (from: number, why: string) => files.slice(from).forEach((f) => addProblem(st, f.name, f.size > MAX_BYTES ? TOO_BIG : why));
+		const c = d.config(host);
+		if (!isS3Ready(c)) return failAll(0, NEED_KEYS), 0;
+		try {
+			await writable(host, p);
+		} catch (e) {
+			return failAll(0, e instanceof Error ? e.message : READ_ONLY), 0;
+		}
+		for (const [i, f] of files.entries()) {
+			if (f.size > MAX_BYTES) {
+				addProblem(st, f.name, TOO_BIG);
+				continue;
+			}
+			st.step = `${f.name} 올리는 중…${files.length > 1 ? ` (${i + 1}/${files.length})` : ""}`;
+			changed(st);
+			let body: ArrayBuffer;
+			try {
+				body = await f.arrayBuffer();
+			} catch {
+				addProblem(st, f.name, "읽지 못했어요. 폴더는 넣을 수 없어요.");
+				continue;
+			}
+			if (!body.byteLength) {
+				addProblem(st, f.name, "빈 파일이에요.");
+				continue;
+			}
+			let m: Material;
+			try {
+				m = newMaterial({ projectId: p.id, name: f.name, size: body.byteLength, bucket: c.bucket, now: d.now(), random: d.random() });
+			} catch (e) {
+				failAll(i, e instanceof Error ? e.message : String(e));
+				break;
+			}
+			try {
+				await putPrivate(c, d.send, m.key, body, mimeOf(m.key));
+			} catch (e) {
+				const why = s3Reason(e, "s3:PutObject");
+				if (isFatal(e)) {
+					failAll(i, why);
+					break;
+				}
+				addProblem(st, f.name, why);
+				continue;
+			}
+			setPending(host, p.id, st, [...st.pending, m]);
+			const before = st.pending.length;
+			if (await flush(host, p, st, d)) done += before - st.pending.length;
+		}
+		return done;
+	});
+}
+
+/** 「다시 적기」: the note only, no upload. */
+export function retryPending(host: ProjectsHost, p: Project, deps: Partial<MaterialDeps> = {}): Promise<boolean> {
+	const st = materialsState(host, p.id);
+	return enqueue(st, () => flush(host, p, st, { ...realDeps, ...deps }));
+}
+export const pendingText = (n: number) => `${NOTE_FAILED}${n > 1 ? ` (${n}개)` : ""}`;
+
+/** Sign now and open in the browser. Throws a plain reason, never the address. */
+export async function openMaterial(host: ProjectsHost, m: Material, deps: Partial<MaterialDeps> = {}): Promise<void> {
+	const d = { ...realDeps, ...deps };
+	const c = { ...d.config(host), bucket: m.bucket };
+	if (!isS3Ready(c)) throw new Error(NEED_KEYS);
+	// Desktop: ask first, so a missing permission is said here and not as XML in the browser.
+	// A phone opens straight away: a wait would lose the tap and the browser would not open.
+	if (d.desktop()) {
+		try {
+			await headPrivate(c, d.send, m.key);
+		} catch (e) {
+			throw new Error(s3Reason(e, "s3:GetObject"));
+		}
+	}
+	try {
+		await d.open(await presignGet(c, m.key, { expires: expiresFor(m.key), now: d.now(), disposition: dispositionFor(m) }));
+	} catch {
+		throw new Error("브라우저로 열지 못했어요. 다시 눌러 주세요.");
+	}
+}
+
+/** 「목록에서 빼기」: the note line only. The S3 file stays. */
+export async function removeMaterial(host: ProjectsHost, p: Project, m: MaterialLine, deps: Partial<MaterialDeps> = {}): Promise<void> {
+	const d = { ...realDeps, ...deps };
+	await exclusive(host, async () => {
+		const io = vaultIO(host.app);
+		const path = materialsPath(await writable(host, p));
+		const before = await io.read(path);
+		const after = before === null ? null : dropMaterial(before, m.raw, today(d));
+		const stale = new Error("노트가 그새 바뀌었어요. 다시 확인해 주세요.");
+		if (before === null || after === null) throw stale;
+		await commitBatch(io, [{ path, before, after }]).catch(() => { throw stale; });
+	});
+}

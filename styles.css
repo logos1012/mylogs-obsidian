@@ -14563,3 +14563,22 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .wj .wj-part.is-loose { opacity: .85; border: 1px dashed var(--background-modifier-border); }
 .wj .wj-clips.is-one { grid-template-columns: minmax(0, 1fr); }
 .wj .wj-ctl { gap: 4px; margin: 2px 0 10px; align-items: center; }
+
+/* 참고자료 (회사 프로젝트): S3 비공개 폴더의 파일 목록 */
+.mylogs-projects .pf-mat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.mylogs-projects .pf-mat-head h2 { margin: 0; }
+.mylogs-projects .pf-mat.is-drop { outline: 2px dashed var(--pf-accent); outline-offset: 4px; border-radius: 6px; background: var(--pf-accent-soft); }
+.mylogs-projects .pf-mat-empty { border: 1px dashed var(--pf-line-strong); border-radius: 8px; padding: 18px 12px; text-align: center; }
+.mylogs-projects .pf-mat-list { list-style: none; margin: 0; padding: 0; }
+.mylogs-projects .pf-mat-row { display: flex; align-items: center; gap: 4px; margin: 0; }
+.mylogs-projects .pf-workspace .pf-mat-open { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 10px; height: auto; min-height: 44px; padding: 5px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--pf-ink); text-align: left; cursor: pointer; }
+.mylogs-projects .pf-workspace .pf-mat-open:hover { background: var(--background-modifier-hover); }
+.mylogs-projects .pf-mat-icon { flex: none; display: inline-flex; color: var(--pf-muted); }
+.mylogs-projects .pf-mat-icon svg { width: 16px; height: 16px; }
+.mylogs-projects .pf-mat-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mylogs-projects .pf-mat-name { font-size: 13px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mylogs-projects .pf-mat-meta { font-size: 11px; line-height: 1.4; color: var(--pf-muted); }
+.mylogs-projects .pf-mat-step { font-size: 12px; color: var(--pf-accent); padding: 4px 0 8px; overflow-wrap: anywhere; }
+.mylogs-projects .pf-mat-warn { font-size: 12px; line-height: 1.5; color: var(--pf-ink-2); background: var(--pf-warn-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.mylogs-projects .pf-mat-warn-names { color: var(--pf-warn); font-weight: 600; }
+.mylogs-projects .pf-mat-warn .pf-btn { margin-top: 8px; }
