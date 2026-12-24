@@ -14564,7 +14564,7 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .wj .wj-clips.is-one { grid-template-columns: minmax(0, 1fr); }
 .wj .wj-ctl { gap: 4px; margin: 2px 0 10px; align-items: center; }
 
-/* 참고자료 (회사 프로젝트): S3 비공개 폴더의 파일 목록 */
+/* 참고자료 (프로젝트 · 업무함 건): S3 비공개 폴더의 파일 목록 */
 .mylogs-projects .pf-mat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .mylogs-projects .pf-mat-head h2 { margin: 0; }
 .mylogs-projects .pf-mat.is-drop { outline: 2px dashed var(--pf-accent); outline-offset: 4px; border-radius: 6px; background: var(--pf-accent-soft); }
@@ -14731,3 +14731,13 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .mylogs-projects .pf-mat-bar { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--pf-line); overflow: hidden; }
 .mylogs-projects .pf-mat-bar > div { height: 100%; border-radius: 2px; background: var(--pf-accent); transition: width .3s; }
 @media (prefers-reduced-motion: reduce) { .mylogs-projects .pf-mat-bar > div { transition: none; } }
+
+/* 참고자료: 폴더 */
+.mylogs-projects .pf-mat-acts { flex: none; display: flex; align-items: center; gap: 4px; }
+.mylogs-projects .pf-mat-note { margin: -4px 0 8px; }
+.mylogs-projects .pf-mat-folder.is-drop { outline: 2px dashed var(--pf-accent); outline-offset: -1px; border-radius: 6px; background: var(--pf-accent-soft); }
+.mylogs-projects .pf-workspace .pf-mat-folder .pf-tree-row { flex: 1; min-width: 0; padding-right: 10px; border-radius: 6px; color: var(--pf-ink); font-size: 13px; line-height: 1.4; white-space: normal; }
+.mylogs-projects .pf-mat-folder.is-open > .pf-mat-row .pf-tree-chevron { transform: rotate(90deg); }
+.mylogs-projects .pf-mat-folder .pf-tree-children { margin-left: 7px; padding-left: 14px; }
+.mylogs-projects .pf-mat-none { padding: 8px 0 12px; }
+.mylogs-projects .pf-mat-row.is-dragged { opacity: .45; }

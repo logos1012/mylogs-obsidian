@@ -28,6 +28,8 @@ const ko = {
 	revealOs: (mac: boolean) => (mac ? "Finder에서 보기" : "폴더에서 보기"),
 	revealVault: "Obsidian 파일 목록에서 보기",
 	refsTip: "요청 자료를 작성하려고 모은 자료예요(지난 제출본, 내부 자료, 메모 등). 받은 파일과 달리 원본 보존 대상이 아니에요.",
+	/** 「참고자료」 칸 아래 한 줄: 볼트에 두는 「관련 자료」와 다른 점. */
+	materialsNote: "보기만 할 파일이에요. 볼트가 아닌 S3에 두고 링크만 남겨요.",
 	files: (n: number) => `파일 ${n}`,
 	back: "업무함으로",
 	backBoard: "보드로",

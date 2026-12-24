@@ -17,7 +17,7 @@ export interface WorkspaceHost {
 	file(path: string): void; wheel(e: FlywheelElement): void;
 	/** 「지금 하는 업무」 (업무함의 건과 예비 플랜). */
 	work?(parent: HTMLElement): void;
-	/** 「참고자료」 (회사 프로젝트만, S3 비공개 폴더). */
+	/** 「참고자료」 (S3 비공개 폴더). */
 	materials?(parent: HTMLElement): void;
 	milestones(parent: HTMLElement): void;
 	schedule?(parent: HTMLElement, calendar?: HTMLElement): void;

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addMaterials, dispositionFor, dropMaterial, expiresFor, formatMaterial, type Material, MATERIALS_PREFIX, materialKey, MAX_BYTES, newMaterial, newMaterialsNote, ONE_SHOT_BYTES, parseMaterial, readMaterials, sizeLabel } from "../src/projects/materials.ts";
+import { addMaterials, dispositionFor, dropMaterial, expiresFor, formatMaterial, type Material, MATERIALS_PREFIX, materialKey, MAX_BYTES, newMaterial, newMaterialsNote, ONE_SHOT_BYTES, parseMaterial, projectDir, readMaterials, requestDir, sizeLabel } from "../src/projects/materials.ts";
 import { headerOf, mimeOf, presignGet, putPrivate } from "../src/studio/s3.ts";
 import { PART_BYTES, planParts } from "../src/studio/s3-multipart.ts";
 
@@ -14,12 +14,12 @@ import { PART_BYTES, planParts } from "../src/studio/s3-multipart.ts";
 const temp = mkdtempSync(join(tmpdir(), "mylogs-materials-test-"));
 after(() => rmSync(temp, { recursive: true, force: true }));
 const stub = `export class Modal{};export class SuggestModal{};export const moment=Object.assign((d)=>({format:()=>'',isoWeek:()=>1}),{});export function setIcon(){};export function setTooltip(){};export const Platform={isMobile:false,isDesktopApp:true};export const requestUrl=async()=>{throw new Error("no network in tests")};export class App{};export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{constructor(path){this.path=path;this.name=path.split('/').pop();this.basename=this.name.replace(/\\.md$/,'')}};export class TFolder{constructor(path){this.path=path;this.name=path.split('/').pop();this.children=[]}};export const normalizePath=p=>p.replace(/\\\\/g,'/').replace(/\\/+/g,'/').replace(/^\\/|\\/$/g,'');`;
-const result = await build({ stdin: { contents: `export * from './src/projects/materials-actions.ts';export {readProject,exclusive} from './src/pinboard/create-actions.ts';export {DEFAULT_SETTINGS} from './src/settings.ts';export {TFile,TFolder} from 'obsidian';`, resolveDir: resolve(import.meta.dirname, "..") }, bundle: true, format: "cjs", platform: "node", write: false, plugins: [{ name: "mock-obsidian", setup(b) { b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "mock" })); b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: stub, loader: "js" })); } }] });
+const result = await build({ stdin: { contents: `export * from './src/projects/materials-actions.ts';export {projectOwner} from './src/projects/materials-owner.ts';export {readProject,exclusive} from './src/pinboard/create-actions.ts';export {DEFAULT_SETTINGS} from './src/settings.ts';export {TFile,TFolder} from 'obsidian';`, resolveDir: resolve(import.meta.dirname, "..") }, bundle: true, format: "cjs", platform: "node", write: false, plugins: [{ name: "mock-obsidian", setup(b) { b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "mock" })); b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: stub, loader: "js" })); } }] });
 writeFileSync(join(temp, "actions.cjs"), result.outputFiles[0].text);
 const api = createRequire(import.meta.url)(join(temp, "actions.cjs"));
 
 const NOW = new Date(2026, 11, 24, 10, 15, 30);
-const make = (name: string, o: Partial<{ projectId: string; size: number; random: string }> = {}): Material => newMaterial({ projectId: "P-newsletter", name, size: 3_355_443, bucket: "test-bucket", now: NOW, random: "a1b2c3", ...o });
+const make = (name: string, o: Partial<{ dir: string; folder: string; size: number; random: string }> = {}): Material => newMaterial({ dir: "P-newsletter", name, size: 3_355_443, bucket: "test-bucket", now: NOW, random: "a1b2c3", ...o });
 const DAY = "2026-12-24";
 
 // ───────────────────────── pure ─────────────────────────
@@ -54,13 +54,20 @@ test("맥의 풀어쓴 한글과 줄바꿈은 한 줄로 정리된다", () => {
 test("the key always stays under private/projects/", () => {
 	for (const id of ["P-1", "../../artifacts/studio", "a/b", "..%2f..", "P-1/../../x", "\\..\\x"]) {
 		for (const name of ["a.pdf", "../../../etc/passwd", "/abs.pdf", "..", "a/b.pdf"]) {
-			const key = materialKey(id, name, NOW, "a1b2c3");
+			const key = materialKey(projectDir(id), name, NOW, "a1b2c3");
 			assert.ok(key.startsWith(MATERIALS_PREFIX), key);
 			assert.equal(key.split("/").length, 4, key);
 			assert.ok(!key.split("/").some((s) => s === "" || s === "." || s === ".."), key);
 		}
 	}
-	for (const id of ["", "..", "/", "../.."]) assert.throws(() => materialKey(id, "a.pdf", NOW, "a1b2c3"), /프로젝트 id/);
+	for (const id of ["", "..", "/", "../.."]) {
+		assert.throws(() => projectDir(id), /프로젝트 id/);
+		assert.throws(() => requestDir(id), /건에 id/);
+	}
+	for (const id of ["R-20261201-1", "../../x", "a/b"]) assert.match(materialKey(requestDir(id), "../a.pdf", NOW, "a1b2c3"), /^private\/projects\/inbox\/[^/.]+\/20261224-101530-a1b2c3-a\.pdf$/);
+	// 업무함 폴더와 같은 이름의 프로젝트는 다른 폴더를 쓴다. 다른 어떤 프로젝트 id도 그 이름이 되지 않는다.
+	for (const id of ["inbox", "/inbox/", "-inbox", "inbox."]) assert.equal(projectDir(id), "-inbox");
+	assert.ok(parseMaterial(formatMaterial(make("a.pdf", { dir: projectDir("inbox") }))));
 });
 
 test("same name, same second: the random part keeps the keys apart", () => {
@@ -79,9 +86,9 @@ test("adding and taking out keep everything else in the note", () => {
 	const added = addMaterials(mine, [m], DAY);
 	assert.equal(added, mine.replace("updated: 2026-12-01", "updated: 2026-12-24").replace("보면 됨\r\n", `보면 됨\r\n${formatMaterial(m)}\r\n`));
 	assert.equal(addMaterials(added, [m], DAY), added);
-	assert.equal(dropMaterial(added, formatMaterial(m), DAY), mine.replace("2026-12-01", DAY));
-	assert.equal(dropMaterial(added, formatMaterial(m) + " 바뀜", DAY), null);
-	assert.equal(dropMaterial(added, "끝", DAY), null);
+	assert.equal(dropMaterial(added, { raw: formatMaterial(m) }, DAY), mine.replace("2026-12-01", DAY));
+	assert.equal(dropMaterial(added, { raw: formatMaterial(m) + " 바뀜" }, DAY), null);
+	assert.equal(dropMaterial(added, { raw: "끝" }, DAY), null);
 	assert.deepEqual(readMaterials(added).map((x) => x.name), ["new.hwp", "old.pdf"]);
 	// 줄바꿈 없이 끝나는, 자료가 없던 노트.
 	assert.equal(addMaterials("메모", [m], DAY), `메모\n\n${formatMaterial(m)}\n`);
@@ -146,6 +153,7 @@ async function setup(o: { folder?: string; scope?: string } = {}) {
 	const path = `${folder}/${folder.split("/").pop()}.md`;
 	put(path, hub(o.scope));
 	const { p } = await api.readProject(host, path);
+	const owner = api.projectOwner(p);
 	const sent: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer }[] = [], opened: string[] = [];
 	let answer: (r: { url: string; method: string }) => { status: number; text: string } = () => ({ status: 200, text: "" });
 	let n = 0;
@@ -158,7 +166,7 @@ async function setup(o: { folder?: string; scope?: string } = {}) {
 		open: (u: string) => void opened.push(u),
 		desktop: () => true,
 	};
-	return { host, p, path, data, put, local, hooks, deps, sent, opened, reply: (f: typeof answer) => { answer = f; }, state: () => api.materialsState(host, p.id), upload: (files: any[], d = {}) => api.uploadMaterials(host, p, files, { ...deps, ...d }), note: () => data.get(NOTE) };
+	return { host, p, path, data, put, local, hooks, deps, sent, opened, reply: (f: typeof answer) => { answer = f; }, state: () => api.materialsState(host, p.id), o: owner, list: async () => (await api.loadMaterials(host, owner)).items, upload: (files: any[], d = {}, folder = "") => api.uploadMaterials(host, owner, files, folder, { ...deps, ...d }), note: () => data.get(NOTE) };
 }
 const file = (name: string, size = 2048) => new File([new Uint8Array(size)], name);
 const denied = { status: 403, text: "<Error><Code>AccessDenied</Code><Message>User: arn:aws:iam::1:user/x is not authorized</Message></Error>" };
@@ -170,7 +178,7 @@ test("upload: a private PUT, then one note with a line per file", async () => {
 	assert.equal(new Set(v.sent.map((r) => r.url)).size, 3);
 	for (const r of v.sent) assert.ok(r.url.startsWith("https://test-bucket.s3.ap-northeast-2.amazonaws.com/private/projects/P-newsletter/20261224-101530-"), r.url);
 	assert.equal(v.sent[2].headers["content-type"], "application/x-hwp");
-	const list = await api.loadMaterials(v.host, v.p);
+	const list = await v.list();
 	assert.deepEqual(list.map((m: Material) => m.name), ["견적.hwp", "제안서 (최종).pdf", "제안서 (최종).pdf"]);
 	assert.match(v.note()!, /^---\ntype: project-materials\nproject: P-newsletter\n/);
 	assert.doesNotMatch(v.note()!, /X-Amz|https:/);
@@ -193,7 +201,7 @@ test("one failed file does not undo the others", async () => {
 	v.reply((r) => (r.url.includes("-b.") ? { status: 503, text: "" } : { status: 200, text: "" }));
 	const folderDrop = { name: "폴더", size: 96, arrayBuffer: async () => { throw new Error("NotFoundError"); } };
 	assert.equal(await v.upload([file("a.pdf"), file("b.pdf"), folderDrop, file("빈.txt", 0), file("c.pdf")]), 2);
-	assert.deepEqual((await api.loadMaterials(v.host, v.p)).map((m: Material) => m.name), ["c.pdf", "a.pdf"]);
+	assert.deepEqual((await v.list()).map((m: Material) => m.name), ["c.pdf", "a.pdf"]);
 	assert.deepEqual(v.state().problems.flatMap((x: any) => x.names), ["b.pdf", "폴더", "빈.txt"]);
 });
 
@@ -226,19 +234,19 @@ test("note write fails: the upload is kept and only the note is written again", 
 	assert.equal(await v.upload([file("a.pdf"), file("b.pdf")]), 0);
 	assert.equal(v.sent.length, 2);
 	assert.deepEqual(v.state().pending.map((m: Material) => m.name), ["a.pdf", "b.pdf"]);
-	assert.equal(await api.retryPending(v.host, v.p, v.deps), false);
+	assert.equal(await api.retryPending(v.host, v.o, v.deps), false);
 	// 앱을 껐다 켜도 남는다: 새 app 객체, 같은 기기 저장소.
 	const again = { ...v.host, app: { ...v.host.app } };
 	assert.equal(api.materialsState(again, v.p.id).pending.length, 2);
 	assert.doesNotMatch(JSON.stringify([...v.local]), /X-Amz|https:/);
 	v.hooks.beforeWrite = undefined;
-	assert.equal(await api.retryPending(again, v.p, v.deps), true);
+	assert.equal(await api.retryPending(again, v.o, v.deps), true);
 	assert.equal(v.sent.length, 2);
-	assert.equal((await api.loadMaterials(v.host, v.p)).length, 2);
+	assert.equal((await v.list()).length, 2);
 	assert.equal(v.local.size, 0);
 	// 앞 화면의 상태로 한 번 더 눌러도 두 번 적지 않는다.
-	assert.equal(await api.retryPending(v.host, v.p, v.deps), true);
-	assert.equal((await api.loadMaterials(v.host, v.p)).length, 2);
+	assert.equal(await api.retryPending(v.host, v.o, v.deps), true);
+	assert.equal((await v.list()).length, 2);
 });
 
 test("someone edits the note while we save: their text stays and our line is added", async () => {
@@ -259,21 +267,21 @@ test("someone edits the note while we save: their text stays and our line is add
 test("two drops at once run one after the other", async () => {
 	const v = await setup();
 	assert.deepEqual(await Promise.all([v.upload([file("a.pdf")]), v.upload([file("b.pdf")])]), [1, 1]);
-	assert.equal((await api.loadMaterials(v.host, v.p)).length, 2);
+	assert.equal((await v.list()).length, 2);
 	assert.equal(v.state().running, 0);
 });
 
 test("목록에서 빼기: the line only, never S3; refused when the line changed", async () => {
 	const v = await setup();
 	await v.upload([file("a.pdf"), file("b.pdf")]);
-	const [b, a] = await api.loadMaterials(v.host, v.p);
+	const [b, a] = await v.list();
 	const sent = v.sent.length;
-	await api.removeMaterial(v.host, v.p, b, v.deps);
-	assert.deepEqual((await api.loadMaterials(v.host, v.p)).map((m: Material) => m.name), ["a.pdf"]);
+	await api.removeMaterial(v.host, v.o, b, v.deps);
+	assert.deepEqual((await v.list()).map((m: Material) => m.name), ["a.pdf"]);
 	assert.equal(v.sent.length, sent);
 	v.data.set(NOTE, v.note()!.replace(a.raw, `${a.raw} 새 메모`));
 	const now = v.note();
-	await assert.rejects(api.removeMaterial(v.host, v.p, a, v.deps), /바뀌었어요/);
+	await assert.rejects(api.removeMaterial(v.host, v.o, a, v.deps), /바뀌었어요/);
 	assert.equal(v.note(), now);
 });
 
@@ -281,19 +289,104 @@ test("보관된 프로젝트: reads and opens, never writes or uploads", async (
 	const v = await setup({ folder: "10 Archive Box/Projects/회사/뉴스레터 창간" });
 	assert.equal(v.p.archived, true);
 	v.put(`${v.p.folder}/99 작업실/10 자료/참고자료.md`, formatMaterial(make("a.pdf")) + "\n");
-	const [m] = await api.loadMaterials(v.host, v.p);
+	const [m] = await v.list();
 	assert.equal(await v.upload([file("b.pdf")]), 0);
 	assert.match(v.state().problems[0].why, /보관된/);
-	await assert.rejects(api.removeMaterial(v.host, v.p, m, v.deps), /보관된/);
+	await assert.rejects(api.createFolder(v.host, v.o, "계약", v.deps), /보관된/);
+	await assert.rejects(api.removeMaterial(v.host, v.o, m, v.deps), /보관된/);
 	assert.equal(v.sent.length, 0);
 	await api.openMaterial(v.host, m, v.deps);
 	assert.equal(v.opened.length, 1);
 });
 
-test("개인 프로젝트에는 올리지 않는다", async () => {
+test("개인 프로젝트도 똑같이 된다", async () => {
 	const v = await setup({ folder: "05 Project Folders/개인/뉴스레터 창간", scope: "개인" });
-	assert.equal(await v.upload([file("a.pdf")]), 0);
-	assert.equal(v.sent.length, 0);
+	assert.equal(await v.upload([file("a.pdf")]), 1);
+	assert.match(v.sent[0].url, /\/private\/projects\/P-newsletter\//);
+	assert.ok(v.data.has("05 Project Folders/개인/뉴스레터 창간/99 작업실/10 자료/참고자료.md"));
+	await api.removeMaterial(v.host, v.o, (await v.list())[0], v.deps);
+	assert.equal((await v.list()).length, 0);
+});
+
+// ───────────────────────── folders ─────────────────────────
+
+test("폴더: 만들기 · 넣기 · 옮기기 · 이름 바꾸기 · 없애기는 노트만 바꾸고 S3는 부르지 않는다", async () => {
+	const v = await setup();
+	const all = () => api.loadMaterials(v.host, v.o);
+	const at = async () => Object.fromEntries((await v.list()).map((m: Material) => [m.name, m.folder]));
+	await api.createFolder(v.host, v.o, " 계약 ", v.deps);
+	assert.deepEqual(await all(), { items: [], folders: ["계약"] });
+	await v.upload([file("a.pdf")], {}, "계약");
+	await v.upload([file("b.pdf")]);
+	assert.deepEqual(await at(), { "a.pdf": "계약", "b.pdf": "" });
+	const keys = (await v.list()).map((m: Material) => m.key).sort(), sent = v.sent.length;
+	const pick = async (n: string) => (await v.list()).find((m: Material) => m.name === n);
+	await api.moveToFolder(v.host, v.o, await pick("b.pdf"), "계약", false, v.deps);
+	await api.moveToFolder(v.host, v.o, await pick("a.pdf"), "영상", true, v.deps);
+	assert.deepEqual(await at(), { "a.pdf": "영상", "b.pdf": "계약" });
+	await api.changeFolderName(v.host, v.o, "영상", "영상 #2", v.deps);
+	assert.deepEqual(await all().then((x: any) => x.folders), ["계약", "영상 #2"]);
+	await api.dissolveFolder(v.host, v.o, "영상 #2", v.deps);
+	await api.moveToFolder(v.host, v.o, await pick("b.pdf"), "", false, v.deps);
+	assert.deepEqual(await at(), { "a.pdf": "", "b.pdf": "" });
+	assert.deepEqual((await all()).folders, ["계약"]);
+	assert.deepEqual((await v.list()).map((m: Material) => m.key).sort(), keys);
+	assert.equal(v.sent.length, sent);
+	await assert.rejects(api.createFolder(v.host, v.o, "계약", v.deps), /같은 이름/);
+	await assert.rejects(api.dissolveFolder(v.host, v.o, "없음", v.deps), /바뀌었어요/);
+	await assert.rejects(api.moveToFolder(v.host, v.o, await pick("a.pdf"), "없음", false, v.deps), /바뀌었어요/);
+});
+
+test("올리는 도중 폴더 이름이 바뀌거나 없어지면 폴더 밖에 적는다", async () => {
+	const v = await setup();
+	await api.createFolder(v.host, v.o, "계약", v.deps);
+	let go!: () => void;
+	const run = v.upload([file("a.pdf")], { send: () => new Promise((ok) => (go = () => ok({ status: 200, text: "" }))) }, "계약");
+	await until(() => !!go);
+	// 올리는 중에도 폴더 일은 기다리지 않는다.
+	await api.changeFolderName(v.host, v.o, "계약", "계약서", v.deps);
+	go();
+	assert.equal(await run, 1);
+	const { items, folders } = await api.loadMaterials(v.host, v.o);
+	assert.deepEqual([items[0].name, items[0].folder, folders], ["a.pdf", "", ["계약서"]]);
+});
+
+test("앱을 껐다 켠 뒤의 「다시 적기」도 폴더를 기억하고, 예전 저장값은 폴더 밖에 적는다", async () => {
+	const v = await setup();
+	await api.createFolder(v.host, v.o, "계약", v.deps);
+	v.hooks.beforeWrite = () => { throw new Error("disk"); };
+	assert.equal(await v.upload([file("a.pdf")], {}, "계약"), 0);
+	v.hooks.beforeWrite = undefined;
+	const [key, kept] = [...v.local][0];
+	assert.equal(kept["P-newsletter"][0].folder, "계약");
+	kept["P-newsletter"].push(make("old.pdf"));
+	assert.ok(!("folder" in kept["P-newsletter"][1]));
+	v.local.set(key, kept);
+	const again = { ...v.host, app: { ...v.host.app } };
+	assert.equal(await api.retryPending(again, v.o, v.deps), true);
+	assert.deepEqual((await v.list()).map((m: Material) => [m.name, m.folder]).sort(), [["a.pdf", "계약"], ["old.pdf", ""]]);
+	assert.equal(v.local.size, 0);
+});
+
+test("폴더 일 도중 다른 기기가 노트를 고치면 그 글 위에 다시 한다", async () => {
+	const v = await setup();
+	await api.createFolder(v.host, v.o, "계약", v.deps);
+	await v.upload([file("a.pdf")]);
+	const [a] = await v.list();
+	let once = true;
+	v.hooks.beforeWrite = (p) => { if (once && p === NOTE) { once = false; v.data.set(NOTE, `${v.note()}\n남의 메모\n`); } };
+	await api.moveToFolder(v.host, v.o, a, "계약", false, v.deps);
+	assert.match(v.note()!, /남의 메모/);
+	assert.equal((await v.list())[0].folder, "계약");
+	// 옮기려던 줄이 그새 바뀌면 그대로 둔다.
+	v.data.set(NOTE, v.note()!.replace(a.raw, `${a.raw} 새 메모`));
+	const now = v.note();
+	await assert.rejects(api.moveToFolder(v.host, v.o, { ...a, folder: "계약" }, "", false, v.deps), /바뀌었어요/);
+	assert.equal(v.note(), now);
+	let n = 0;
+	v.hooks.beforeWrite = () => v.data.set(NOTE, `남의 글 ${++n}\n`);
+	await assert.rejects(api.createFolder(v.host, v.o, "새것", v.deps), (e: Error) => /적지 못했어요/.test(e.message) && !e.message.includes(NOTE));
+	assert.equal(v.note(), "남의 글 3\n");
 });
 
 test("the project was renamed during the upload: the line goes to its new folder", async () => {
@@ -470,7 +563,7 @@ test("a piece that keeps failing: three more tries, abort, nothing in the note, 
 	assert.equal(s3.count("complete"), 0);
 	assert.match(why(v), /연결하지 못했어요/);
 	assert.doesNotMatch(why(v), /https|X-Amz/);
-	assert.deepEqual((await api.loadMaterials(v.host, v.p)).map((m: Material) => m.name), ["b.pdf"]);
+	assert.deepEqual((await v.list()).map((m: Material) => m.name), ["b.pdf"]);
 });
 
 test("403 on a piece: no retry, abort, the rest is not tried", async () => {
@@ -599,7 +692,7 @@ test("a big file is up but the note fails: 다시 적기 writes it without a new
 	assert.doesNotMatch(JSON.stringify([...v.local]), /up-1|X-Amz|https:/);
 	const sent = s3.log.length;
 	v.hooks.beforeWrite = undefined;
-	assert.equal(await api.retryPending(v.host, v.p, { ...v.deps, send: s3.send }), true);
+	assert.equal(await api.retryPending(v.host, v.o, { ...v.deps, send: s3.send }), true);
 	assert.equal(s3.log.length, sent);
 	assert.match(v.note()!, /a\.mp4\].* · 20\.0MB/);
 });

@@ -1,5 +1,6 @@
 /**
- * 「참고자료」 writes: file → S3 `private/projects/{id}/…` → one line in the project's note.
+ * 「참고자료」 writes: file → S3 `private/projects/{id}/…` → one line in the note of its owner
+ * (`./materials-owner.ts`: a project or a 업무함 건). Folders live in that note only.
  *
  * A file that is uploaded but not in the note yet waits in `pending` (also in this device's local
  * storage, so closing the app does not lose it); 「다시 적기」 writes the note again without a new upload.
@@ -11,18 +12,18 @@
 
 import { type App, Platform, TFile } from "obsidian";
 import { commitBatch } from "../pinboard/batch.ts";
-import { exclusive, readProject, vaultIO } from "../pinboard/create-actions.ts";
+import { exclusive, vaultIO } from "../pinboard/create-actions.ts";
 import { headPrivate, isS3Ready, mimeOf, presignGet, putPrivate, type S3Config, S3HttpError, type Send } from "../studio/s3.ts";
 import { FileReadError, orCancel, putPrivateLarge, SizeCheckError, UploadCancelled } from "../studio/s3-multipart.ts";
 import { obsidianSend, s3Config } from "../studio/settings.ts";
-import { activeRoot, archiveRoot, type ProjectsHost } from "./actions.ts";
-import { addMaterials, dispositionFor, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_NOTE, MATERIALS_PREFIX, MAX_BYTES, newMaterial, newMaterialsNote, ONE_SHOT_BYTES, readMaterials } from "./materials.ts";
-import { hubLocation, type Project } from "./model.ts";
+import type { ProjectsHost } from "./actions.ts";
+import { addFolder, addMaterials, cleanFolderName, dispositionFor, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_PREFIX, MAX_BYTES, moveMaterial, newMaterial, ONE_SHOT_BYTES, readFolders, readMaterials, removeFolder, renameFolder } from "./materials.ts";
+import type { MaterialsOwner } from "./materials-owner.ts";
 
 export const NEED_KEYS = "S3 버킷·리전·키가 필요해요. 설정 › 콘텐츠 스튜디오에서 넣어 주세요.";
 export const TOO_BIG = "5GB가 넘어요. 한 파일에 5GB까지 넣을 수 있어요.";
 export const CANCELLED = "취소했어요.";
-const READ_ONLY = "보관된 프로젝트는 자료를 바꿀 수 없어요.";
+const STALE = "노트가 그새 바뀌었어요. 다시 확인해 주세요.";
 const NOTE_FAILED = "파일은 S3에 올라갔지만 목록에 적지 못했어요.";
 
 /** Replaced in tests: no real network, clock or browser there. */
@@ -102,7 +103,7 @@ function setStep(st: MaterialsState, step: string, percent: number | null, canCa
 	changed(st);
 }
 
-/** 「취소」: the file going up and everything waiting behind it in this project. */
+/** 「취소」: the file going up and everything waiting behind it in this list. */
 export function cancelUploads(host: ProjectsHost, id: string): void {
 	const st = materialsState(host, id);
 	const { stop } = st;
@@ -128,7 +129,7 @@ function addProblem(st: MaterialsState, name: string, why: string): void {
 	else st.problems.push({ names: [name], why });
 }
 
-/** One job at a time per project; a second drop waits for the first. */
+/** One job at a time per owner; a second drop waits for the first. */
 function enqueue<T>(st: MaterialsState, job: () => Promise<T>): Promise<T> {
 	st.running++;
 	changed(st);
@@ -165,28 +166,15 @@ function uploadReason(e: unknown): string {
 
 // ───────────────────────── note ─────────────────────────
 
-export const materialsPath = (p: Pick<Project, "folder">) => `${p.folder}/${MATERIALS_NOTE}`;
-
-export async function loadMaterials(host: ProjectsHost, p: Pick<Project, "folder">): Promise<MaterialLine[]> {
-	const f = host.app.vault.getAbstractFileByPath(materialsPath(p));
-	return f instanceof TFile ? readMaterials(await host.app.vault.read(f)) : [];
+export interface MaterialsList {
+	items: MaterialLine[];
+	/** Names in the order of the note, empty ones too. */
+	folders: string[];
 }
-
-/** The project as it is now, found by id when it was renamed or moved meanwhile. */
-async function freshProject(host: ProjectsHost, p: Project): Promise<Project> {
-	const paths = [p.path, ...host.app.vault.getMarkdownFiles().map((f) => f.path).filter((x) => x !== p.path && hubLocation(x, activeRoot(host), archiveRoot(host)))];
-	for (const path of paths) {
-		const now = await readProject(host, path).catch(() => null);
-		if (now && now.p.id === p.id) return now.p;
-	}
-	throw new Error("프로젝트를 찾지 못했어요.");
-}
-
-async function writable(host: ProjectsHost, p: Project): Promise<Project> {
-	const now = await freshProject(host, p);
-	if (now.archived) throw new Error(READ_ONLY);
-	if (now.scope !== "회사") throw new Error("참고자료는 회사 프로젝트에서만 써요.");
-	return now;
+export async function loadMaterials(host: ProjectsHost, o: MaterialsOwner): Promise<MaterialsList> {
+	const f = host.app.vault.getAbstractFileByPath(await o.notePath(host));
+	const text = f instanceof TFile ? await host.app.vault.read(f) : "";
+	return { items: readMaterials(text), folders: readFolders(text) };
 }
 
 const today = (d: MaterialDeps) => {
@@ -194,43 +182,52 @@ const today = (d: MaterialDeps) => {
 	return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
 };
 
-/** Adding lines is safe to plan again on the newer text, so a busy vault or a changed note gets three tries. */
-async function writeLines(host: ProjectsHost, p: Project, items: Material[], d: MaterialDeps): Promise<void> {
+/** `plan` could not be done on the text as it is now: trying again would not help. */
+class PlanError extends Error {}
+
+/** `plan` runs on the newest text each time (null = what it was about is gone), so a busy vault or a changed note gets three tries. */
+async function editNote(host: ProjectsHost, o: MaterialsOwner, d: MaterialDeps, plan: (text: string, today: string) => string | null): Promise<void> {
 	for (let n = 1; ; n++) {
 		try {
 			return await exclusive(host, async () => {
 				const io = vaultIO(host.app);
-				const path = materialsPath(await writable(host, p));
+				const path = await o.writablePath(host);
 				const before = await io.read(path);
-				const after = addMaterials(before ?? newMaterialsNote(p.id, today(d)), items, today(d));
-				if (after !== before) await commitBatch(io, [{ path, before, after }]);
+				let after: string | null;
+				try {
+					after = plan(before ?? o.newNote(today(d)), today(d));
+				} catch (e) {
+					throw new PlanError(e instanceof Error ? e.message : String(e));
+				}
+				if (after === null) throw new PlanError(STALE);
+				if (after !== before) await commitBatch(io, [{ path, before, after }]).catch(() => { throw new Error("노트에 적지 못했어요. 잠시 뒤 다시 해 주세요."); });
 			});
 		} catch (e) {
-			if (n >= 3) throw e;
+			if (n >= 3 || e instanceof PlanError) throw e;
 			await d.wait(300 * n);
 		}
 	}
 }
 
-async function flush(host: ProjectsHost, p: Project, st: MaterialsState, d: MaterialDeps): Promise<boolean> {
+async function flush(host: ProjectsHost, o: MaterialsOwner, st: MaterialsState, d: MaterialDeps): Promise<boolean> {
 	const items = [...st.pending];
 	if (!items.length) return true;
 	try {
-		await writeLines(host, p, items, d);
+		await editNote(host, o, d, (text, day) => addMaterials(text, items, day));
 	} catch {
 		return false;
 	}
 	const done = new Set(items.map((m) => m.key));
-	setPending(host, p.id, st, st.pending.filter((m) => !done.has(m.key)));
+	setPending(host, o.key, st, st.pending.filter((m) => !done.has(m.key)));
 	return true;
 }
 
 // ───────────────────────── actions ─────────────────────────
 
-/** Upload files one by one. One that fails is listed in `problems`; the others stay. Returns how many are in the note. */
-export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], deps: Partial<MaterialDeps> = {}): Promise<number> {
+/** Upload files one by one, into `folder` when it is still there at the end ("" = in no folder). One that fails is listed in `problems`; the others stay. Returns how many are in the note. */
+export function uploadMaterials(host: ProjectsHost, o: MaterialsOwner, files: File[], folder = "", deps: Partial<MaterialDeps> = {}): Promise<number> {
 	const d = { ...realDeps, ...deps };
-	const st = materialsState(host, p.id);
+	const st = materialsState(host, o.key);
 	if (!st.running) st.problems = [];
 	const { signal } = st.stop;
 	return enqueue(st, async () => {
@@ -240,9 +237,9 @@ export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], d
 		const c = d.config(host);
 		if (!isS3Ready(c)) return failAll(0, NEED_KEYS), 0;
 		try {
-			await writable(host, p);
+			await o.writablePath(host);
 		} catch (e) {
-			return failAll(0, e instanceof Error ? e.message : READ_ONLY), 0;
+			return failAll(0, e instanceof Error ? e.message : String(e)), 0;
 		}
 		for (const [i, f] of files.entries()) {
 			if (signal.aborted) {
@@ -272,7 +269,7 @@ export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], d
 			}
 			let m: Material;
 			try {
-				m = newMaterial({ projectId: p.id, name: f.name, size: body?.byteLength ?? f.size, bucket: c.bucket, now: d.now(), random: d.random() });
+				m = newMaterial({ dir: o.dir(), folder, name: f.name, size: body?.byteLength ?? f.size, bucket: c.bucket, now: d.now(), random: d.random() });
 			} catch (e) {
 				failAll(i, e instanceof Error ? e.message : String(e));
 				break;
@@ -308,20 +305,20 @@ export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], d
 				addProblem(st, f.name, why);
 				continue;
 			}
-			setPending(host, p.id, st, [...st.pending, m]);
+			setPending(host, o.key, st, [...st.pending, m]);
 			// Turned off in the last moment: the next start offers 「다시 적기」.
 			if (signal.reason === UNLOAD) break;
 			const before = st.pending.length;
-			if (await flush(host, p, st, d)) done += before - st.pending.length;
+			if (await flush(host, o, st, d)) done += before - st.pending.length;
 		}
 		return done;
 	});
 }
 
 /** 「다시 적기」: the note only, no upload. */
-export function retryPending(host: ProjectsHost, p: Project, deps: Partial<MaterialDeps> = {}): Promise<boolean> {
-	const st = materialsState(host, p.id);
-	return enqueue(st, () => flush(host, p, st, { ...realDeps, ...deps }));
+export function retryPending(host: ProjectsHost, o: MaterialsOwner, deps: Partial<MaterialDeps> = {}): Promise<boolean> {
+	const st = materialsState(host, o.key);
+	return enqueue(st, () => flush(host, o, st, { ...realDeps, ...deps }));
 }
 export const pendingText = (n: number) => `${NOTE_FAILED}${n > 1 ? ` (${n}개)` : ""}`;
 
@@ -346,16 +343,17 @@ export async function openMaterial(host: ProjectsHost, m: Material, deps: Partia
 	}
 }
 
+type Edit = Partial<MaterialDeps>;
+const edit = (host: ProjectsHost, o: MaterialsOwner, deps: Edit, plan: (text: string, today: string) => string | null) => editNote(host, o, { ...realDeps, ...deps }, plan);
+
 /** 「목록에서 빼기」: the note line only. The S3 file stays. */
-export async function removeMaterial(host: ProjectsHost, p: Project, m: MaterialLine, deps: Partial<MaterialDeps> = {}): Promise<void> {
-	const d = { ...realDeps, ...deps };
-	await exclusive(host, async () => {
-		const io = vaultIO(host.app);
-		const path = materialsPath(await writable(host, p));
-		const before = await io.read(path);
-		const after = before === null ? null : dropMaterial(before, m.raw, today(d));
-		const stale = new Error("노트가 그새 바뀌었어요. 다시 확인해 주세요.");
-		if (before === null || after === null) throw stale;
-		await commitBatch(io, [{ path, before, after }]).catch(() => { throw stale; });
-	});
-}
+export const removeMaterial = (host: ProjectsHost, o: MaterialsOwner, m: MaterialLine, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => dropMaterial(text, m, day));
+
+// Folders: the note only, never S3. They do not wait for an upload that is running.
+
+/** `create`: `to` is a new folder. */
+export const moveToFolder = (host: ProjectsHost, o: MaterialsOwner, m: MaterialLine, to: string, create = false, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => moveMaterial(create ? addFolder(text, to, day) : text, m, create ? cleanFolderName(to) : to, day));
+export const createFolder = (host: ProjectsHost, o: MaterialsOwner, name: string, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => addFolder(text, name, day));
+export const changeFolderName = (host: ProjectsHost, o: MaterialsOwner, from: string, to: string, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => renameFolder(text, from, to, day));
+/** What is in it stays in the list, in no folder. */
+export const dissolveFolder = (host: ProjectsHost, o: MaterialsOwner, name: string, deps: Edit = {}): Promise<void> => edit(host, o, deps, (text, day) => removeFolder(text, name, day));

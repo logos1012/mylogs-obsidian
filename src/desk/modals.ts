@@ -190,7 +190,7 @@ class PickModal extends Modal {
 }
 
 /** Ask for one line (or several, `multiline`). Resolves null when cancelled or empty. */
-export function promptText(app: App, title: string, opts: { desc?: string; placeholder?: string; multiline?: boolean; okText?: string } = {}): Promise<string | null> {
+export function promptText(app: App, title: string, opts: { desc?: string; placeholder?: string; multiline?: boolean; okText?: string; value?: string } = {}): Promise<string | null> {
 	return new Promise((resolve) => new TextModal(app, title, opts, resolve).open());
 }
 
@@ -199,7 +199,7 @@ class TextModal extends Modal {
 	constructor(
 		app: App,
 		private title: string,
-		private opts: { desc?: string; placeholder?: string; multiline?: boolean; okText?: string },
+		private opts: { desc?: string; placeholder?: string; multiline?: boolean; okText?: string; value?: string },
 		private resolve: (v: string | null) => void,
 	) {
 		super(app);
@@ -214,6 +214,7 @@ class TextModal extends Modal {
 			? contentEl.createEl("textarea", { attr: { rows: "5", placeholder: this.opts.placeholder ?? "" } })
 			: contentEl.createEl("input", { attr: { type: "text", placeholder: this.opts.placeholder ?? "" } });
 		input.addClass("mylogs-desk-calendar-modal-input");
+		input.value = this.opts.value ?? "";
 		const ok = (): void => {
 			const v = input.value.trim();
 			if (v) this.finish(v);
