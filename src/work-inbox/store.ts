@@ -10,7 +10,7 @@ import { type App, normalizePath, TFile, TFolder } from "obsidian";
 import type { MyLogsSettings } from "../settings.ts";
 import { cleanFolder } from "../settings.ts";
 import { type CalRef, scanDesk, scanPad, scanWall, sortRefs } from "./calendar.ts";
-import { type InboxSide, parseRequestNote, RECEIVED_DIR, REFS_DIR, REGISTRY_FILES, SUBMITTED_DIR, type WorkRequest } from "./model.ts";
+import { type InboxSide, OLD_DIR, parseRequestNote, RECEIVED_DIR, REFS_DIR, REGISTRY_FILES, SUBMITTED_DIR, type WorkRequest } from "./model.ts";
 
 export interface WorkHost {
 	app: App;
@@ -34,6 +34,8 @@ export interface RequestFiles {
 	submitted: FileEntry[];
 	/** 관련 자료: what I gathered to write the answer. */
 	refs: FileEntry[];
+	/** 이전 버전: memo'd and superseded drafts (`이전 버전/`, and the old `제출본/이전 버전/`). Newest first. */
+	old: FileEntry[];
 }
 
 export interface InboxRoot {
@@ -91,7 +93,11 @@ export function requestFiles(app: App, r: WorkRequest): RequestFiles {
 		listFiles(f instanceof TFolder ? f : null, base, out);
 		return out.sort((a, b) => b.group.localeCompare(a.group) || a.name.localeCompare(b.name));
 	};
-	return { received: get(RECEIVED_DIR), submitted: get(SUBMITTED_DIR), refs: get(REFS_DIR).sort((a, b) => a.rel.localeCompare(b.rel, "ko", { numeric: true })) };
+	// 제출본에는 최종 파일만 보인다. 예전 방식의 `제출본/이전 버전/`도 이전 버전으로 모은다.
+	const inOld = (f: FileEntry) => f.rel === OLD_DIR || f.rel.startsWith(`${OLD_DIR}/`);
+	const sub = get(SUBMITTED_DIR);
+	const old = [...get(OLD_DIR), ...sub.filter(inOld)].sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name, "ko", { numeric: true }));
+	return { received: get(RECEIVED_DIR), submitted: sub.filter((f) => !inOld(f)), refs: get(REFS_DIR).sort((a, b) => a.rel.localeCompare(b.rel, "ko", { numeric: true })), old };
 }
 
 export class WorkInboxStore {

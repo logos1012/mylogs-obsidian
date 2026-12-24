@@ -38,6 +38,8 @@ export interface InboxListState {
 
 export interface RequestState {
 	rawOpen: boolean;
+	/** 이전 버전 칸 펼침. */
+	oldOpen?: boolean;
 }
 
 const mobile = () => Platform.isMobile;
@@ -235,18 +237,21 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	const layout = page.createDiv({ cls: "pf-workspace-layout wi-layout" });
 	const main = layout.createDiv({ cls: "pf-workspace-main" });
 	const side = layout.createDiv({ cls: "pf-workspace-side" });
-	const md = (parent: HTMLElement, title: string, text: string | undefined, cls = "") => {
-		if (!text || !text.trim()) return;
+	const md = (parent: HTMLElement, title: string, text: string | undefined, cls = ""): HTMLElement | null => {
+		if (!text || !text.trim()) return null;
 		const sec = parent.createDiv({ cls: `pf-workspace-group wi-block ${cls}` });
 		sec.createEl("h2", { text: title });
 		const body = sec.createDiv({ cls: "pf-workspace-markdown" });
 		void MarkdownRenderer.render(h.app, text, body, r.path, h.component);
+		return sec;
 	};
-	const files = snap.files.get(r.id) ?? { received: [], submitted: [], refs: [] };
+	const files = snap.files.get(r.id) ?? { received: [], submitted: [], refs: [], old: [] };
+	// 메모 칸은 제출본 칸의 아래 끝까지만 늘어난다 (넘치면 칸 안에서 스크롤).
+	let anchor: HTMLElement | null = null;
 	md(main, S.summary, r.sections.get("요청 요약"));
 	if (r.weekly) {
 		md(main, S.tips, r.sections.get("작성 요령"));
-		renderRecords(main, h, snap, r, files.received, files.submitted);
+		anchor = renderRecords(main, h, snap, r, files.received, files.submitted);
 		// 관련 자료는 날짜 칸으로 나누지 않는다 (여러 주에 걸쳐 쓰는 자료).
 		fileBlock(main, h, r, "refs", files.refs, "");
 		renderTasks(side, h, r);
@@ -254,16 +259,19 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 		const loose = (xs: FileEntry[]) => xs.filter((f) => !f.group);
 		if (loose(files.received).length || !r.records.length) fileBlock(side, h, r, "received", loose(files.received), "");
 		if (loose(files.submitted).length) fileBlock(side, h, r, "submitted", loose(files.submitted), "");
+		oldBlock(side, h, files.old, st);
 	} else {
 		md(main, S.toWrite, r.sections.get("작성할 것"));
 		md(main, S.tips, r.sections.get("작성 요령"));
 		fileBlock(main, h, r, "received", files.received, "");
 		fileBlock(main, h, r, "refs", files.refs, "");
-		fileBlock(main, h, r, "submitted", files.submitted, "");
+		anchor = fileBlock(main, h, r, "submitted", files.submitted, "");
+		oldBlock(main, h, files.old, st);
 		renderTasks(side, h, r);
 	}
 	renderPast(side, h, snap, r);
-	md(side, S.memo, r.sections.get("메모"));
+	const memo = md(side, S.memo, r.sections.get("메모"), "wi-memo");
+	if (memo && anchor && !mobile()) clampToAnchor(memo, anchor, layout);
 	const raw = r.weekly ? "" : r.sections.get("원문") ?? "";
 	if (raw.trim()) {
 		const sec = main.createDiv({ cls: "pf-workspace-group wi-block wi-raw" });
@@ -276,12 +284,12 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	}
 }
 
-function renderRecords(parent: HTMLElement, h: InboxUiHost, snap: InboxSnapshot, r: WorkRequest, received: FileEntry[], submitted: FileEntry[]): void {
+function renderRecords(parent: HTMLElement, h: InboxUiHost, snap: InboxSnapshot, r: WorkRequest, received: FileEntry[], submitted: FileEntry[]): HTMLElement {
 	const sec = parent.createDiv({ cls: "pf-workspace-group wi-block wi-records" });
 	sec.createEl("h2", { text: `${S.records} ${r.records.length}` });
 	if (!r.records.length) {
 		sec.createDiv({ cls: "pf-workspace-muted", text: S.weeklyNone });
-		return;
+		return sec;
 	}
 	const tl = sec.createDiv({ cls: "wi-timeline" });
 	void h.store.refsOf(r.id).then((refs) => {
@@ -300,6 +308,7 @@ function renderRecords(parent: HTMLElement, h: InboxUiHost, snap: InboxSnapshot,
 			fileBlock(c, h, r, "submitted", submitted.filter((f) => f.group === rec.date), rec.date, true);
 		}
 	});
+	return sec;
 }
 
 function renderTasks(parent: HTMLElement, h: InboxUiHost, r: WorkRequest): void {
@@ -402,8 +411,8 @@ function showInFolder(app: App, path: string): void {
 	else new Notice(S.desktopOnly);
 }
 
-function fileBlock(parent: HTMLElement, h: InboxUiHost, r: WorkRequest, kind: FileKind, files: FileEntry[], date: string, compact = false): void {
-	if (compact && !files.length && kind === "submitted" && !date) return;
+function fileBlock(parent: HTMLElement, h: InboxUiHost, r: WorkRequest, kind: FileKind, files: FileEntry[], date: string, compact = false): HTMLElement | null {
+	if (compact && !files.length && kind === "submitted" && !date) return null;
 	const sec = parent.createDiv({ cls: `${compact ? "wi-files-compact" : "pf-workspace-group wi-block"} wi-files wi-files-${kind}` });
 	const hd = sec.createDiv({ cls: "wi-files-head" });
 	const label = S[kind];
@@ -424,8 +433,9 @@ function fileBlock(parent: HTMLElement, h: InboxUiHost, r: WorkRequest, kind: Fi
 		b.createSpan({ cls: "wi-file-name", text: kind === "refs" ? f.rel : f.name });
 		b.createSpan({ cls: "wi-file-meta", text: [size(f.size), day(f.mtime)].filter(Boolean).join(" · ") });
 		b.addEventListener("click", () => openFile(h.app, f.path));
+		b.addEventListener("contextmenu", (e) => fileMenu(e, h.app, f.path));
 	}
-	if (mobile()) return;
+	if (mobile()) return sec;
 	// 끌어 놓아 더하기 (데스크톱).
 	sec.addEventListener("dragover", (e) => {
 		if (!e.dataTransfer?.types.includes("Files")) return;
@@ -444,7 +454,85 @@ function fileBlock(parent: HTMLElement, h: InboxUiHost, r: WorkRequest, kind: Fi
 		e.stopPropagation();
 		void addList(h, r, kind, fl, date);
 	});
+	return sec;
 }
+
+/** 이전 버전 (읽기 전용, 접힘): 메모 단 판 · 지난 판. 없으면 칸을 만들지 않는다. */
+function oldBlock(parent: HTMLElement, h: InboxUiHost, files: FileEntry[], st: RequestState): void {
+	if (!files.length) return;
+	const sec = parent.createDiv({ cls: "pf-workspace-group wi-block wi-files wi-files-old" });
+	const hd = sec.createDiv({ cls: "wi-files-head" });
+	const t = hd.createEl("button", { cls: "wi-fold", text: `${st.oldOpen ? "▾" : "▸"} ${S.old} ${files.length}`, attr: { type: "button", "aria-expanded": String(!!st.oldOpen) } });
+	t.addEventListener("click", () => {
+		st.oldOpen = !st.oldOpen;
+		h.rerender();
+	});
+	tip(hd.createSpan({ cls: "wi-lock wi-refs-help", text: "?" }), S.oldTip);
+	if (!st.oldOpen) return;
+	const list = sec.createEl("ul", { cls: "wi-file-list" });
+	for (const f of files) {
+		const li = list.createEl("li");
+		const b = li.createEl("button", { cls: "wi-file", attr: { type: "button", title: f.path } });
+		setIcon(b.createSpan({ cls: "wi-file-ic" }), ICON[f.ext.toLowerCase()] ?? "file");
+		b.createSpan({ cls: "wi-file-name", text: f.name });
+		b.createSpan({ cls: "wi-file-meta", text: [size(f.size), day(f.mtime)].filter(Boolean).join(" · ") });
+		b.addEventListener("click", () => openFile(h.app, f.path));
+		b.addEventListener("contextmenu", (e) => fileMenu(e, h.app, f.path));
+	}
+}
+
+/** 파일 우클릭: 열기 · Finder(폴더)에서 보기 · Obsidian 파일 목록에서 보기. */
+function fileMenu(e: MouseEvent, app: App, path: string): void {
+	e.preventDefault();
+	e.stopPropagation();
+	const m = new Menu();
+	m.addItem((i) => i.setTitle(S.openFile).setIcon("file").onClick(() => openFile(app, path)));
+	if (!mobile()) m.addItem((i) => i.setTitle(S.revealOs(Platform.isMacOS)).setIcon("folder-open").onClick(() => showInFolder(app, path)));
+	m.addItem((i) => i.setTitle(S.revealVault).setIcon("folder-tree").onClick(() => revealInVault(app, path)));
+	m.showAtMouseEvent(e);
+}
+
+function revealInVault(app: App, path: string): void {
+	const f = app.vault.getAbstractFileByPath(path);
+	const fe = (app as unknown as { internalPlugins?: { getPluginById?: (id: string) => { enabled?: boolean; instance?: { revealInFolder?: (f: unknown) => void } } | null } }).internalPlugins?.getPluginById?.("file-explorer");
+	if (f && fe?.enabled && fe.instance?.revealInFolder) fe.instance.revealInFolder(f);
+	else new Notice(S.notFound);
+}
+
+/** 이 화면의 메모 칸 높이 감시 (화면을 다시 그리면 앞의 것은 끊는다). */
+let memoObserver: ResizeObserver | null = null;
+
+/**
+ * `box`(옆 칸)의 본문이 `anchor`(가운데 칸의 제출본) 아래 끝을 넘지 않게 한다. 넘치는 내용은 칸 안에서 스크롤.
+ * 한 줄로 쌓이는 좁은 화면(옆 칸이 아래로 내려감)에서는 제한하지 않는다.
+ */
+function clampToAnchor(box: HTMLElement, anchor: HTMLElement, layout: HTMLElement): void {
+	const body = box.querySelector<HTMLElement>(".pf-workspace-markdown");
+	if (!body) return;
+	body.addClass("wi-clamp");
+	const fit = () => {
+		if (!body.isConnected || !anchor.isConnected) return;
+		const top = body.getBoundingClientRect().top;
+		const bottom = anchor.getBoundingClientRect().bottom;
+		const stacked = box.getBoundingClientRect().top >= anchor.getBoundingClientRect().bottom;
+		if (stacked) {
+			body.style.removeProperty("max-height");
+			return;
+		}
+		body.style.maxHeight = `${Math.max(MEMO_MIN, Math.floor(bottom - top))}px`;
+	};
+	memoObserver?.disconnect();
+	if (typeof ResizeObserver === "undefined") {
+		window.requestAnimationFrame(fit);
+		return;
+	}
+	memoObserver = new ResizeObserver(() => fit());
+	memoObserver.observe(layout);
+	memoObserver.observe(anchor);
+	if (box.parentElement) memoObserver.observe(box.parentElement);
+	window.requestAnimationFrame(fit);
+}
+const MEMO_MIN = 160;
 
 async function pickAndAdd(h: InboxUiHost, r: WorkRequest, kind: FileKind, date: string): Promise<void> {
 	let d = date;

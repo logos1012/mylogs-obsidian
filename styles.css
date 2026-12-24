@@ -14309,6 +14309,9 @@ body.is-mobile .mylogs-req-badge svg { width: 14px; height: 14px; }
 .mylogs-projects .wi-rec-head { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
 .mylogs-projects .wi-rec-date { font-weight: 700; font-size: 13px; }
 .mylogs-projects .wi-files-compact { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--pf-line); }
+/* 메모 칸: 제출본 칸 아래 끝까지만, 넘치면 칸 안에서 스크롤 (ui.ts clampToAnchor). */
+.mylogs-projects .wi-memo .wi-clamp { overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.mylogs-projects .wi-files-old .wi-file-name { color: var(--pf-ink-2); }
 
 /* 휴대폰: 한 열, 44px 터치 */
 .mylogs-projects .wi-page.is-phone .pf-workspace-layout,

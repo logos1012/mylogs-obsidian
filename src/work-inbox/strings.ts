@@ -21,6 +21,12 @@ const ko = {
 	received: "받은 파일",
 	submitted: "제출본",
 	refs: "관련 자료",
+	old: "이전 버전",
+	oldTip: "메모를 달아 고쳐 달라고 한 판과 지난 판이에요(건 폴더의 이전 버전/). 제출본에는 최종 파일만 둬요.",
+	openFile: "열기",
+	/** OS 파일 관리자에서 보기 (macOS는 Finder). */
+	revealOs: (mac: boolean) => (mac ? "Finder에서 보기" : "폴더에서 보기"),
+	revealVault: "Obsidian 파일 목록에서 보기",
 	refsTip: "요청 자료를 작성하려고 모은 자료예요(지난 제출본, 내부 자료, 메모 등). 받은 파일과 달리 원본 보존 대상이 아니에요.",
 	files: (n: number) => `파일 ${n}`,
 	back: "업무함으로",

@@ -48,7 +48,7 @@ function vault() {
 	putBin(`${P_DIR}/받은 파일/방과후 신청서.hwpx`, 3000);
 	put(P_REG_PATH, P_REGISTRY);
 	put(DESK_INDEX, "---\nupdated: 2026-12-01\n---\n\n## 변경 기록\n");
-	return { host, data, bins, put };
+	return { host, data, bins, put, putBin };
 }
 
 test("읽기: 노트 2건, 받은 파일, 매주 날짜 폴더, 12월 Desk 줄", async () => {
@@ -182,6 +182,17 @@ test("파일 더하기: 관련 자료는 따로 모이고, 하위 폴더 경로�
 	assert.deepEqual(files.refs.map((f: any) => f.rel), ["예산/회의 메모.txt", "작년 결산_독서지원팀.xlsx"]);
 	assert.equal(files.received.length, 2);
 	assert.equal(files.submitted.length, 0);
+});
+
+test("이전 버전: 건 폴더의 이전 버전/과 옛 제출본/이전 버전/은 제출본에 안 섞이고 이전 버전으로 모인다", async () => {
+	const v = vault();
+	v.putBin(`${ONE_DIR}/제출본/최종_독서지원팀.hwpx`, 30);
+	v.putBin(`${ONE_DIR}/이전 버전/최종_독서지원팀_v1 (12-07 11시41분 메모).hwpx`, 20);
+	v.putBin(`${ONE_DIR}/제출본/이전 버전/최종_독서지원팀_v2 (12-07 13시24분 메모).hwpx`, 25);
+	const files = (await new api.WorkInboxStore(v.host).load()).files.get("R-20261201-1");
+	assert.deepEqual(files.submitted.map((f: any) => f.name), ["최종_독서지원팀.hwpx"]);
+	assert.deepEqual(files.old.map((f: any) => f.name).sort(), ["최종_독서지원팀_v1 (12-07 11시41분 메모).hwpx", "최종_독서지원팀_v2 (12-07 13시24분 메모).hwpx"]);
+	assert.equal(files.received.length, 2);
 });
 
 test("루미 work_request_list · status 미리보기", async () => {

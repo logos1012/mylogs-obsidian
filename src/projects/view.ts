@@ -653,7 +653,7 @@ export class ProjectFoldersView extends ItemView {
 			const root = this.rootEl;
 			root.empty();
 			let st = this.requestStates.get(id);
-			if (!st) { st = { rawOpen: false }; this.requestStates.set(id, st); }
+			if (!st) { st = { rawOpen: false, oldOpen: false }; this.requestStates.set(id, st); }
 			renderRequestScreen(root, this.inboxHost(), snap, r, st);
 		});
 	}
