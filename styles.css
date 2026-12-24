@@ -14764,3 +14764,18 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .mylogs-diary .dy-photo img.is-off { display: none; }
 .mylogs-diary .dy-photo-wait { position: absolute; top: 6px; right: 6px; display: inline-flex; padding: 4px; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; }
 .mylogs-diary .dy-photo-wait svg { width: 13px; height: 13px; }
+
+/* 업무함: Wake Up Jake 스튜디오에서 만들기 */
+.mylogs-projects .wi-studio { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 4px; padding: 14px 16px; border: 1px solid var(--background-modifier-border); border-radius: 10px; }
+.mylogs-projects .wi-studio-open, .mylogs-projects .wi-studio-small { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.mylogs-projects .wi-studio-ic { display: inline-flex; }
+.mylogs-projects .wi-studio-ic svg { width: 15px; height: 15px; }
+.mylogs-projects .wi-studio-steps { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.mylogs-projects .wi-studio-step { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 3px 10px; border: 1px solid var(--background-modifier-border); border-radius: 999px; color: var(--text-muted); font-size: 12px; line-height: 1.5; word-break: keep-all; }
+.mylogs-projects .wi-studio-step.is-done { background: var(--background-modifier-hover); border-color: transparent; }
+.mylogs-projects .wi-studio-step.is-now { border-color: var(--pf-accent); color: var(--pf-accent); font-weight: 600; }
+.mylogs-projects .wi-studio-step.is-todo { border-style: dashed; }
+.mylogs-projects .wi-studio-mark { display: inline-flex; }
+.mylogs-projects .wi-studio-mark svg { width: 12px; height: 12px; }
+.mylogs-projects .wi-studio-time { flex-basis: 100%; color: var(--text-faint); font-size: 11px; }
+.mylogs-projects .wi-pw-studio { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 6px 0 12px; }

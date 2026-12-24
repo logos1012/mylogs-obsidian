@@ -6,6 +6,7 @@
 import { effectiveDue, effectiveReceived, type WorkRequest } from "./model.ts";
 import { type PlanItem, projectRequests, tomorrowLine } from "./plan.ts";
 import { S } from "./strings.ts";
+import { studioButton } from "./studio-link-ui.ts";
 import { dueChip, statusPill } from "./ui.ts";
 
 export interface ProjectWorkOptions {
@@ -37,6 +38,11 @@ export function renderProjectWork(parent: HTMLElement, o: ProjectWorkOptions): v
 		const line = tomorrowLine(r);
 		t.createSpan({ cls: line ? "" : "pf-workspace-muted", text: line || S.tomorrowNone });
 		c.addEventListener("click", () => o.open(r.id));
+		if (r.studio) {
+			const row = sec.createDiv({ cls: "wi-pw-studio" });
+			if (r.studio.stage) row.createSpan({ cls: "pf-workspace-muted", text: S.studioNow(r.studio.stage) });
+			if (!o.readOnly) studioButton(row, r.studio, true);
+		}
 	}
 	if (plan.length) {
 		const d = sec.createEl("details", { cls: "pf-workspace-section wi-pw-plan" });

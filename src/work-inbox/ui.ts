@@ -14,6 +14,8 @@ import { tip } from "../ui/tip.ts";
 import { addRequestFiles, calendarQuestion, changeRequestStatus, type CalendarChoice, type FileKind, type IncomingFile, toggleCalendarRef } from "./actions.ts";
 import { type CalRef, openRefs } from "./calendar.ts";
 import { requestOwner } from "./materials-owner.ts";
+import { withoutStudio } from "./studio-link.ts";
+import { renderStudio } from "./studio-link-ui.ts";
 import { dLabel, daysLeft, effectiveDue, effectiveReceived, groupEndedByYear, isEnded, matchesQuery, sameSeries, sortActive, statusesFor, type WorkRequest } from "./model.ts";
 import type { FileEntry, InboxSnapshot, WorkHost, WorkInboxStore } from "./store.ts";
 import type { InboxSide } from "./model.ts";
@@ -241,6 +243,8 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 		box.createDiv({ text: `${S.issues}: ${r.issues.join(" · ")}` });
 	}
 
+	if (r.studio) renderStudio(page, r.studio);
+
 	const layout = page.createDiv({ cls: "pf-workspace-layout wi-layout" });
 	const main = layout.createDiv({ cls: "pf-workspace-main" });
 	const side = layout.createDiv({ cls: "pf-workspace-side" });
@@ -257,7 +261,8 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	let anchor: HTMLElement | null = null;
 	/** 「참고자료」 (S3, 링크만): 프로젝트 화면과 같은 칸. 볼트 파일 칸들과 떨어진 옆 칸에 둔다. */
 	const materials = () => renderMaterials(side, h, requestOwner(r), h.component, S.materialsNote);
-	md(main, S.summary, r.sections.get("요청 요약"));
+	const summary = r.sections.get("요청 요약");
+	md(main, S.summary, r.studio && summary ? withoutStudio(summary) : summary);
 	if (r.weekly) {
 		md(main, S.tips, r.sections.get("작성 요령"));
 		anchor = renderRecords(main, h, snap, r, files.received, files.submitted);
