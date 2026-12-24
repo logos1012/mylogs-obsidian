@@ -95,6 +95,26 @@ button.mlmo-thumb[aria-pressed="true"] { opacity: 1; border-color: var(--honey);
 .mlmo-groups .mlmo-fold-in .mlmo-pic { margin: 2px 0 14px; }
 .mlmo-groups .mlmo-fold-in .mlmo-pic-in { max-height: 300px; }
 .mlmo-pic.is-small .mlmo-pic-in { border-radius: 0; aspect-ratio: 2 / 1; max-height: 200px; }
+/* a capture of a post: words, so its top and its own shape */
+.mlmo-pic.is-shot img, .mlmo-thumb.is-shot img { object-position: 50% 0; }
+.mlmo-pic.is-shot:not(.is-small) .mlmo-pic-in { aspect-ratio: auto; max-height: 70vh; background: rgba(20, 14, 10, .6); }
+.mlmo-pic.is-shot:not(.is-small) .mlmo-pic-in img { height: auto; max-height: 70vh; object-fit: contain; }
+.mlmo-groups .mlmo-fold-in .mlmo-pic.is-shot .mlmo-pic-in { max-height: none; max-width: 620px; }
+.mlmo-groups .mlmo-fold-in .mlmo-pic.is-shot .mlmo-pic-in img { max-height: none; }
+.mlmo-thumb.is-shot img { width: 200%; height: auto; object-fit: fill; }
+.mlmo-thumb.is-item.is-figure, .mlmo-thumb.is-item.is-sign { display: grid; place-items: center; padding: 0 4px; text-align: center; background: rgba(240, 189, 98, .14); border: 1px solid rgba(240, 189, 98, .45); color: var(--honey); font-weight: 700; font-size: 21px; line-height: 1.15; font-variant-numeric: tabular-nums; word-break: keep-all; }
+.mlmo-thumb.is-item.is-figure.is-long { font-size: 15px; }
+.mlmo-thumb.is-item.is-figure.is-longer { font-size: 12.5px; }
+.mlmo-thumb.is-item.is-sign svg { width: 24px; height: 24px; }
+.mlmo-nums { margin: 22px 0; padding: 18px 22px 14px; border-radius: 14px; background: rgba(30, 21, 16, .86); border: 1px solid var(--line); }
+.mlmo-nums-t { display: block; font-size: 17px; color: var(--cream); margin: 0 0 12px; }
+.mlmo-nums dl { display: flex; flex-wrap: wrap; gap: 14px 40px; margin: 0; }
+.mlmo-nums dl > div { display: flex; flex-direction: column-reverse; min-width: 0; }
+.mlmo-nums dd { margin: 0; font-size: 44px; line-height: 1.15; font-weight: 700; color: var(--honey); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.mlmo-nums dt { font-size: 15.5px; line-height: 1.5; font-weight: 400; color: var(--cream); margin-top: 4px; }
+.mlmo .mlmo-nums figcaption { margin-top: 12px; font-size: 14px; }
+.mlmo-groups .mlmo-fold-in .mlmo-nums, .mlmo-groups .mlmo-fold-in .mlmo-chart { margin: 2px 0 14px; }
+.mlmo-groups .mlmo-fold-in .mlmo-nums dd { font-size: 36px; }
 .mlmo figcaption { font-size: 14.5px; line-height: 1.6; color: var(--cream-2); margin-top: 8px; text-align: left; }
 
 .mlmo-chart { margin: 22px 0; padding: 18px 20px 14px; border-radius: 14px; background: rgba(30, 21, 16, .86); border: 1px solid var(--line); }

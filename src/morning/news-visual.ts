@@ -1,13 +1,13 @@
 /**
- * The picture and the charts a news note may bring for one article (`docs/news-visual-format.md`).
+ * The pictures, the charts and the big numbers a news note may bring (`docs/news-visual-format.md`).
  *
- *   ```news-picture          ```news-chart
- *   파일: s3://…             모양: 막대 | 선 | 비교 | 연표
- *   설명: …                  제목: …
- *   출처: …                  단위: …
- *   링크: https://…          출처: …
- *   ```                      - 라벨 | 값
- *                            ```
+ *   ```news-picture          ```news-chart                    ```news-number
+ *   파일: s3://…             모양: 막대 | 선 | 비교 | 연표    출처: …
+ *   설명: …                  제목: …                          링크: https://…
+ *   출처: …                  단위: …                          - 라벨 | 67%
+ *   링크: https://…          출처: …                          ```
+ *   종류: 캡처               - 라벨 | 값
+ *   ```                      ```
  *
  * Strict where it matters: a value that is not a plain number, a missing source or a picture from
  * the web drops that whole block, never a part of it, so a chart is never half true. The rest of
@@ -22,6 +22,8 @@ export interface NewsPicture {
 	caption: string;
 	source: string;
 	url: string;
+	/** `종류: 캡처`: a capture of a post, mostly words. Shown from its top and in its own shape. */
+	shot?: true;
 }
 export type ChartKind = "bar" | "line" | "compare" | "timeline";
 export interface ChartRow {
@@ -40,17 +42,26 @@ export interface NewsChart {
 	series: string[];
 	rows: ChartRow[];
 }
-export type Visual = { picture: NewsPicture } | { chart: NewsChart };
+/** One to three figures as the source writes them, each with a few words on what it counts. */
+export interface NewsNumber {
+	title: string;
+	source: string;
+	url: string;
+	rows: { label: string; value: string }[];
+}
+export type Visual = { picture: NewsPicture } | { chart: NewsChart } | { number: NewsNumber };
 
 export const MAX_CHARTS = 2;
 /** Pictures of one article: the first leads, the others stand in a row under it. */
 export const MAX_PICTURES = 3;
 const MOST: Record<ChartKind, number> = { bar: 10, line: 24, compare: 8, timeline: 8 };
 const KINDS: Record<string, ChartKind> = { 막대: "bar", bar: "bar", 선: "line", line: "line", 비교: "compare", compare: "compare", 연표: "timeline", timeline: "timeline" };
-const KEYS = ["모양", "제목", "단위", "출처", "링크", "파일", "설명", "항목"] as const;
+/** Figures in one box. */
+export const MAX_NUMBERS = 3;
+const KEYS = ["모양", "제목", "단위", "출처", "링크", "파일", "설명", "항목", "종류"] as const;
 type Key = (typeof KEYS)[number];
 
-const OPEN = /^\s*(`{3,}|~{3,})\s*(news-picture|news-chart)\b/i;
+const OPEN = /^\s*(`{3,}|~{3,})\s*(news-picture|news-chart|news-number)\b/i;
 /** Longer than any good block: the closing line was forgotten. */
 const LONGEST = 40;
 
@@ -81,7 +92,8 @@ function pictureOf({ keys: k }: Body): NewsPicture | null {
 	const link = k.파일 ?? "";
 	const url = bareUrl(k.링크);
 	if (!/^s3:\/\/[a-z0-9][a-z0-9.-]+\/private\/projects\/\S+\.(?:jpe?g|png|webp|gif|avif)$/i.test(link) || link.includes("..")) return null;
-	return k.설명 && k.출처 && url ? { link, caption: k.설명, source: k.출처, url } : null;
+	if (!k.설명 || !k.출처 || !url) return null;
+	return { link, caption: k.설명, source: k.출처, url, ...(/^(?:캡처|게시물|capture|shot)$/i.test(k.종류 ?? "") ? { shot: true as const } : {}) };
 }
 
 /** A plain number, with or without the unit of the chart behind it. NaN for anything else. */
@@ -112,6 +124,20 @@ function chartOf({ keys: k, rows, odd }: Body): NewsChart | null {
 	return { kind, title: k.제목, unit, source: k.출처, url: bareUrl(k.링크), series, rows: out };
 }
 
+/** A figure is short and has a digit in it; it is shown as written, never counted with. */
+const VALUE_MAX = 14;
+const WORDS_MAX = 30;
+function numberOf({ keys: k, rows, odd }: Body): NewsNumber | null {
+	if (!k.출처 || odd || !rows.length || rows.length > MAX_NUMBERS) return null;
+	const out: NewsNumber["rows"] = [];
+	for (const cells of rows) {
+		const [label, value] = cells;
+		if (cells.length !== 2 || !label || label.length > WORDS_MAX || !value || value.length > VALUE_MAX || !/\d/.test(value)) return null;
+		out.push({ label, value });
+	}
+	return { title: k.제목 ?? "", source: k.출처, url: bareUrl(k.링크), rows: out };
+}
+
 /** Stands in the text where a block was. A NUL is in no note. */
 const MARK = "\u0000";
 export const isMark = (line: string) => line.startsWith(MARK);
@@ -135,7 +161,8 @@ export function takeVisuals(lines: string[]): { lines: string[]; at: (line: stri
 		const body = readBody(lines.slice(i + 1, end));
 		const picture = closed && /picture/i.test(open[2]) ? pictureOf(body) : null;
 		const chart = closed && /chart/i.test(open[2]) ? chartOf(body) : null;
-		seen.push(picture ? { picture } : chart ? { chart } : null);
+		const number = closed && /number/i.test(open[2]) ? numberOf(body) : null;
+		seen.push(picture ? { picture } : chart ? { chart } : number ? { number } : null);
 		out.push(`${MARK}${seen.length - 1}`);
 		i = closed ? end : end - 1;
 	}
@@ -146,4 +173,8 @@ export function takeVisuals(lines: string[]): { lines: string[]; at: (line: stri
 export function chartWords(c: NewsChart): string {
 	const rows = c.rows.map((r) => `${r.label}: ${r.shown.map((v, i) => (c.series[i] ? `${c.series[i]} ${v}` : v)).join(", ")}`);
 	return `${c.title} (출처: ${c.source}) ${rows.join(" / ")}`;
+}
+/** The figures in words, for the same. */
+export function numberWords(n: NewsNumber): string {
+	return `${n.title ? `${n.title} ` : ""}(출처: ${n.source}) ${n.rows.map((r) => `${r.label}: ${r.value}`).join(" / ")}`;
 }

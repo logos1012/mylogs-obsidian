@@ -7,7 +7,7 @@
 
 import { weekdayMon0 } from "../desk/model.ts";
 import { splitDash, startDate } from "./news-text.ts";
-import { chartWords, isMark, MAX_CHARTS, MAX_PICTURES, type NewsChart, type NewsPicture, takeVisuals, type Visual } from "./news-visual.ts";
+import { chartWords, isMark, MAX_CHARTS, MAX_PICTURES, type NewsChart, type NewsNumber, type NewsPicture, numberWords, takeVisuals, type Visual } from "./news-visual.ts";
 
 export interface Para {
 	/** 「왜 지금」 · 「먼저 단어부터」, or "". */
@@ -41,6 +41,8 @@ export interface NewsItem {
 	/** Up to three; each one only once. */
 	pictures: NewsPicture[];
 	charts: NewsChart[];
+	/** The first box of big figures, when the note brings one. */
+	number: NewsNumber | null;
 	/** Questions the note itself suggests. */
 	asks: string[];
 	/** The article as text, for the AI that is asked about it. */
@@ -49,8 +51,8 @@ export interface NewsItem {
 /** Small news under one heading. */
 export interface NewsGroup {
 	title: string;
-	/** `picture`: the one picture a small item may bring; not there when it has none. */
-	items: { title: string; mark: string; paras: Para[]; links: NewsLink[]; picture?: NewsPicture }[];
+	/** One picture, one box of figures and one chart a small item may bring; each is not there when it has none. */
+	items: { title: string; mark: string; paras: Para[]; links: NewsLink[]; picture?: NewsPicture; number?: NewsNumber; chart?: NewsChart }[];
 }
 export interface News {
 	/** 한눈에: paragraphs or list lines. */
@@ -247,11 +249,12 @@ function articleOf(title: string, lines: string[], at: (l: string) => Visual | n
 	const charts = visuals.flatMap((v) => ("chart" in v ? [v.chart] : [])).slice(0, MAX_CHARTS);
 	const pictures: NewsPicture[] = [];
 	for (const v of visuals) if ("picture" in v && pictures.length < MAX_PICTURES && !pictures.some((p) => p.link === v.picture.link)) pictures.push(v.picture);
+	const number = visuals.flatMap((v) => ("number" in v ? [v.number] : []))[0] ?? null;
 	const steps = parts.find((p) => p.kind === "back")?.steps ?? [];
 	const asks = [...(easy?.ask ? [easy.ask] : []), ...steps.slice(0, 2).map((s) => askOf(s.title))];
 	if (!asks.length && parts.some((p) => p.kind === "back")) asks.push("배경을 더 쉽게 알려 주세요");
 	if (parts.some((p) => p.kind === "why")) asks.push("나한테는 어떤 영향이 있나요?");
-	const raw = [title, ...lines.filter((l) => !isMark(l)), ...charts.map(chartWords), ...(easy?.lines ?? [])].map((l) => plainText(l.replace(REF, "").replace(/^\s*(?:#+|[-*+]|>)\s+/, ""))).filter(Boolean);
+	const raw = [title, ...lines.filter((l) => !isMark(l)), ...(number ? [numberWords(number)] : []), ...charts.map(chartWords), ...(easy?.lines ?? [])].map((l) => plainText(l.replace(REF, "").replace(/^\s*(?:#+|[-*+]|>)\s+/, ""))).filter(Boolean);
 	return {
 		title,
 		text: gist[0] ?? "",
@@ -262,6 +265,7 @@ function articleOf(title: string, lines: string[], at: (l: string) => Visual | n
 		picture: pictures[0] ?? null,
 		pictures,
 		charts,
+		number,
 		asks: asks.slice(0, 3),
 		raw: raw.join("\n").slice(0, RAW_MAX),
 	};
@@ -301,12 +305,18 @@ function byDot(s: string): string[] {
 /** `- **제목** (공식) — 배경: … / 의미: … [링크](…)`, and lists written more loosely. */
 function listItems(lines: string[], at?: (l: string) => Visual | null): NewsGroup["items"] {
 	const own: string[][] = [];
-	/** The picture written under an item, by the place of the item. A chart there is not shown. */
+	/** What is written under an item, by the place of the item: the first of each kind. */
 	const pics = new Map<number, NewsPicture>();
+	const nums = new Map<number, NewsNumber>();
+	const charts = new Map<number, NewsChart>();
 	for (const l of lines) {
 		if (isMark(l)) {
 			const v = at?.(l);
-			if (v && "picture" in v && own.length && !pics.has(own.length - 1)) pics.set(own.length - 1, v.picture);
+			const i = own.length - 1;
+			if (!v || i < 0) continue;
+			if ("picture" in v) pics.set(i, pics.get(i) ?? v.picture);
+			else if ("chart" in v) charts.set(i, charts.get(i) ?? v.chart);
+			else nums.set(i, nums.get(i) ?? v.number);
 			continue;
 		}
 		if (!l.trim()) continue;
@@ -330,8 +340,8 @@ function listItems(lines: string[], at?: (l: string) => Visual | null): NewsGrou
 			if (cut) body[0].text = cut[2];
 			else body.shift();
 		}
-		const picture = pics.get(i);
-		return { title, mark: m[2] ?? "", paras: body, links: linksIn(ls), ...(picture ? { picture } : {}) };
+		const [picture, number, chart] = [pics.get(i), nums.get(i), charts.get(i)];
+		return { title, mark: m[2] ?? "", paras: body, links: linksIn(ls), ...(picture ? { picture } : {}), ...(number ? { number } : {}), ...(chart ? { chart } : {}) };
 	}).filter((x) => x.title);
 }
 
@@ -378,7 +388,7 @@ export function cardLine(x: NewsItem): string {
 	return splitDash(x.title).rest || firstSentences(x.text, 90);
 }
 /** Whether an article has more than its title. */
-export const hasMore = (x: NewsItem) => !!(x.gist.length || x.parts.length || x.picture || x.charts.length || x.links.length);
+export const hasMore = (x: NewsItem) => !!(x.gist.length || x.parts.length || x.picture || x.charts.length || x.number || x.links.length);
 /** Sentences that start from a date, enough of them to be read as a course of events. */
 export const isCourse = (list: string[]) => list.filter(startDate).length >= 2;
 
