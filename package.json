@@ -22,6 +22,7 @@
 	"author": "Yoonwoo Lee",
 	"license": "UNLICENSED",
 	"devDependencies": {
+		"@codemirror/commands": "^6.11.2",
 		"@types/node": "^22.20.5",
 		"esbuild": "0.28.2",
 		"obsidian": "1.14.4",

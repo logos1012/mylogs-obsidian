@@ -73,40 +73,52 @@ interface ElectronWindow {
 	destroy(): void;
 }
 
+/**
+ * Print `html` in a hidden window. `files` (name → bytes) are put next to the page while it prints,
+ * for pictures too big to inline. Everything temporary is removed after.
+ */
+export async function printHtml(html: string, options: Record<string, unknown>, files: Map<string, ArrayBuffer> = new Map()): Promise<Uint8Array> {
+	if (!canPdf()) throw new Error("PDF 내보내기는 데스크톱 앱에서만 돼요");
+	const req = (window as unknown as { require: (m: string) => unknown }).require;
+	const remote = req("@electron/remote") as { BrowserWindow: new (o: Record<string, unknown>) => ElectronWindow };
+	const fs = req("fs") as { promises: { mkdtemp(p: string): Promise<string>; writeFile(p: string, d: string | Uint8Array): Promise<void>; rm(p: string, o: { recursive: boolean; force: boolean }): Promise<void> } };
+	const os = req("os") as { tmpdir(): string };
+	const nodePath = req("path") as { join(...p: string[]): string };
+	const dir = await fs.promises.mkdtemp(nodePath.join(os.tmpdir(), "mylogs-book-"));
+	let win: ElectronWindow | null = null;
+	try {
+		for (const [name, data] of files) await fs.promises.writeFile(nodePath.join(dir, name), new Uint8Array(data));
+		const page = nodePath.join(dir, "book.html");
+		await fs.promises.writeFile(page, html);
+		win = new remote.BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: true } });
+		await win.loadFile(page);
+		// web fonts: wait for them (offline → system fonts after the timeout)
+		await win.webContents.executeJavaScript("Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 8000))])");
+		await win.webContents.executeJavaScript("Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; }))).then(() => true)");
+		const pdf = await win.webContents.printToPDF(options);
+		return pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf as ArrayBuffer);
+	} finally {
+		win?.destroy();
+		void fs.promises.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+	}
+}
+
 /** Print the book to PDF in a hidden window. Returns the vault path of the PDF. */
 export async function exportPdf(app: App, w: Work): Promise<string> {
 	if (!canPdf()) throw new Error("PDF 내보내기는 데스크톱 앱에서만 돼요");
 	const html = await buildBookHtml(app, w);
-	const req = (window as unknown as { require: (m: string) => unknown }).require;
-	const remote = req("@electron/remote") as { BrowserWindow: new (o: Record<string, unknown>) => ElectronWindow };
-	const fs = req("fs") as { promises: { writeFile(p: string, d: string): Promise<void>; unlink(p: string): Promise<void> } };
-	const os = req("os") as { tmpdir(): string };
-	const nodePath = req("path") as { join(...p: string[]): string };
-	const tmp = nodePath.join(os.tmpdir(), `mylogs-book-${Date.now()}.html`);
-	await fs.promises.writeFile(tmp, html);
-	const win = new remote.BrowserWindow({ show: false, width: 900, height: 1200, webPreferences: { javascript: true } });
-	try {
-		await win.loadFile(tmp);
-		// web fonts: wait for them (offline → system fonts after the timeout)
-		await win.webContents.executeJavaScript("Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 8000))])");
-		await win.webContents.executeJavaScript("Promise.all([...document.images].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })))");
-		const size = PAGE_SIZES[w.meta.pageSize]?.size ?? "A5";
-		const small = w.meta.pageSize !== "A4";
-		const m = small ? { top: 0.75, bottom: 0.8, left: 0.7, right: 0.7 } : { top: 1, bottom: 1, left: 1, right: 1 };
-		const pdf = await win.webContents.printToPDF({
-			pageSize: size,
-			margins: m,
-			printBackground: true,
-			displayHeaderFooter: true,
-			headerTemplate: "<div></div>",
-			footerTemplate: '<div style="font-size:7.5pt;width:100%;text-align:center;color:#888;font-family:serif;"><span class="pageNumber"></span></div>',
-		});
-		const path = await exportPath(app, w, "pdf");
-		const bytes = pdf instanceof Uint8Array ? pdf : new Uint8Array(pdf as ArrayBuffer);
-		await app.vault.createBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
-		return path;
-	} finally {
-		win.destroy();
-		void fs.promises.unlink(tmp).catch(() => undefined);
-	}
+	const size = PAGE_SIZES[w.meta.pageSize]?.size ?? "A5";
+	const small = w.meta.pageSize !== "A4";
+	const m = small ? { top: 0.75, bottom: 0.8, left: 0.7, right: 0.7 } : { top: 1, bottom: 1, left: 1, right: 1 };
+	const bytes = await printHtml(html, {
+		pageSize: size,
+		margins: m,
+		printBackground: true,
+		displayHeaderFooter: true,
+		headerTemplate: "<div></div>",
+		footerTemplate: '<div style="font-size:7.5pt;width:100%;text-align:center;color:#888;font-family:serif;"><span class="pageNumber"></span></div>',
+	});
+	const path = await exportPath(app, w, "pdf");
+	await app.vault.createBinary(path, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+	return path;
 }
