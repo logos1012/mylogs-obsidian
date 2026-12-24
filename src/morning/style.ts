@@ -92,6 +92,50 @@ export const MORNING_CSS = `
 .mlmo-clock { font-family: ${SERIF}; font-size: clamp(54px, 6.4vw, 92px); line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin: 0 0 6px; }
 .mlmo-clock.is-over { color: var(--honey); }
 
+/* 2부, 화면 안에서 */
+.mlmo.is-do .mlmo-shade { background: rgba(24, 16, 12, max(var(--veil), .8)); }
+.mlmo.is-do .mlmo-stage { padding-top: 18px; padding-bottom: 14px; }
+.mlmo.is-do .mlmo-slide { max-width: 940px; margin: 0 auto; }
+.mlmo-do-h { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.mlmo-do-t { min-width: 0; }
+.mlmo.is-do h1.is-mid { margin-bottom: 6px; }
+.mlmo-do-c { display: flex; align-items: center; gap: 4px; flex: none; }
+.mlmo-clock.is-small { font-size: 30px; margin: 0; }
+.mlmo .mlmo-do-say { margin: 0 0 14px; }
+.mlmo .mlmo-over { color: var(--honey); margin: 0 0 6px; }
+.mlmo-do-more { margin-top: 10px; }
+.mlmo-write-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.mlmo select.mlmo-write-pick { all: unset; box-sizing: border-box; max-width: min(100%, 420px); padding: 7px 30px 7px 12px; border-radius: 10px; border: 1px solid rgba(248, 239, 223, .36); background: rgba(20, 13, 9, .5) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23f8efdf' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 11px center; color: var(--cream); font-size: 16px; line-height: 1.5; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlmo select.mlmo-write-pick:focus-visible { outline: 2px solid var(--honey); outline-offset: 3px; }
+.mlmo select.mlmo-write-pick:disabled { opacity: .6; cursor: default; }
+.mlmo select.mlmo-write-pick option { color: #2b1c0e; background: #f8efdf; }
+.mlmo-write-n { font-size: 15px; color: var(--cream-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mlmo-write-n.is-today { color: var(--honey); font-weight: 700; }
+.mlmo .mlmo-write-at { margin: 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mlmo-write-copy, .mlmo-write-clash { margin: 10px 0 0; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--honey); background: rgba(240, 189, 98, .14); font-size: 15.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.mlmo-write-clash p { margin: 0; }
+.mlmo-write-clash .mlmo-acts { margin-top: 10px; }
+.mlmo textarea.mlmo-write-box { margin-top: 10px; height: calc(100vh - 400px); min-height: 240px; padding: 18px 20px; font-size: 18px; line-height: 1.85; white-space: pre-wrap; overflow-y: auto; resize: none; background: rgba(20, 13, 9, .66); cursor: text; }
+.mlmo textarea.mlmo-write-box:focus-visible { outline-offset: 0; }
+.mlmo .mlmo-write-s { margin: 6px 2px 0; font-size: 14px; min-height: 21px; }
+.mlmo-read { display: grid; gap: 10px; }
+.mlmo-read-p { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mlmo .mlmo-read-p input[type="text"] { width: 104px; text-align: center; font-variant-numeric: tabular-nums; }
+.mlmo-read-m { margin-left: 6px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--line); color: var(--cream-2); font-size: 15.5px; font-variant-numeric: tabular-nums; }
+.mlmo-read-m.is-done { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }
+.mlmo input[type="text"]:disabled { opacity: .75; }
+.mlmo-eng-card { margin-top: 12px; padding: 22px 24px; border-radius: 16px; background: rgba(24, 16, 12, .66); border: 1px solid var(--line); }
+.mlmo-eng-card.is-new { background: rgba(24, 16, 12, .42); }
+.mlmo-eng-deck { font-size: 14px; color: var(--honey); margin-bottom: 8px; }
+.mlmo-eng-front { font-family: ${SERIF}; font-size: clamp(22px, 2.2vw, 30px); line-height: 1.6; overflow-wrap: anywhere; }
+.mlmo-eng-back { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: clamp(20px, 1.9vw, 26px); line-height: 1.6; color: #fff4dc; overflow-wrap: anywhere; }
+.mlmo ul.mlmo-eng-notes { margin: 10px 0 0; padding: 0 0 0 20px; list-style: disc; color: var(--cream-2); font-size: 15.5px; line-height: 1.7; }
+.mlmo-eng-card .mlmo-acts { margin-top: 18px; }
+.mlmo-eng-card p.mlmo-muted { margin: 10px 0 0; }
+.mlmo h2.mlmo-left-h { color: #ffb38a; }
+.mlmo-rows.mlmo-left { border: 1px solid rgba(255, 179, 138, .55); border-radius: 12px; padding: 2px 16px; background: rgba(120, 50, 20, .22); }
+.mlmo-rows.mlmo-left .is-end { color: #ffd2b8; }
+
 .mlmo-acts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 26px; }
 .mlmo button.mlmo-btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 10px 22px; border-radius: 28px; border: 1px solid rgba(248, 239, 223, .42); background: rgba(20, 13, 9, .34); font-size: 16.5px; line-height: 1.35; text-align: center; }
 .mlmo button.mlmo-btn:hover { background: rgba(248, 239, 223, .16); }
@@ -152,6 +196,13 @@ export const MORNING_CSS = `
 	.mlmo-foot button.mlmo-btn { padding: 10px 14px; }
 	.mlmo-bar { font-size: 14px; gap: 2px; }
 	.mlmo-bar button { padding: 8px 11px; }
+	.mlmo-do-h { align-items: flex-start; flex-direction: column; gap: 0; }
+	.mlmo-clock.is-small { font-size: 22px; }
+	.mlmo textarea.mlmo-write-box { height: calc(100vh - 470px); min-height: 200px; padding: 14px; font-size: 17px; }
+	.mlmo select.mlmo-write-pick { max-width: 100%; }
+	.mlmo .mlmo-read-p input[type="text"] { width: 84px; }
+	.mlmo-read-m { margin-left: 0; }
+	.mlmo-eng-card { padding: 16px; }
 }
 @media (max-height: 560px) {
 	.mlmo-top { padding-top: 12px; min-height: 48px; }

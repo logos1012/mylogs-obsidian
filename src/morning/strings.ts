@@ -171,6 +171,66 @@ const ko = {
 	timer: "남은 시간",
 	bookLine: (n: number) => `${n}번째 줄`,
 
+	// 2부, 화면 안에서
+	doingIn: {
+		write: "초안은 거칠어도 괜찮아요. 여기서 바로 써요.",
+		read: "읽은 쪽을 적고, 기억나는 것을 세 줄로 남겨요.",
+		english: "차례가 된 카드를 소리 내 말해 보고 넘겨요.",
+	} as Partial<Record<StepId, string>>,
+	doDone: "오늘 끝낸 단계예요. 더 해도 돼요.",
+	againDo: "다시 보기라서 아무것도 바뀌지 않아요.",
+	doLoading: "불러오는 중…",
+	doNoBook: "책 원고가 있는 프로젝트를 찾지 못했어요. 아래 「책 쓰기 열기」로 글쓰기 화면을 열 수 있어요.",
+	doNoChapter: "이 책에서 쓸 꼭지를 찾지 못했어요. 아래 「책 쓰기 열기」에서 꼭지를 만들어요.",
+	doMixed: "이 꼭지는 줄바꿈 방식이 섞여 있어서 여기서 고치지 않아요. 아래 「책 쓰기 열기」에서 써요.",
+	doLoadFailed: "꼭지를 불러오지 못했어요. 아래 「책 쓰기 열기」에서 써요.",
+	doWriteBox: "지금 쓰는 꼭지",
+	doWritePlace: "여기서부터 써요.",
+	doChapter: "쓸 꼭지",
+	doChapterChars: (n: number, target: number) => `이 꼭지 ${n.toLocaleString("ko-KR")}자${target ? ` / ${target.toLocaleString("ko-KR")}자` : ""}`,
+	doWrote: (n: string) => `오늘 ${n}자`,
+	doWroteBefore: (date: string, today: string, n: string) => `${dayBefore(date, today)} ${n}자`,
+	doStopped: (heading: string, line: string) => `멈춘 곳: ${[heading ? `「${heading}」` : "", line ? `…${line.slice(-70)}` : ""].filter(Boolean).join(" ")}`,
+	doInCopy: (path: string) => `사본에 쓰는 중이에요: ${path} · 꼭지 원본은 그대로예요. 나중에 「책 쓰기」에서 합쳐요.`,
+	doClash: "이 꼭지가 다른 곳에서 바뀌었어요. 덮어쓰지 않았고, 여기서 쓴 글은 그대로 있어요.",
+	doTakeTheirs: "바뀐 글 불러오기 (내 글은 사본으로)",
+	doGoOnCopy: "사본에 이어 쓰기",
+	doSaved: (at: Date) => `저장됨 ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`,
+	doAutoSave: "쓰면 꼭지 파일에 바로 저장돼요.",
+	doSaveFailed: "저장하지 못했어요. 쓴 글은 화면에 그대로 있고, 곧 다시 해 봐요.",
+	doReadOnly: "다시 보기: 읽기만 할 수 있어요.",
+	doAside: (path: string) => `꼭지가 다른 곳에서 바뀌어서, 여기서 쓴 글은 따로 두었어요: ${path}`,
+	doAsideFailed: "쓴 글을 따로 두지 못했어요. 닫기 전에 글상자의 글을 복사해 두세요.",
+	doPhone: "폰에서는 글상자가 좁아요. 길게 쓸 때는 「책 쓰기 열기」가 편해요.",
+	doReadTitle: "읽는 책 제목",
+	doReadFrom: "시작 쪽",
+	doReadTo: "끝 쪽",
+	doPage: "쪽",
+	doReadSoFar: (n: number, goal: number) => `${n} / ${goal}쪽`,
+	doReadReached: (n: number, goal: number) => `✓ ${n}쪽 · 오늘 ${goal}쪽 채움`,
+	doNoEnglish: "영어 공부 요소를 찾지 못했어요. 아래 「영어 스튜디오 열기」에서 확인해요.",
+	doEngFailed: "카드를 불러오지 못했어요. 아래 「영어 스튜디오 열기」에서 해요.",
+	doEngSaveFailed: "카드에 적지 못했어요. 다시 눌러 봐요.",
+	doEngCount: (left: number, done: number, fresh: number, cap: number) => `복습 남음 ${left}장 · 오늘 한 복습 ${done}장 · 새 카드 ${fresh} / ${cap}`,
+	doEngSay: "영어로 소리 내 말해 본 뒤 펼쳐요.",
+	doEngShow: "정답 보기 (Space)",
+	doEngNo: "몰랐음 (1)",
+	doEngYes: "알았음 (2)",
+	doEngLadder: (up: string, down: string) => `알았음 → ${up ? `${up}일 뒤` : "졸업"} · 몰랐음 → ${down}일 뒤`,
+	doEngDone: (n: number, known: number, unknown: number) => `오늘 복습 끝 — ${n}장 (알았음 ${known} · 몰랐음 ${unknown})`,
+	doEngSoFar: (n: number, known: number, unknown: number) => `오늘 한 복습 ${n}장 (알았음 ${known} · 몰랐음 ${unknown})`,
+	doEngNoneDone: "오늘 한 복습이 없어요.",
+	doEngNone: "오늘 차례가 온 복습 카드가 없어요. 「끝냈어요」로 넘어가요.",
+	doEngNew: (n: number, cap: number, deck: string) => `새 카드 ${n} / ${cap} · ${deck} (하고 싶을 때만)`,
+	doEngLearn: "익혔어요 — 복습에 넣기",
+	doEngChecked: (n: number) => `영어 공부 오늘 수행 ✓ (복습 ${n}장)`,
+	undone: "못 한 것",
+	leftSay: "글쓰기 · 책 읽기 · 영어는 날마다 하는 것이에요. 「이어서」로 지금 할 수 있어요.",
+	notReached: "아직 안 함",
+	todayWork: "오늘 한 만큼",
+	wrote: "오늘 쓴 글",
+	readBook: "읽은 책",
+
 	// 끝
 	reportTitle: "오늘 아침",
 	reportDone: "아침 루틴을 마쳤어요",
@@ -205,5 +265,11 @@ const ko = {
 	quietGo: "시작",
 	saveFailed: "진행 상황을 저장하지 못했어요.",
 };
+
+/** 「어제」, or the date when it was longer ago. */
+function dayBefore(date: string, today: string): string {
+	const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+	return days === 1 ? "어제" : `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+}
 
 export const T = ko;

@@ -233,7 +233,7 @@ export class MorningController implements MorningHost {
 				const io = vaultIO(p.app);
 				const before = await io.read(path);
 				const page = before ?? dailyPadSkeleton({ isoDate: date, weekday: moment(date, "YYYY-MM-DD").format("ddd"), deskCalendarFolder: s.deskCalendarFolder, sections: MAIN_SECTION_KEYS.map((k) => s.sections[k]) });
-				const after = withRecord(page, this.day(date), dateOf(new Date()));
+				const after = withRecord(page, this.day(date), dateOf(new Date()), planOf(s.morning, date, "all", this.day(date).later));
 				if (after !== page) await commitBatch(io, [{ path, before, after }]);
 			});
 			return T.padSaved;

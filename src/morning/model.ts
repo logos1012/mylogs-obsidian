@@ -43,12 +43,14 @@ export interface MorningSettings {
 	padOn: boolean;
 	/** 「물어보기」 may look things up on the web (through the Aside CLI of this computer). */
 	askWeb: boolean;
+	/** 책 읽기: the book being read, and the pages a day asks for. */
+	readTitle: string;
+	readGoal: number;
 	/** 「위키에 넣기」: the wiki chosen last. */
 	askWiki: string;
 }
 
 const ALL = [0, 1, 2, 3, 4, 5, 6];
-const TUE_THU = [1, 3];
 export const PART_OF: Record<StepId, Part> = { vision: 1, goals: 1, week: 1, today: 1, maeil: 1, ainews: 1, must: 1, write: 2, plan: 2, read: 2, english: 2 };
 export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "vision", on: true, minutes: 2, days: ALL },
@@ -59,12 +61,13 @@ export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "maeil", on: true, minutes: 4, days: [0, 1, 2, 3, 4, 5] },
 	{ id: "ainews", on: true, minutes: 2, days: ALL },
 	{ id: "must", on: true, minutes: 1, days: ALL },
-	{ id: "write", on: true, minutes: 40, days: ALL.filter((d) => !TUE_THU.includes(d)) },
-	{ id: "plan", on: true, minutes: 40, days: TUE_THU },
-	{ id: "read", on: false, minutes: 20, days: ALL },
-	{ id: "english", on: false, minutes: 10, days: ALL },
+	// 글쓰기 · 책 읽기 · 영어는 날마다 한다 (`./do-model.ts` MUST)
+	{ id: "write", on: true, minutes: 40, days: ALL },
+	{ id: "plan", on: false, minutes: 40, days: ALL },
+	{ id: "read", on: true, minutes: 20, days: ALL },
+	{ id: "english", on: true, minutes: 10, days: ALL },
 ];
-export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, askWiki: "" };
+export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, askWiki: "" };
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && v in PART_OF;
 
@@ -93,8 +96,15 @@ export function mergeMorning(saved: unknown): MorningSettings {
 		briefFolder: str(s.briefFolder, "").replace(/^\/+|\/+$/g, "") || DEFAULT_MORNING.briefFolder,
 		padOn: s.padOn === true,
 		askWeb: s.askWeb !== false,
+		readTitle: str(s.readTitle, "").slice(0, 120),
+		readGoal: clampPages(s.readGoal),
 		askWiki: str(s.askWiki, ""),
 	};
+}
+
+export function clampPages(v: unknown): number {
+	const n = Math.round(Number(v));
+	return Number.isFinite(n) && n > 0 ? Math.min(n, 500) : 10;
 }
 
 export function clampMinutes(v: unknown, or: number): number {
@@ -141,7 +151,28 @@ export interface MorningDay {
 	must?: string;
 	/** 책 세 줄 요약 */
 	book?: string[];
+	/** 책 읽기: which book, and from which page to which. */
+	read?: Read;
+	/** 글쓰기: the size of the book when the day began and now. */
+	wrote?: Wrote;
 	finished?: boolean;
+}
+
+export interface Read {
+	title: string;
+	/** 0 = not said */
+	from: number;
+	to: number;
+}
+
+export interface Wrote {
+	/** Vault path of the manuscript folder. */
+	book: string;
+	/** Characters of the whole book (as 「책 쓰기」 counts them) at the first look of the day, and at the last save. */
+	start: number;
+	now: number;
+	/** The chapter written in last, for the record. */
+	title?: string;
 }
 
 /** Days kept in the plugin's data. */
