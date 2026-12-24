@@ -2,6 +2,7 @@
 
 import { Notice, Platform, setIcon } from "obsidian";
 import { STUDIO_APP_URL, type StudioWork } from "./studio-link.ts";
+import { STUDIO_ROOM } from "./studio-room.ts";
 import { S } from "./strings.ts";
 
 /** The app is on the Mac only. */
@@ -31,9 +32,13 @@ export function studioButton(parent: HTMLElement, s: StudioWork, small = false):
 		if (!small) parent.createDiv({ cls: "pf-workspace-muted", text: S.studioMacOnly });
 		return;
 	}
-	const b = parent.createEl("button", { cls: small ? "pf-btn wi-studio-small" : "pf-btn mod-cta wi-studio-open", attr: { type: "button" } });
-	setIcon(b.createSpan({ cls: "wi-studio-ic" }), "clapperboard");
-	b.createSpan({ text: S.studioOpen });
+	const b = parent.createEl("button", { cls: `wi-studio-btn ${small ? "is-small" : "is-big"}`, attr: { type: "button" } });
+	if (!small) b.createEl("img", { cls: "wi-studio-room", attr: { src: STUDIO_ROOM, alt: "", draggable: "false" } });
+	const text = b.createSpan({ cls: "wi-studio-text" });
+	text.createSpan({ cls: "wi-studio-title", text: S.studioOpen });
+	const now = s.steps.find((x) => x.state === "now")?.text || s.stage;
+	if (!small && now) text.createSpan({ cls: "wi-studio-now", text: S.studioStep(now) });
+	setIcon(b.createSpan({ cls: "wi-studio-play", attr: { "aria-hidden": "true" } }), "play");
 	b.addEventListener("click", () => void openStudio(s.url));
 }
 

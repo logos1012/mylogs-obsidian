@@ -45,6 +45,7 @@ const ko = {
 	studioSteps: "영상 제작 단계",
 	studioDone: "끝남",
 	studioNow: (stage: string) => `스튜디오: ${stage}`,
+	studioStep: (step: string) => `지금 ${step}`,
 	studioUpdated: (at: string) => `마지막 갱신 ${at}`,
 	nowWork: "지금 하는 업무",
 	nowNone: "열린 업무가 없어요.",
