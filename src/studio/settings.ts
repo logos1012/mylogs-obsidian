@@ -83,7 +83,7 @@ export function renderStudioSettings(el: HTMLElement, plugin: MyLogsPlugin): voi
 	text("S3 버킷", "미디어를 올리고 발행 결과(studio/results/)를 읽는 버킷", () => s.studio.s3Bucket, (v) => (s.studio.s3Bucket = v), false, "버킷 이름");
 	text("S3 리전", "", () => s.studio.s3Region, (v) => (s.studio.s3Region = v), false, "ap-northeast-2");
 	text("S3 폴더", `미디어는 이 아래 YYYY/MM/에 올라요. 기본 ${DEFAULT_S3_PREFIX}. 발행 결과 파일은 이 폴더와 상관없이 studio/results/ 에 있어요.`, () => s.studio.s3Prefix, (v) => (s.studio.s3Prefix = v.replace(/^\/+|\/+$/g, "")), false, DEFAULT_S3_PREFIX);
-	text("AWS 액세스 키 ID", "이 기기에만 저장. 권한: s3:PutObject artifacts/studio/* · s3:ListBucket (prefix artifacts/studio/) · s3:GetObject studio/results/* · 회사 프로젝트 참고자료 · 책 사진 · 일기 사진은 s3:PutObject, s3:GetObject, s3:AbortMultipartUpload private/projects/* (이 폴더는 공개하지 마세요)", () => sec.s3KeyId, (v) => ((sec.s3KeyId = v), saveSec()), true);
+	text("AWS 액세스 키 ID", "이 기기에만 저장. 권한: s3:PutObject artifacts/studio/* · s3:ListBucket (prefix artifacts/studio/) · s3:GetObject studio/results/* · 회사 프로젝트 참고자료 · 책 사진 · 일기 사진은 s3:PutObject, s3:GetObject, s3:AbortMultipartUpload private/projects/* (이 폴더는 공개하지 마세요) · 미디어 화면은 s3:ListBucket (prefix private/projects/)", () => sec.s3KeyId, (v) => ((sec.s3KeyId = v), saveSec()), true);
 	text("AWS 시크릿 키", "이 기기에만 저장", () => sec.s3Secret, (v) => ((sec.s3Secret = v), saveSec()), true);
 	new Setting(el)
 		.setName("S3 연결 확인")

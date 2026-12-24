@@ -22,6 +22,7 @@ import { registerMindmap } from "./mindmap/register.ts";
 import { registerBook } from "./book/register.ts";
 import { registerShop } from "./shop/register.ts";
 import { registerStudy } from "./study/register.ts";
+import { refreshMedia, registerMedia } from "./media/register.ts";
 import { registerCopyRenderedPath } from "./rendered-path.ts";
 import { refreshShelf, registerShelf } from "./shelf/register.ts";
 import { refreshVisionBoard, registerVisionBoard } from "./vision/register.ts";
@@ -52,6 +53,7 @@ import { registerLumi } from "./lumi/register.ts";
  * TODO(Toolbox AGENTS 「4-5」): move 폐기 files to `10 Archive Box/Closed/` once that format is decided (now the file stays in place).
  * TODO(My Life AGENTS 「4」): writing or regenerating My Life files (Hermes does that); index editing; Weekly/Monthly charts.
  * Shelf view (`mylogs-shelf`, 책장: 칸 = 위키, 책 = 도메인, read only): src/shelf/.
+ * Media view (`mylogs-media`, S3 파일을 볼트 노트와 합쳐 보기, read only, 삭제 없음): src/media/.
  * Vision Board view (`mylogs-vision-board`, 계획 「Vision Board」: 비전 카드 덱 → 확언 끝까지 읽기 → Flywheel 수행 표): src/vision/.
  * Flywheel view (`mylogs-flywheel`, 계획 「10-1」: 오늘 체크 / 최근 4주 / 바퀴 카드 / 요소 추가): src/flywheel/.
  * Daily Pad 결정 대기 (계획 §4 「못 한 일 버튼」): src/pending/. Desk Calendar 날짜 칸의 못 한 일: src/desk/.
@@ -97,6 +99,7 @@ export default class MyLogsPlugin extends Plugin {
 			refreshFlywheel(this);
 			refreshShelf(this);
 			refreshVisionBoard(this);
+			refreshMedia(this);
 		},
 		600,
 		true,
@@ -158,6 +161,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerBook(this);
 		registerShop(this);
 		registerStudy(this);
+		registerMedia(this);
 		registerCopyRenderedPath(this);
 		registerShelf(this);
 		registerVisionBoard(this);
