@@ -91,6 +91,22 @@ export const MORNING_CSS = `
 .mlmo input[type="text"]::placeholder, .mlmo textarea::placeholder { color: var(--cream-3); }
 .mlmo textarea { min-height: 170px; max-height: 40vh; overflow-y: auto; font-size: 16px; }
 .mlmo-picks { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 0; }
+.mlmo h3.mlmo-picks-h { margin: 22px 0 8px; font-size: 14.5px; font-weight: 600; color: var(--cream-2); letter-spacing: 0; }
+.mlmo-picks.is-work button.mlmo-pick { font-size: 14.5px; padding: 7px 13px; color: var(--cream-2); border-style: dashed; }
+.mlmo-picks.is-work button.mlmo-pick[aria-pressed="true"] { color: #2b1c0e; border-style: solid; }
+.mlmo-work { margin-top: 30px; border: 1px solid var(--line); border-radius: 12px; background: rgba(20, 13, 9, .28); padding: 2px 16px; }
+.mlmo button.mlmo-work-h { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 0; text-align: left; color: var(--cream-2); font-size: 15.5px; }
+.mlmo button.mlmo-work-h:hover { color: var(--cream); }
+.mlmo-work-i { display: inline-flex; flex: none; }
+.mlmo-work-i svg { width: 16px; height: 16px; }
+.mlmo-work-t { font-weight: 700; }
+.mlmo-work-n { margin-right: auto; font-variant-numeric: tabular-nums; }
+.mlmo-work-c { flex: none; font-size: 13.5px; padding: 3px 9px; border-radius: 20px; border: 1px solid rgba(248, 239, 223, .36); white-space: nowrap; }
+.mlmo-work-c.is-late { border-color: rgba(255, 179, 138, .7); color: #ffd2b8; }
+.mlmo-work .mlmo-rows { border-top: 1px solid var(--line); }
+.mlmo-work .mlmo-rows > li { padding: 9px 0; font-size: 16px; }
+.mlmo-work .mlmo-rows .is-end.is-late { color: #ffd2b8; font-weight: 700; }
+.mlmo-work > p.mlmo-muted { margin: 8px 0 12px; }
 .mlmo button.mlmo-pick { padding: 9px 16px; border-radius: 24px; border: 1px solid rgba(248, 239, 223, .36); background: rgba(20, 13, 9, .3); font-size: 16px; line-height: 1.5; }
 .mlmo button.mlmo-pick:hover { border-color: var(--honey); }
 .mlmo button.mlmo-pick[aria-pressed="true"] { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }

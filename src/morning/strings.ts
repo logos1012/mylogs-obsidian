@@ -148,6 +148,12 @@ const ko = {
 	mustHint: "고르거나 직접 적어 주세요",
 	mustPlace: "예: 2장 첫 단락 쓰기",
 	mustPick: "오늘 적어 둔 일에서 고르기",
+	mustWorkPick: "회사 업무에서",
+	workTitle: "회사 업무",
+	workCount: (n: number) => `${n}개`,
+	workToday: (n: number) => `오늘까지 ${n}`,
+	workLate: (n: number) => `밀림 ${n}`,
+	workNoDay: "날짜 없음",
 
 	// 2부
 	doing: {

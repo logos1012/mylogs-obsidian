@@ -6,7 +6,7 @@
  */
 
 import type { MorningDay, StepId, StepSetting } from "./model.ts";
-import type { Due, GoalCard, Line, Schedule } from "./collect.ts";
+import { type Due, type GoalCard, type Line, type Schedule, scheduleOf, workCount, workRows, type WorkPart } from "./collect.ts";
 import { firstSentences, type News, type NewsState } from "./news.ts";
 import { weekdayMon0 } from "../desk/model.ts";
 import { T } from "./strings.ts";
@@ -77,8 +77,22 @@ export function urgent(s: Schedule): Due | null {
 	return s.overdue.find((d) => d.from === "업무함") ?? s.soon.find((d) => d.left <= 3) ?? null;
 }
 
-/** The short spoken briefing of the day, a sentence each. */
-export function todaySentences(s: Schedule): string[] {
+/** 회사 업무 in one plain sentence ("" when there is none left to do): a count, and what cannot wait. */
+export function workSentence(all: Schedule, parts: readonly WorkPart[], today = ""): string {
+	const seen = new Set<string>();
+	const rows = parts.flatMap((p) => workRows(all, p, today)).filter((r) => !r.done && !seen.has(r.title) && !!seen.add(r.title));
+	if (!rows.length) return "";
+	const c = workCount(rows);
+	const more = [c.today ? `오늘까지가 ${c.today}개` : "", c.late ? `밀린 것이 ${c.late}개` : ""].filter(Boolean).join(", ");
+	return `회사 업무는 ${rows.length}개예요.${more ? ` ${more}예요.` : ""}`;
+}
+
+/**
+ * The short spoken briefing of the day, a sentence each: the person's own day, then 회사 업무 as
+ * one sentence of its own.
+ */
+export function todaySentences(all: Schedule): string[] {
+	const s = scheduleOf(all, "개인");
 	const out: string[] = [];
 	const { events, tasks } = s.today;
 	const ahead = events.filter((e) => !e.done);
@@ -95,6 +109,8 @@ export function todaySentences(s: Schedule): string[] {
 	}
 	const rest = s.overdue.filter((d) => d !== u).length;
 	if (rest) out.push(`밀린 일이 ${rest}개 있어요. 오늘 하나만 정리해도 충분해요.`);
+	const work = workSentence(all, ["today"]);
+	if (work) out.push(work);
 	return out;
 }
 
@@ -167,7 +183,7 @@ export function stepPart(id: StepId, m: Morning, src: Sources): Part {
 	return { ...p, say: m.failed?.includes(id) ? [T.failed] : p.say, from: p.from.filter(Boolean) };
 }
 function partOf(id: StepId, m: Morning, src: Sources): Part {
-	const s = m.schedule;
+	const s = scheduleOf(m.schedule, "개인");
 	switch (id) {
 		case "vision":
 			return {
@@ -187,10 +203,12 @@ function partOf(id: StepId, m: Morning, src: Sources): Part {
 			if (s.unassigned.length) say.push(`날짜를 아직 안 정한 일은 ${be(listWords(s.unassigned.map((l) => l.title), 3))}.`);
 			if (s.overdue.length) say.push(`밀린 것은 ${s.overdue.length}개예요. ${s.overdue.slice(0, 3).map(dueLine).join(" ")}`);
 			if (s.soon.length) say.push(`마감이 가까운 것은 ${s.soon.length}개예요. ${s.soon.slice(0, 3).map(dueLine).join(" ")}`);
+			const work = workSentence(m.schedule, ["week", "dues"], m.date);
+			if (work) say.push(work);
 			return { say, ask: "이번 주에 옮기거나 놓아줄 일이 있나요?", from: [src.desk] };
 		}
 		case "today":
-			return { say: todaySentences(s), ask: "오늘 일정에서 걱정되는 것이 있나요?", from: [src.desk, src.pad, ...src.inbox] };
+			return { say: todaySentences(m.schedule), ask: "오늘 일정에서 걱정되는 것이 있나요?", from: [src.desk, src.pad, ...src.inbox] };
 		case "maeil":
 			return newsPart(m.maeil, "maeil", "글감으로 쓸 만한 기사가 있었나요?");
 		case "ainews":
@@ -212,11 +230,18 @@ function partOf(id: StepId, m: Morning, src: Sources): Part {
 	}
 }
 
-/** Lines to pick 「꼭 할 일」 from: the urgent one, today's, then near dates. */
-export function mustPicks(s: Schedule): string[] {
+const picksOf = (s: Schedule): string[] => {
 	const u = urgent(s);
-	const all = [...(u ? [u.title] : []), ...s.today.tasks.filter((t) => !t.done).map((t) => t.title), ...s.soon.map((d) => d.title), ...s.overdue.map((d) => d.title), ...s.unassigned.map((t) => t.title)];
-	return [...new Set(all)].slice(0, 6);
+	return [...new Set([...(u ? [u.title] : []), ...s.today.tasks.filter((t) => !t.done).map((t) => t.title), ...s.soon.map((d) => d.title), ...s.overdue.map((d) => d.title), ...s.unassigned.map((t) => t.title)])];
+};
+/** The person's own lines to pick 「꼭 할 일」 from: the urgent one, today's, then near dates. */
+export function mustPicks(all: Schedule): string[] {
+	return picksOf(scheduleOf(all, "개인")).slice(0, 6);
+}
+/** 「회사 업무에서」: the same, from 회사 업무, for the day one of those has to come first. */
+export function mustWorkPicks(all: Schedule): string[] {
+	const own = new Set(picksOf(scheduleOf(all, "개인")));
+	return picksOf(scheduleOf(all, "회사")).filter((t) => !own.has(t)).slice(0, 4);
 }
 
 const STAMP = "만든 시각: ";

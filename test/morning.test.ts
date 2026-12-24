@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseMonthFile } from "../src/desk/model.ts";
 import { loopRange } from "../src/morning/audio.ts";
-import { briefNote, josa, type Morning, mustPicks, sameBrief, speak, timeWord, todaySentences } from "../src/morning/brief.ts";
+import { briefNote, josa, type Morning, mustPicks, mustWorkPicks, sameBrief, speak, timeWord, todaySentences } from "../src/morning/brief.ts";
 import { collectSchedule, type Schedule } from "../src/morning/collect.ts";
 import { autoStart, DEFAULT_MORNING, elapsed, mergeMorning, type MorningDay, moveStep, nextStep, planOf, pruneDays, resumeAt, secondsLeft, seenSteps, totalMinutes } from "../src/morning/model.ts";
 import { aiPath, maeilPath, type News, newsDate, NO_NEWS, parseAiNews, parseMaeil, pickNews } from "../src/morning/news.ts";
@@ -117,8 +117,13 @@ test("the briefing says what there is, in polite whole sentences", () => {
 	const line = { detail: "", side: "개인" as const, done: false, due: false, request: "" };
 	const due = { side: "회사" as const, from: "업무함" as const, project: "", request: "" };
 	const s: Schedule = { ...NONE, today: { events: [{ ...line, title: "치과", time: "10:00", kind: "event" }], tasks: [{ ...line, title: "장보기", time: "", kind: "task" }] }, soon: [{ ...due, title: "예산 회신", date: "2026-12-25", left: 1 }], overdue: [{ ...due, from: "할 일", side: "개인", title: "책 반납", date: "2026-12-22", left: -2 }] };
-	assert.deepEqual(todaySentences(s), ["오늘 일정은 1개예요. 오전 10시 치과예요.", "할 일은 1개 남았어요. 장보기예요.", "가장 급한 건 회사 일 「예산 회신」이고, 마감이 내일이에요.", "밀린 일이 1개 있어요. 오늘 하나만 정리해도 충분해요."]);
-	assert.deepEqual(mustPicks(s), ["예산 회신", "장보기", "책 반납"]);
+	// 회사 일 is not the person's "가장 급한 것": it is counted apart, and only where it belongs (오늘)
+	assert.deepEqual(todaySentences(s), ["오늘 일정은 1개예요. 오전 10시 치과예요.", "할 일은 1개 남았어요. 장보기예요.", "밀린 일이 1개 있어요. 오늘 하나만 정리해도 충분해요."]);
+	assert.deepEqual(mustPicks(s), ["장보기", "책 반납"]);
+	assert.deepEqual(mustWorkPicks(s), ["예산 회신"]);
+	const own: Schedule = { ...s, soon: [{ ...due, side: "개인", title: "예산 회신", date: "2026-12-25", left: 1 }] };
+	assert.equal(todaySentences(own)[2], "가장 급한 건 「예산 회신」이고, 마감이 내일이에요.");
+	assert.deepEqual(mustPicks(own), ["예산 회신", "장보기", "책 반납"]);
 });
 
 test("endings fit the last letter; times and marks read well aloud", () => {
@@ -271,7 +276,7 @@ test("the schedule: today, the rest of this week, what is late and what is near"
 });
 
 test("an empty vault gives an empty schedule", () => {
-	assert.deepEqual(collectSchedule({ today: TODAY, months: [], pads: [], sections: { today: "개인 할 일", work: "회사 할 일", pending: "결정 대기" }, requests: [], markers: [] }), NONE);
+	assert.deepEqual(collectSchedule({ today: TODAY, months: [], pads: [], sections: { today: "개인 할 일", work: "회사 할 일", pending: "결정 대기" }, requests: [], markers: [] }), { ...NONE, undatedWork: 0 });
 });
 
 test("the loop leaves out a decoder's silence, not the music's own", () => {
