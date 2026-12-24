@@ -2,7 +2,7 @@
 
 import { Setting } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
-import { clampMinutes, DEFAULT_MORNING, moveStep, PART_OF, parseClock } from "./model.ts";
+import { clampPages, clampMinutes, DEFAULT_MORNING, moveStep, PART_OF, parseClock } from "./model.ts";
 import { T } from "./strings.ts";
 
 export function renderMorningSettings(el: HTMLElement, plugin: MyLogsPlugin): void {
@@ -86,7 +86,7 @@ export function renderMorningSettings(el: HTMLElement, plugin: MyLogsPlugin): vo
 			});
 		}
 
-		const text = (name: string, desc: string, key: "book" | "briefFolder", ph: string) =>
+		const text = (name: string, desc: string, key: "book" | "briefFolder" | "readTitle", ph: string) =>
 			new Setting(box)
 				.setName(name)
 				.setDesc(desc)
@@ -100,6 +100,16 @@ export function renderMorningSettings(el: HTMLElement, plugin: MyLogsPlugin): vo
 						}),
 				);
 		text("글쓰기에서 열 책", "프로젝트 id(P-…)를 적어요. 비워 두면 가장 최근에 고친 원고를 열어요.", "book", "비워 두기");
+		text("읽는 책", "책 읽기 단계에 미리 적혀 있는 제목이에요. 그 화면에서 고쳐도 여기가 바뀌어요.", "readTitle", "책 제목");
+		new Setting(box)
+			.setName("하루에 읽을 쪽수")
+			.setDesc("이만큼 읽으면 책 읽기 단계에 채웠다고 표시돼요.")
+			.addText((t) =>
+				t.setValue(String(m.readGoal)).onChange((v) => {
+					plugin.settings.morning.readGoal = clampPages(v);
+					void save();
+				}),
+			);
 		new Setting(box)
 			.setName("오늘 브리핑 파일 만들기")
 			.setDesc("음성으로 들을 때 읽는 파일이에요. 컴퓨터에서 켜져 있는 동안 「오늘 브리핑.md」 하나를 날마다 새로 써요. AI는 쓰지 않아요.")

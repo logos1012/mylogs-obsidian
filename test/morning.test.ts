@@ -10,7 +10,12 @@ import { PAD_HEADING, recordLines, withRecord } from "../src/morning/record.ts";
 import { canRecord, dateIn, isEmpty, mergeResult, parseResult } from "../src/morning/result.ts";
 
 // 2026-12-20 일 · 21 월 · 22 화 · 23 수 · 24 목
-const S = mergeMorning(null);
+// a weekday arrangement someone saved (the defaults before 0.95.0); today's defaults: `morning-do.test.ts`
+const S = mergeMorning({
+	steps: DEFAULT_MORNING.steps.map((s) =>
+		s.id === "write" ? { ...s, days: [0, 2, 4, 5, 6] } : s.id === "plan" ? { ...s, on: true, days: [1, 3] } : s.id === "read" || s.id === "english" ? { ...s, on: false } : s,
+	),
+});
 const ids = (date: string, mode: "all" | "brief" = "all", s = S) => planOf(s, date, mode).map((x) => x.id);
 
 // ───────── 단계 ─────────

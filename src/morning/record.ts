@@ -9,7 +9,8 @@
  * Pure module (no Obsidian imports).
  */
 
-import { type MorningDay, PART_OF, type StepId, type StepLog } from "./model.ts";
+import { mustLeft, readWord, signed, wroteToday } from "./do-model.ts";
+import { type MorningDay, PART_OF, type StepId, type StepLog, type StepSetting } from "./model.ts";
 import { T } from "./strings.ts";
 import { getSectionContent, replaceSectionContent, setFrontmatterScalar } from "../writer.ts";
 
@@ -28,36 +29,55 @@ export interface Report {
 	sec: number;
 	must: string;
 	book: string[];
+	/** The must-do steps of the day's plan that were not done (`./do-model.ts`); they are not in `skipped`. */
+	left: { id: StepId; log?: StepLog }[];
+	/** 「《제목》 120→130쪽 (10쪽)」 */
+	read: string;
+	/** Characters written today in the book; 0 = none or not known. */
+	wrote: number;
+	wroteIn: string;
 }
-export function reportOf(day: MorningDay): Report {
+/** `plan`: the whole plan of the day. Without it nothing counts as 못 한 것. */
+export function reportOf(day: MorningDay, plan: readonly StepSetting[] = []): Report {
 	const rows = (Object.keys(PART_OF) as StepId[]).flatMap((id) => (day.log[id] ? [{ id, log: day.log[id]! }] : []));
+	const left = mustLeft(plan, day);
 	return {
 		done: rows.filter((r) => r.log.state === "done"),
-		skipped: rows.filter((r) => r.log.state === "skipped"),
+		skipped: rows.filter((r) => r.log.state === "skipped" && !left.some((l) => l.id === r.id)),
 		sec: rows.reduce((n, r) => n + r.log.sec, 0),
 		must: day.must?.trim() ?? "",
 		book: (day.book ?? []).map((b) => b.trim()).filter(Boolean),
+		left,
+		read: readWord(day.read),
+		wrote: wroteToday(day.wrote),
+		wroteIn: day.wrote?.title?.trim() ?? "",
 	};
 }
+
+/** 「글쓰기(시간이 없어요)」, or the step alone when it was never reached. */
+export const leftWord = (x: { id: StepId; log?: StepLog }) => `${T.steps[x.id]}${x.log ? `(${flat(whyWord(x.log))})` : ""}`;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** The lines of the section (and of 「기록 복사」). */
-export function recordLines(day: MorningDay): string[] {
-	const r = reportOf(day);
+export function recordLines(day: MorningDay, plan: readonly StepSetting[] = []): string[] {
+	const r = reportOf(day, plan);
 	const took = (l: StepLog) => (spentWord(l.sec) ? ` ${spentWord(l.sec)}` : "");
 	const out: string[] = [];
 	if (r.must) out.push(`- ${T.must}: ${flat(r.must)}`);
 	// 1부 is only seen; what was made is worth its own time
 	if (r.done.length) out.push(`- ${T.done}: ${r.done.map((x) => T.steps[x.id] + (PART_OF[x.id] === 2 ? took(x.log) : "")).join(", ")}${spentWord(r.sec) ? ` (모두 ${spentWord(r.sec)})` : ""}`);
 	if (r.skipped.length) out.push(`- ${T.skipped}: ${r.skipped.map((x) => `${T.steps[x.id]}(${flat(whyWord(x.log))})`).join(", ")}`);
+	if (r.left.length) out.push(`- ${T.undone}: ${r.left.map(leftWord).join(", ")}`);
+	if (r.wrote) out.push(`- ${T.wrote}: ${signed(r.wrote)}자${r.wroteIn ? ` (「${flat(r.wroteIn)}」)` : ""}`);
+	if (r.read) out.push(`- ${T.readBook}: ${r.read}`);
 	if (r.book.length) out.push(`- ${T.book}`, ...r.book.map((b) => `\t- ${flat(b)}`));
 	return out;
 }
 
 /** The page with this morning's section, new or replaced. `text` itself when nothing changes. */
-export function withRecord(text: string, day: MorningDay, today: string): string {
-	const lines = recordLines(day);
+export function withRecord(text: string, day: MorningDay, today: string, plan: readonly StepSetting[] = []): string {
+	const lines = recordLines(day, plan);
 	if (!lines.length) return text;
 	const body = lines.join("\n");
 	if (getSectionContent(text, PAD_HEADING) === body) return text;
