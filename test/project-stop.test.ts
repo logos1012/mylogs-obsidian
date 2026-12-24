@@ -6,13 +6,13 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseFrontmatterText } from "../src/pinboard/model.ts";
 import {
-	buildKanban,
 	columnOf,
 	groupByArea,
 	hubLocation,
 	isCompleted,
 	isStopped,
 	parseProject,
+	projectHome,
 	type Project,
 	stateOf,
 	stoppedProjects,
@@ -57,7 +57,7 @@ test("an archived hub with status: 중단 reads as 중단, not 완료", () => {
 	assert.equal(isStopped({ ...active(), status: "중단" }), false);
 });
 
-test("kanban: the 완료 column shows only 완료; 중단 is a separate folded list", () => {
+test("첫 화면: 완료 수에 중단은 없고, 중단은 따로 접힌다", () => {
 	const ps = [
 		active(),
 		{ ...done(), id: "d1", completed: "2026-05-20" },
@@ -65,12 +65,10 @@ test("kanban: the 완료 column shows only 완료; 중단 is a separate folded l
 		{ ...stopped(), id: "s1", completed: "2026-07-01" },
 		{ ...stopped(), id: "s2", completed: "2026-08-01", scope: "개인" },
 	];
-	const col = buildKanban(ps).find((c) => c.status === "완료")!;
-	assert.deepEqual(col.cards.map((c) => c.id), ["d2", "d1"]);
-	assert.equal(col.total, 2, "중단 is not counted as 완료");
-	assert.deepEqual(col.stopped?.map((c) => c.id), ["s2", "s1"]);
-	assert.deepEqual(buildKanban(ps, "회사").find((c) => c.status === "완료")!.stopped?.map((c) => c.id), ["s1"]);
-	for (const c of buildKanban(ps).filter((c) => c.status !== "완료")) assert.equal(c.stopped, undefined);
+	const h = projectHome(ps);
+	assert.equal(h.done, 2, "중단 is not counted as 완료");
+	assert.deepEqual(h.stopped.map((c) => c.id), ["s2", "s1"]);
+	assert.deepEqual(projectHome(ps, "회사").stopped.map((c) => c.id), ["s1"]);
 	// list view: 중단 is not in the area groups, but folded at the end
 	assert.deepEqual(groupByArea(ps).flatMap((g) => g.projects.map((p) => p.id)).sort(), ["P-honteam", "d1", "d2"].sort());
 	assert.deepEqual(stoppedProjects(ps).map((p) => p.id), ["s2", "s1"]);

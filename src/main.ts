@@ -36,7 +36,7 @@ import { registerLumi } from "./lumi/register.ts";
  * MyLogs — Daily Pad, Pinboard, Wall Calendar, Desk Calendar, Project Folders, Drawer, My Life, Toolbox, Diary views.
  *
  * Desk Calendar view (`mylogs-desk-calendar`, drag & drop allocation): src/desk/.
- * Project Folders view (`mylogs-project-folders`, kanban / list / 완료 타임라인): src/projects/.
+ * Project Folders view (`mylogs-project-folders`, 업무함 / 프로젝트 / list / 완료 타임라인): src/projects/.
  * Drawer view (`mylogs-drawer`, 후보 띠 / 세 열 / 꺼내기·놓아주기 dock): src/drawer/.
  * My Life view (`mylogs-my-life`, 날짜 + 오늘/이번 주/이번 달/올해 탭, read-only but 사용자 한마디): src/mylife/.
  * Toolbox view (`mylogs-toolbox`, 스킬 등록부 표 / 상태 토글 / 폐기 / 실행 요청 / 새 스킬 / 수정): src/toolbox/.

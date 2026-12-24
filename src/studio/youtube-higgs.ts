@@ -10,13 +10,18 @@ import { higgsArgs, parseHiggsOutput, storyboardPrompt } from "./youtube-model.t
 const TIMEOUT_MS = 5 * 60_000;
 
 export function generateFrame(cli: string, shot: { title: string; desc: string }, ref: string, signal?: AbortSignal): Promise<{ url: string; job: string }> {
+	return runHiggs(cli, higgsArgs(ref), storyboardPrompt(shot), signal);
+}
+
+/** One image job: the CLI with `args`, the prompt on stdin, the image address out of its JSON. */
+export function runHiggs(cli: string, args: string[], prompt: string, signal?: AbortSignal): Promise<{ url: string; job: string }> {
 	return new Promise((resolve, reject) => {
 		const path = cli.trim() || "/opt/homebrew/bin/higgsfield";
 		const env = { ...process.env, PATH: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ""}` };
 		let out = "";
 		let errText = "";
 		let settled = false;
-		const child = spawn(path, higgsArgs(ref), { env, stdio: ["pipe", "pipe", "pipe"] });
+		const child = spawn(path, args, { env, stdio: ["pipe", "pipe", "pipe"] });
 		const done = (e: Error | null, v?: { url: string; job: string }) => {
 			if (settled) return;
 			settled = true;
@@ -44,6 +49,6 @@ export function generateFrame(cli: string, shot: { title: string; desc: string }
 			done(new Error(code ? `Higgsfield 실패 (${code}): ${tail}` : `Higgsfield 답에서 그림 주소를 찾지 못했어요. ${tail}`));
 		});
 		child.stdin.on("error", () => undefined);
-		child.stdin.end(storyboardPrompt(shot));
+		child.stdin.end(prompt);
 	});
 }

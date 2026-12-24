@@ -11,7 +11,7 @@
 import { bulletItems, daysBetween, findSectionText, isIsoDate, parseSections, valueToString } from "../pinboard/model.ts";
 import { readMilestones, type Milestone } from "./milestones.ts";
 
-/** Board columns (the kanban). 「중단」 is not a column: see `STOPPED`. */
+/** Project statuses, in order. 「중단」 is not a column: see `STOPPED`. */
 export const PROJECT_STATUSES = ["후보", "진행", "대기", "보류", "완료"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
@@ -55,8 +55,6 @@ export const KIND_PLACES: Record<string, string[]> = {
 
 /** A `진행` project untouched for more than this many days asks "계속 / 보류 / 종료" (「3-5」). */
 export const STALE_DAYS = 14;
-/** The 완료 column shows only this many (most recently completed). */
-export const DONE_COLUMN_LIMIT = 3;
 
 /**
  * Removed from hubs on 2026-11-30. Old hubs may still have it; it is ignored when read and left
@@ -237,13 +235,24 @@ export function byCompleted(a: Project, b: Project): number {
 	return a.title.localeCompare(b.title, "ko");
 }
 
-export interface KanbanColumn {
-	status: ProjectStatus;
-	cards: Project[];
-	/** Number of projects in this status (the 완료 column shows only the latest few; 중단 not counted). */
-	total: number;
-	/** 완료 column only: 중단 projects, most recently ended first (shown folded). */
-	stopped?: Project[];
+/** 한 문장 설명 without the record mark at its end (`(사용자 승인)`). */
+export function plainSummary(p: Pick<Project, "summary">): string {
+	return p.summary.replace(/\s*\(사용자 (?:승인|확인)[^)]*\)\s*$/, "");
+}
+
+/** The first screen: one most important project, the other 진행 ones, and the rest folded. */
+export interface ProjectHome {
+	focus: Project | null;
+	/** 진행 (without the focus project). */
+	active: Project[];
+	/** 대기 · 보류. */
+	resting: Project[];
+	candidates: Project[];
+	stopped: Project[];
+	/** Number of 완료 projects (중단 not counted). */
+	done: number;
+	/** No focus project is set anywhere, and there is one to pick. */
+	canPick: boolean;
 }
 
 /** An archived project whose hub says `status: 중단` (ended without finishing). */
@@ -267,17 +276,24 @@ export function stateOf(p: Pick<Project, "status" | "archived">): ProjectState {
 	return isStopped(p) ? STOPPED : columnOf(p);
 }
 
-export function buildKanban(projects: Project[], filter: ScopeFilter = "전체", doneLimit = DONE_COLUMN_LIMIT): KanbanColumn[] {
+export function projectHome(projects: Project[], filter: ScopeFilter = "전체", focusId = ""): ProjectHome {
+	const live = projects.filter((p) => !p.archived);
+	const set = focusId ? live.find((p) => p.id === focusId) : undefined;
 	const shown = projects.filter((p) => matchesScope(p, filter));
-	return PROJECT_STATUSES.map((status) => {
-		const all = shown.filter((p) => columnOf(p) === status);
-		if (status === "완료") {
-			// 완료 only; 중단 is a folded line at the bottom of the column.
-			const done = all.filter((p) => !isStopped(p));
-			return { status, cards: [...done].sort(byCompleted).slice(0, doneLimit), total: done.length, stopped: all.filter(isStopped).sort(byCompleted) };
-		}
-		return { status, cards: [...all].sort(byRecent), total: all.length };
-	});
+	const focus = set && matchesScope(set, filter) ? set : null;
+	const rest = shown.filter((p) => p !== focus);
+	const of = (...states: ProjectStatus[]) => rest.filter((p) => !p.archived && states.includes(columnOf(p))).sort(byRecent);
+	const active = of("진행");
+	return {
+		focus,
+		active,
+		resting: of("대기", "보류"),
+		// An active folder marked 완료 (not archived yet) must not vanish from the screen.
+		candidates: of("후보", "완료"),
+		stopped: stoppedProjects(projects, filter),
+		done: shown.filter((p) => p.archived && !isStopped(p)).length,
+		canPick: !set && active.length > 0,
+	};
 }
 
 export interface AreaGroup {

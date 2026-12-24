@@ -25,6 +25,12 @@ export function workspaceSections(text: string): { title: string; text: string }
 	const sections = parseSections(parseFrontmatterText(text).body);
 	return ["성공 기준", "현재 상태", "다음 액션", "막힌 점", "목표", "비목표", "주요 결정"].map(title => ({ title, text: findSectionText(sections, title).trim() }));
 }
+/** 「다음 액션」의 첫 열린 체크박스 (달력 필드와 강조 표시는 뺀다), or "". */
+export function nextAction(text: string): string {
+	const sec = workspaceSections(text).find((s) => s.title === "다음 액션")?.text ?? "";
+	const m = /^\s*[-*+]\s+\[ \]\s+(\S.*)$/m.exec(sec);
+	return m ? m[1].replace(/\s*\([\w-]+::[^)]*\)/g, "").replace(/\*\*/g, "").trim() : "";
+}
 export interface WorkspaceFile { path: string; label: string }
 export function workspaceFiles(paths: string[], folder: string, relative: string): WorkspaceFile[] {
 	const prefix = `${folder}/${relative}/`;

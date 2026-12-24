@@ -9,6 +9,8 @@ import { getFmList } from "./ops.ts";
 export interface WorkspaceHost {
 	app: App; component: Component; goals: Goal[]; elements: FlywheelElement[]; paths: string[]; text: string;
 	back(): void; raw(): void; edit(): void; status(): void; remove(): void;
+	/** More ⋯ items (이미지, 가장 중요한 프로젝트). */
+	menu?(m: Menu): void;
 	/** 「중단하기」 (the 중단 archive flow). */
 	stop?(): void;
 	goal(id: string): void; link(): void; unlink(g: Goal): void; repair(g: Goal): void;
@@ -52,6 +54,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	iconButton(nav, "more-horizontal", "프로젝트 메뉴", (e) => {
 		const m = new Menu();
 		if (!p.archived) m.addItem((i) => i.setTitle("정보 수정").setIcon("pencil").onClick(h.edit));
+		if (!p.archived) h.menu?.(m);
 		m.addItem((i) => i.setTitle("원문 열기").setIcon("file-text").onClick(h.raw));
 		if (logs[0]) m.addItem((i) => i.setTitle("최근 작업 로그").setIcon("history").onClick(() => h.file(logs[0])));
 		if (!p.archived) {

@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { parseFrontmatterText } from "../src/pinboard/model.ts";
 import {
-	buildKanban,
 	groupByArea,
 	hubLocation,
 	isStale,
 	parseProject,
+	plainSummary,
+	projectHome,
 	type Project,
 	suggestId,
 	timelineBars,
@@ -130,34 +131,31 @@ function mk(over: Partial<Project>): Project {
 	return { ...active(), ...over };
 }
 
-test("buildKanban: status columns, 완료 shows latest 3, scope filter", () => {
+test("projectHome: one focus project, the other 진행 ones, the rest grouped, scope filter", () => {
 	const ps = [
 		mk({ id: "a", status: "후보", updated: "2026-10-02" }),
 		mk({ id: "b", status: "진행", updated: "2026-10-03" }),
+		mk({ id: "b2", status: "진행", updated: "2026-10-05" }),
 		mk({ id: "c", status: "이상한값" }),
 		mk({ id: "d", status: "보류", scope: "회사" }),
-		...[1, 2, 3, 4, 5].map((n) => mk({ id: `done${n}`, status: "완료", archived: true, completed: `2026-0${n}-10` })),
+		mk({ id: "e", status: "대기", updated: "2026-01-01" }),
+		...[1, 2].map((n) => mk({ id: `done${n}`, status: "완료", archived: true, completed: `2026-0${n}-10` })),
 	];
-	const cols = buildKanban(ps);
-	assert.deepEqual(
-		cols.map((c) => c.status),
-		["후보", "진행", "대기", "보류", "완료"],
-	);
-	assert.deepEqual(
-		cols[0].cards.map((c) => c.id),
-		["a", "c"],
-	);
-	const doneCol = cols[4];
-	assert.equal(doneCol.total, 5);
-	assert.deepEqual(
-		doneCol.cards.map((c) => c.id),
-		["done5", "done4", "done3"],
-	);
-	const company = buildKanban(ps, "회사");
-	assert.deepEqual(
-		company.flatMap((c) => c.cards.map((x) => x.id)),
-		["d"],
-	);
+	const ids = (xs: Project[]) => xs.map((x) => x.id);
+	const h = projectHome(ps, "전체", "b");
+	assert.equal(h.focus?.id, "b");
+	assert.deepEqual([ids(h.active), ids(h.candidates).sort(), ids(h.resting).sort(), h.done, h.canPick], [["b2"], ["a", "c"], ["d", "e"], 2, false]);
+	// Another scope: the one focus project stays elsewhere and no second one is asked for.
+	const company = projectHome([...ps, mk({ id: "w", status: "진행", scope: "회사" })], "회사", "b");
+	assert.deepEqual([company.focus, ids(company.active), ids(company.resting), company.canPick], [null, ["w"], ["d"], false]);
+	// Not set, or set to an archived one: pick again.
+	assert.deepEqual([projectHome(ps).focus, projectHome(ps).canPick], [null, true]);
+	assert.deepEqual([projectHome(ps, "전체", "done1").focus, projectHome(ps, "전체", "done1").canPick], [null, true]);
+});
+
+test("plainSummary: 끝의 승인 표시만 뺀다", () => {
+	assert.equal(plainSummary({ summary: "텃밭을 가꾼다. (사용자 승인)" }), "텃밭을 가꾼다.");
+	assert.equal(plainSummary({ summary: "(사용자 승인) 텃밭 (봄)" }), "(사용자 승인) 텃밭 (봄)");
 });
 
 test("groupByArea: area groups, 기타 last, order respected", () => {

@@ -178,6 +178,13 @@ function report(failed: string[], ok: string): void {
 	else new Notice(ok);
 }
 
+/** 가장 중요한 프로젝트는 하나: the registry frontmatter `focus` holds one id, so a new one replaces the old. */
+export async function setFocusProject(host: ProjectsHost, p: Project | null): Promise<void> {
+	const today = toIsoDate(new Date());
+	const problem = await editRegistry(host, (text) => ({ ok: true, text: setFrontmatterScalar(text, "focus", p?.id ?? ""), added: false }), p ? `가장 중요한 프로젝트: ${p.id} 「${p.title}」` : "가장 중요한 프로젝트 지정 해제", today);
+	if (problem) throw new Error(problem);
+}
+
 /** 「3-5」 상태 바꾸기 (not 완료 / 중단) and the "계속" review answer: 「3-4」 1–4. */
 export async function changeStatus(host: ProjectsHost, p: Project, to: string, o: { review?: boolean } = {}): Promise<void> {
 	if (p.archived) {
