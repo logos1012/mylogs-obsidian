@@ -463,6 +463,17 @@ export class MindmapEditor {
 		this.host.changed(text);
 	}
 
+	/** The picked branches, top to bottom (a branch inside another picked one is left out). Empty when only the center is picked. */
+	picked(): MNode[] {
+		const nodes = (this.mind?.currentNodes ?? []) as unknown as Topic[];
+		const objs = new Set(nodes.map((n) => n.nodeObj));
+		const inside = (n: Topic["nodeObj"]): boolean => !!n.parent && (objs.has(n.parent as Topic["nodeObj"]) || inside(n.parent as Topic["nodeObj"]));
+		return nodes
+			.filter((n) => !n.nodeObj.root && !inside(n.nodeObj))
+			.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+			.map((n) => fromMe(n.nodeObj));
+	}
+
 	setLayout(l: Layout): void {
 		const mind = this.mind;
 		const doc = this.doc;

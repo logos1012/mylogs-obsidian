@@ -1,6 +1,6 @@
 {
 	"name": "mylogs-obsidian",
-	"version": "0.82.0",
+	"version": "0.83.0",
 	"description": "MyLogs: Obsidian plugin for the MyLogs bullet-journal vault (Daily Pad view).",
 	"main": "main.js",
 	"private": true,
@@ -22,6 +22,7 @@
 	"author": "Yoonwoo Lee",
 	"license": "UNLICENSED",
 	"devDependencies": {
+		"@codemirror/commands": "^6.11.2",
 		"@types/node": "^22.20.5",
 		"esbuild": "0.28.2",
 		"obsidian": "1.14.4",

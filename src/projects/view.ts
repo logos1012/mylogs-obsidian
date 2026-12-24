@@ -32,6 +32,7 @@ import { canDrawCover, drawCover } from "./cover.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
 import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
 import { activateShop } from "../shop/view.ts";
+import { bookEntry } from "../book/register.ts";
 import { askChoice, type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
 import { isEnded, type WorkRequest } from "../work-inbox/model.ts";
 import { OPEN_LIMIT, type PlanItem, projectRequests, readPlan, tomorrowLine } from "../work-inbox/plan.ts";
@@ -489,6 +490,7 @@ export class ProjectFoldersView extends ItemView {
 			schedule: (el, cal) => renderProjectSchedule(el, this.plugin, p, d.tasks.get(p.id) ?? [], schedule!, () => this.refresh(), d.texts.get(p.id) ?? "", cal),
 		});
 		this.shopEntry(root, p);
+		bookEntry(this.plugin, root, p);
 	}
 
 	/** 「지금 하는 업무」: drawn when the 업무함 notes are read (at once when they already are). */
