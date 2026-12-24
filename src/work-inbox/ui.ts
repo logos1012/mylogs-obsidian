@@ -26,6 +26,10 @@ export interface InboxUiHost extends WorkHost {
 	openRequest(id: string): void;
 	backToList(): void;
 	openProject(id: string): void;
+	/** 프로젝트 이름 (못 찾으면 빈 문자열 → id를 그대로 보여 준다). */
+	projectTitle?(id: string): string;
+	/** 프로젝트가 있는 건을 「끝」으로 바꾼 뒤 (「11-8」 2: 다음 업무를 묻는다). */
+	afterFinish?(r: WorkRequest): Promise<void>;
 	canNavigate(): boolean;
 }
 
@@ -53,7 +57,7 @@ function button(el: HTMLElement, text: string, onClick: (e: MouseEvent) => void,
 	return b;
 }
 
-function dueChip(parent: HTMLElement, due: string, today: string, ended: boolean): void {
+export function dueChip(parent: HTMLElement, due: string, today: string, ended: boolean): void {
 	if (!due) {
 		parent.createSpan({ cls: "wi-due is-none", text: S.noDue });
 		return;
@@ -66,7 +70,7 @@ function dueChip(parent: HTMLElement, due: string, today: string, ended: boolean
 	}
 }
 
-function statusPill(parent: HTMLElement, status: string): HTMLElement {
+export function statusPill(parent: HTMLElement, status: string): HTMLElement {
 	return parent.createSpan({ cls: `wi-status st-${status.replace(/\s+/g, "")}`, text: status || "?" });
 }
 
@@ -226,7 +230,8 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	if (r.project) {
 		const c = chips.createEl("button", { cls: "pf-chip wi-chip is-project", attr: { type: "button" } });
 		setIcon(c.createSpan({ cls: "wi-chip-ic" }), "folder-kanban");
-		c.appendText(r.project);
+		c.appendText(h.projectTitle?.(r.project) || r.project);
+		tip(c, `${S.project} 열기 · ${r.project}`);
 		c.addEventListener("click", () => h.openProject(r.project));
 	}
 	if (r.issues.length) {
@@ -627,4 +632,5 @@ export async function statusFlow(h: InboxUiHost, snap: InboxSnapshot, r: WorkReq
 	const res = await changeRequestStatus(h, h.store, r.id, status, { calendar, why, expectedText: snap.texts.get(r.path) });
 	new Notice(res.calendarFailed.length ? `${res.message}\n달력 줄을 못 바꾼 곳: ${res.calendarFailed.join(" / ")}` : res.message, res.ok ? 4000 : 8000);
 	h.rerender();
+	if (res.ok && status === "끝" && r.project) await h.afterFinish?.(r);
 }

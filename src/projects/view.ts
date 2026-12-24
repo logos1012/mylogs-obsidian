@@ -28,7 +28,11 @@ import { withRo } from "./ops.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
 import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
 import { activateShop } from "../shop/view.ts";
-import { type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
+import { askChoice, type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
+import { isEnded, type WorkRequest } from "../work-inbox/model.ts";
+import { OPEN_LIMIT, type PlanItem, projectRequests, readPlan } from "../work-inbox/plan.ts";
+import { renderProjectWork } from "../work-inbox/project-work-ui.ts";
+import { startProblems, startWork } from "../work-inbox/start-work.ts";
 import { S as WI } from "../work-inbox/strings.ts";
 import type { InboxSide } from "../work-inbox/model.ts";
 import {
@@ -466,6 +470,7 @@ export class ProjectFoldersView extends ItemView {
 			link: () => void this.connectGoal(p), unlink: g => void this.connectGoal(p, g, false), repair: g => void this.connectGoal(p, g),
 			file: path => navigate(() => { const f = this.app.vault.getAbstractFileByPath(path); if (f instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(f); else new Notice(`파일을 찾지 못했어요: ${path}`); }),
 			wheel: e => navigate(() => { void openFlywheelElement(this.plugin, e.id); }),
+			work: el => this.renderWork(el, p, d),
 			milestones: el => { let ms = this.milestoneStates.get(p.path); if (!ms) { ms = { open: true }; this.milestoneStates.set(p.path, ms); } renderMilestones(el, p, ms, (change, expected) => saveMilestone(this.plugin, p, expected, change, todayIso()), () => this.refresh(), m => choose({kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}), (el,m) => scheduleSource(el,this.plugin,{kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}), this.milestoneLinks(p, d, choose)); },
 			// Hubs without an `id` would all share "" — fall back to the hub path.
 			expanded: expandedFolders(this.plugin.settings.projectFolderExpanded, p.id || p.path),
@@ -478,6 +483,56 @@ export class ProjectFoldersView extends ItemView {
 			schedule: (el, cal) => renderProjectSchedule(el, this.plugin, p, d.tasks.get(p.id) ?? [], schedule!, () => this.refresh(), d.texts.get(p.id) ?? "", cal),
 		});
 		this.shopEntry(root, p);
+	}
+
+	/** 「지금 하는 업무」: drawn when the 업무함 notes are read (at once when they already are). */
+	private renderWork(parent: HTMLElement, p: Project, d: Loaded): void {
+		const slot = parent.createDiv();
+		const draw = (requests: WorkRequest[]) => renderProjectWork(slot, {
+			requests, projectId: p.id, plan: readPlan(d.texts.get(p.id) ?? ""), today: todayIso(), readOnly: p.archived,
+			open: (id) => void this.openRequest(id),
+			start: (item) => void this.startWork(p, item),
+		});
+		const snap = this.plugin.workInbox.peek();
+		if (snap) return draw(snap.requests);
+		void this.plugin.workInbox.load().then((s) => { if (slot.isConnected) draw(s.requests); });
+	}
+
+	/** 예비 플랜의 업무 하나를 업무함에 열고 그 건 화면으로 간다. */
+	private async startWork(p: Project, item: PlanItem): Promise<void> {
+		if (!this.canNavigate()) return;
+		const side = p.scope === "회사" ? "회사" : "개인";
+		const snap = await this.plugin.workInbox.load();
+		const openCount = snap.requests.filter((r) => r.side === side && !r.weekly && !isEnded(r.status)).length;
+		const today = todayIso();
+		const v = await askForm(this.app, {
+			title: WI.startTitle,
+			desc: WI.startDesc(side === "개인" ? openCount : 0, OPEN_LIMIT),
+			fields: [
+				{ key: "title", label: WI.startName, type: "text", value: item.title },
+				{ key: "outcome", label: WI.startOutcome, type: "text", value: "", placeholder: WI.startOutcomeEx },
+				{ key: "due", label: WI.startDue, type: "date", value: "", desc: WI.startDueDesc },
+			],
+			cta: WI.startThis,
+			validate: (x) => startProblems({ title: x.title, outcome: x.outcome, due: x.due }, today),
+		});
+		if (!v) return;
+		let id = "";
+		await this.run(async () => { id = await startWork(this.plugin, this.plugin.workInbox, p, { title: v.title, outcome: v.outcome, due: v.due, item }, today); });
+		if (!id) return;
+		new Notice(WI.started(v.title.trim()));
+		await this.openRequest(id);
+	}
+
+	/** 건을 「끝」으로 바꾼 뒤: 같은 프로젝트에 열린 업무가 없으면 예비 플랜 맨 위를 묻는다. */
+	private async askNextWork(r: WorkRequest): Promise<void> {
+		await this.refresh();
+		const p = this.data?.projects.find((x) => x.id === r.project);
+		if (!p || p.archived) return;
+		const item = readPlan(this.data?.texts.get(p.id) ?? "")[0];
+		const snap = await this.plugin.workInbox.load();
+		if (!item || projectRequests(snap.requests, p.id).open.length) return;
+		if ((await askChoice(this.app, WI.nextQ, WI.nextDesc(item.title, p.title), [{ label: WI.nextLater }, { label: WI.nextYes, cta: true }])) === 1) await this.startWork(p, item);
 	}
 
 	/** `workspace: shop` (05 AGENTS 「6-3」): a way into the 판매 스튜디오 under the title. */
@@ -617,6 +672,8 @@ export class ProjectFoldersView extends ItemView {
 				this.app.workspace.requestSaveLayout();
 			},
 			openProject: (id) => void this.openProject(id),
+			projectTitle: (id) => this.data?.projects.find((p) => p.id === id)?.title ?? "",
+			afterFinish: (r) => this.askNextWork(r),
 			canNavigate: () => this.canNavigate(),
 		};
 	}

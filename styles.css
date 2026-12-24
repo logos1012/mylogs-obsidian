@@ -14275,6 +14275,17 @@ body.is-mobile .mylogs-req-badge svg { width: 14px; height: 14px; }
 .mylogs-projects .wi-ref-title { font-size: 13px; color: var(--pf-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mylogs-projects .wi-ref.s-done .wi-ref-title,
 .mylogs-projects .wi-ref.s-cancelled .wi-ref-title { text-decoration: line-through; color: var(--pf-muted); }
+.mylogs-projects .wi-pw-card { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; height: auto; padding: 14px 16px; margin-bottom: 8px; text-align: left; white-space: normal; background: var(--pf-accent-soft); border: 1px solid var(--pf-line); border-radius: 10px; box-shadow: none; cursor: pointer; }
+.mylogs-projects .wi-pw-card:hover { border-color: var(--pf-line-strong); }
+.mylogs-projects .wi-pw-card:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 1px; }
+.mylogs-projects .wi-pw-title { font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--pf-ink); }
+.mylogs-projects .wi-pw-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mylogs-projects .wi-pw-next { display: flex; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--pf-ink); }
+.mylogs-projects .wi-pw-k { flex: none; color: var(--pf-muted); }
+.mylogs-projects .wi-pw-list { margin: 6px 0 0; padding-left: 22px; }
+.mylogs-projects .wi-pw-row { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; }
+.mylogs-projects .wi-pw-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; }
+.mylogs-projects .wi-pw-name { font-weight: 600; color: var(--pf-ink); }
 .mylogs-projects .wi-past { list-style: none; margin: 4px 0 0; padding: 0; }
 .mylogs-projects .wi-past-row { display: flex; gap: 8px; align-items: center; width: 100%; height: auto; padding: 4px; background: none; border: 0; box-shadow: none; text-align: left; cursor: pointer; border-radius: 6px; }
 .mylogs-projects .wi-past-row:hover { background: var(--background-modifier-hover); }

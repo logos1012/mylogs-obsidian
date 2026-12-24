@@ -13,6 +13,8 @@ export interface WorkspaceHost {
 	stop?(): void;
 	goal(id: string): void; link(): void; unlink(g: Goal): void; repair(g: Goal): void;
 	file(path: string): void; wheel(e: FlywheelElement): void;
+	/** 「지금 하는 업무」 (업무함의 건과 예비 플랜). */
+	work?(parent: HTMLElement): void;
 	milestones(parent: HTMLElement): void;
 	schedule?(parent: HTMLElement, calendar?: HTMLElement): void;
 	/** Open folders in 작업 자료, paths relative to the project folder (`99 작업실/10 자료`). */
@@ -95,6 +97,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	if (!p.archived) button(goals, "+ 목표 연결", h.link, "pf-btn-quiet");
 	// 할 일·일정 달력 sits here, under 연결 목표 (wide enough; the task list keeps the main column).
 	const calendarSlot = side.createDiv({ cls: "pf-workspace-calendar" });
+	h.work?.(main);
 	h.milestones(main);
 	h.schedule?.(main, calendarSlot);
 	// The calendar lines up with 할 일·일정 (its top level with the schedule's), not with the page top.
