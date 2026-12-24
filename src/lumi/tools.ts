@@ -19,6 +19,7 @@ import { WRITING_TOOLS } from "./tools-writing.ts";
 import { SHOP_TOOLS } from "./tools-shop.ts";
 import { STUDY_TOOLS } from "./tools-study.ts";
 import { MEDIA_TOOLS } from "./tools-media.ts";
+import { MORNING_TOOLS } from "./tools-morning.ts";
 import { MAIN_SECTION_KEYS } from "../settings.ts";
 import { addDays, findDaySection, parseBodyLines, splitLinesKeepEol, TASK_LINE_RE, toIsoDate } from "../parser.ts";
 import { appendToSection, dailyPadSkeleton, findSection, getSectionContent, sectionLineRange, setFrontmatterScalar, toggleCheckbox } from "../writer.ts";
@@ -671,6 +672,7 @@ LUMI_TOOLS.push(...WRITING_TOOLS);
 LUMI_TOOLS.push(...SHOP_TOOLS);
 LUMI_TOOLS.push(...STUDY_TOOLS);
 LUMI_TOOLS.push(...MEDIA_TOOLS);
+LUMI_TOOLS.push(...MORNING_TOOLS);
 
 function projectInput(a: Record<string, unknown>): NewProjectInput {
 	const s = (k: string) => String(a[k] ?? "").trim();

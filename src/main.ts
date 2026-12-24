@@ -28,6 +28,7 @@ import { refreshShelf, registerShelf } from "./shelf/register.ts";
 import { refreshVisionBoard, registerVisionBoard } from "./vision/register.ts";
 import { LumiController } from "./lumi/controller.ts";
 import { registerQuickMemo } from "./memo.ts";
+import { type MorningController, registerMorning } from "./morning/register.ts";
 import { addDays as addDaysIso } from "./parser.ts";
 import { WorkInboxStore } from "./work-inbox/store.ts";
 import { setWorkInboxService } from "./work-inbox/badge.ts";
@@ -75,6 +76,9 @@ export default class MyLogsPlugin extends Plugin {
 
 	/** Private S3 pictures (일기 · 책 쓰기 · 노트): this device's box and the uploads (`./studio/private-images.ts`). */
 	privateImages!: PrivateImages;
+
+	/** 「아침 시작」 (`./morning/`). */
+	morning!: MorningController;
 
 	private refreshViews = debounce(
 		() => {
@@ -166,6 +170,7 @@ export default class MyLogsPlugin extends Plugin {
 		registerShelf(this);
 		registerVisionBoard(this);
 		registerLumi(this);
+		this.morning = registerMorning(this);
 
 		this.addSettingTab(new MyLogsSettingTab(this.app, this));
 		// The old video screen is gone (the Mac app took over): a tab saved with it would stay as an empty one.
