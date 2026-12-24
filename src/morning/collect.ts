@@ -52,6 +52,8 @@ export interface Schedule {
 	inbox: Due[];
 	/** 업무함 건 without a date. */
 	undated: number;
+	/** Of those, the 회사 ones (absent = none). */
+	undatedWork?: number;
 	/** The rest of this week, days with something only. */
 	week: DayLines[];
 	/** 「이번 주」 할 일 not on a day yet. */
@@ -95,7 +97,10 @@ function padItems(text: string, section: string): ParsedItem[] {
 }
 
 /** Early first, lines without a time last, else as written. */
-export const byTime = (a: Line, b: Line) => (a.time ? a.time.padStart(5, "0") : "~").localeCompare(b.time ? b.time.padStart(5, "0") : "~");
+const clockOf = (time: string) => (time ? time.padStart(5, "0") : "~");
+/** By code unit, not by locale: a locale puts `~` before the digits, and lines without a time came first. */
+const byClock = (a: string, b: string) => (clockOf(a) < clockOf(b) ? -1 : clockOf(a) > clockOf(b) ? 1 : 0);
+export const byTime = (a: Line, b: Line) => byClock(a.time, b.time);
 
 export function collectSchedule(x: ScheduleInput): Schedule {
 	const { today } = x;
@@ -158,12 +163,82 @@ export function collectSchedule(x: ScheduleInput): Schedule {
 		today: { events: now.filter((l) => l.kind === "event").sort(byTime), tasks: now.filter((l) => l.kind === "task").sort((a, b) => Number(a.done) - Number(b.done) || byTime(a, b)) },
 		inbox,
 		undated: active.filter((r) => !r.weekly && !effectiveDue(r)).length,
+		undatedWork: active.filter((r) => !r.weekly && !effectiveDue(r) && r.side === "회사").length,
 		week,
 		unassigned,
 		// the latest first: that is the one still worth deciding about this morning
 		overdue: dues.filter((d) => d.left < 0).sort((a, b) => Number(b.from === "업무함") - Number(a.from === "업무함") || b.left - a.left),
 		soon: dues.filter((d) => d.left >= 0 && d.left <= (d.from === "마일스톤" ? SOON_MILESTONE_DAYS : SOON_DAYS)).sort(near),
 	};
+}
+
+// ───────────────────────── 개인 / 회사 업무 ─────────────────────────
+
+/**
+ * One side of a schedule. The morning is about the person's own things; 회사 일 is kept apart as
+ * plain tasks to get done (2026-12-25: 「회사업무는 별도로 회사업무 관리로 보이게」).
+ */
+export function scheduleOf(s: Schedule, side: Side): Schedule {
+	const keep = <T extends { side: Side }>(xs: readonly T[]) => xs.filter((x) => x.side === side);
+	const work = s.undatedWork ?? 0;
+	return {
+		today: { events: keep(s.today.events), tasks: keep(s.today.tasks) },
+		inbox: keep(s.inbox),
+		undated: side === "회사" ? work : Math.max(0, s.undated - work),
+		undatedWork: side === "회사" ? work : 0,
+		week: s.week.map((d) => ({ date: d.date, lines: keep(d.lines) })).filter((d) => d.lines.length),
+		unassigned: keep(s.unassigned),
+		overdue: keep(s.overdue),
+		soon: keep(s.soon),
+	};
+}
+
+/** A 회사 업무 row: a title and when, nothing else. */
+export interface WorkRow {
+	title: string;
+	/** ISO day it is for or due, "" = no day. */
+	date: string;
+	/** `10:00`, "" without one. */
+	time: string;
+	/** Days from today; null without a day. */
+	left: number | null;
+	done: boolean;
+}
+export type WorkPart = "today" | "week" | "dues";
+
+/**
+ * The 회사 업무 of one screen, each thing once: 오늘 (today's lines and the open 업무함 건),
+ * 이번 주 (the rest of the week and what has no day yet), 마감 (밀린 것 and 가까운 것).
+ * Late first, then by day, things without a day last.
+ */
+export function workRows(s: Schedule, part: WorkPart, today: string): WorkRow[] {
+	const w = scheduleOf(s, "회사");
+	const line = (l: Line, date: string, left: number | null): WorkRow => ({ title: l.title, date, time: l.time, left, done: l.done });
+	const due = (d: Due): WorkRow => ({ title: d.project ? `${d.title} (${d.project})` : d.title, date: d.date, time: "", left: d.left, done: false });
+	const rows: WorkRow[] =
+		part === "today"
+			? [...[...w.today.events, ...w.today.tasks].map((l) => line(l, today, 0)), ...w.inbox.map(due)]
+			: part === "week"
+				? [...w.week.flatMap((d) => d.lines.map((l) => line(l, d.date, daysBetween(today, d.date)))), ...w.unassigned.map((l) => line(l, "", null))]
+				: [...w.overdue, ...w.soon].map(due);
+	const seen = new Set<string>();
+	const once = rows.filter((r) => {
+		const k = normKey(r.title);
+		if (seen.has(k)) return false;
+		seen.add(k);
+		return true;
+	});
+	const at = (r: WorkRow) => (r.left === null ? 1e6 : r.left);
+	return once
+		.map((r, i) => ({ r, i }))
+		.sort((a, b) => Number(a.r.done) - Number(b.r.done) || at(a.r) - at(b.r) || byClock(a.r.time, b.r.time) || a.i - b.i)
+		.map((x) => x.r);
+}
+
+/** For the folded heading: how many in all, due today, and late (things done are not counted as due). */
+export function workCount(rows: readonly WorkRow[]): { all: number; today: number; late: number } {
+	const open = rows.filter((r) => !r.done);
+	return { all: rows.length, today: open.filter((r) => r.left === 0).length, late: open.filter((r) => r.left !== null && r.left < 0).length };
 }
 
 // ───────────────────────── goals ─────────────────────────

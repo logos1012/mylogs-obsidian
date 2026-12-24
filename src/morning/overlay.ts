@@ -11,8 +11,8 @@ import type MyLogsPlugin from "../main.ts";
 import { findKoPub, koPubLoads } from "../book/fonts.ts";
 import { fontFaces, type FoundFonts } from "../book/style.ts";
 import { MorningMusic } from "./audio.ts";
-import { dateWord, type Morning, mustPicks, type NewsRead, todaySentences } from "./brief.ts";
-import { byTime, type Due, type GoalLine, type Line } from "./collect.ts";
+import { dateWord, type Morning, mustPicks, mustWorkPicks, type NewsRead, todaySentences } from "./brief.ts";
+import { byTime, type Due, type GoalLine, type Line, scheduleOf, workCount, type WorkPart, workRows } from "./collect.ts";
 import { type Ask, type AskDay, asksOf } from "./ask.ts";
 import type { Hit } from "./ask-run.ts";
 import { signed } from "./do-model.ts";
@@ -96,6 +96,8 @@ export class MorningOverlay {
 
 	private data: Morning | null = null;
 	private page: Page = "start";
+	/** 「회사 업무」 unfolded (for as long as the screen is up). */
+	private workOpen = false;
 	private from: Page = "start";
 	private step: StepId | null = null;
 	private slide = 0;
@@ -902,13 +904,13 @@ export class MorningOverlay {
 		el.createSpan({ cls: `mlmo-side${side === "회사" ? " is-work" : ""}`, text: side === "회사" ? T.work : T.personal });
 	}
 
+	/** The lists of 이번 주 · 오늘 are the person's own (회사 업무 has its block below): no 개인 mark on every row. */
 	private lines(el: HTMLElement, lines: Line[], max = 6): void {
 		const ul = el.createEl("ul", { cls: "mlmo-rows" });
 		for (const l of lines.slice(0, max)) {
 			const li = ul.createEl("li", { cls: l.done ? "is-done" : "" });
 			if (l.time) li.createSpan({ cls: "is-when", text: l.time });
 			li.createSpan({ cls: "is-t", text: l.title });
-			this.side(li, l.side);
 		}
 		if (lines.length > max) ul.createEl("li", { cls: "mlmo-muted", text: T.more(lines.length - max) });
 	}
@@ -917,14 +919,47 @@ export class MorningOverlay {
 		for (const d of dues.slice(0, max)) {
 			const li = ul.createEl("li");
 			li.createSpan({ cls: "is-t", text: d.project ? `${d.title} (${d.project})` : d.title });
-			this.side(li, d.side);
 			li.createSpan({ cls: `is-end${d.left <= 1 ? " is-near" : ""}`, text: d.left === 0 ? "오늘" : d.left < 0 ? `${-d.left}일 지남` : `D-${d.left}` });
 		}
 		if (dues.length > max) ul.createEl("li", { cls: "mlmo-muted", text: T.more(dues.length - max) });
 	}
 
+	/**
+	 * 「회사 업무」 under the person's own lists: plain rows to get done, folded until asked for.
+	 * Folded, the heading still says how many are for today and how many are late.
+	 */
+	private workBlock(el: HTMLElement, m: Morning, parts: readonly WorkPart[]): void {
+		const seen = new Set<string>();
+		const rows = parts.flatMap((p) => workRows(m.schedule, p, m.date).map((r) => ({ r, p }))).filter((x) => !seen.has(x.r.title) && !!seen.add(x.r.title));
+		const undated = parts.includes("today") ? (m.schedule.undatedWork ?? 0) : 0;
+		if (!rows.length && !undated) return;
+		const c = workCount(rows.map((x) => x.r));
+		const box = el.createDiv({ cls: "mlmo-work" });
+		const head = box.createEl("button", { cls: "mlmo-work-h", attr: { type: "button", "aria-expanded": String(this.workOpen) } });
+		setIcon(head.createSpan({ cls: "mlmo-work-i" }), this.workOpen ? "chevron-down" : "chevron-right");
+		head.createSpan({ cls: "mlmo-work-t", text: T.workTitle });
+		head.createSpan({ cls: "mlmo-work-n", text: T.workCount(rows.length + undated) });
+		if (c.today) head.createSpan({ cls: "mlmo-work-c", text: T.workToday(c.today) });
+		if (c.late) head.createSpan({ cls: "mlmo-work-c is-late", text: T.workLate(c.late) });
+		head.addEventListener("click", () => {
+			this.workOpen = !this.workOpen;
+			this.render();
+		});
+		if (!this.workOpen) return;
+		const ul = box.createEl("ul", { cls: "mlmo-rows" });
+		for (const { r, p } of rows) {
+			const li = ul.createEl("li", { cls: r.done ? "is-done" : "" });
+			if (r.time) li.createSpan({ cls: "is-when", text: r.time });
+			li.createSpan({ cls: "is-t", text: r.title });
+			const late = !r.done && r.left !== null && r.left < 0;
+			const when = r.left === null ? T.workNoDay : r.left < 0 ? `${-r.left}일 지남` : r.left === 0 ? "오늘" : p === "week" ? dateWord(r.date) : `D-${r.left}`;
+			li.createSpan({ cls: `is-end${late ? " is-late" : !r.done && r.left === 0 ? " is-near" : ""}`, text: when });
+		}
+		if (undated) box.createEl("p", { cls: "mlmo-muted", text: T.undated(undated) });
+	}
+
 	private weekSlides(m: Morning): Slide[] {
-		const s = m.schedule;
+		const s = scheduleOf(m.schedule, "개인");
 		return [
 			(el) => {
 				this.title(el, T.steps.week, T.weekLines, true);
@@ -937,6 +972,7 @@ export class MorningOverlay {
 					el.createEl("h2", { text: T.unassigned });
 					this.lines(el, s.unassigned, 5);
 				}
+				this.workBlock(el, m, ["week"]);
 			},
 			(el) => {
 				this.title(el, T.steps.week, `${T.overdue} · ${T.soon}`, true);
@@ -949,15 +985,16 @@ export class MorningOverlay {
 					el.createEl("h2", { text: T.soon });
 					this.dues(el, s.soon);
 				}
+				this.workBlock(el, m, ["dues"]);
 			},
 		];
 	}
 
 	private drawToday(el: HTMLElement, m: Morning): void {
-		const s = m.schedule;
+		const s = scheduleOf(m.schedule, "개인");
 		this.title(el, T.steps.today, dateWord(m.date), true);
 		const say = el.createDiv({ cls: "mlmo-say" });
-		for (const x of todaySentences(s)) say.createEl("p", { text: x });
+		for (const x of todaySentences(m.schedule)) say.createEl("p", { text: x });
 		if (s.today.events.length) {
 			el.createEl("h2", { text: T.events });
 			this.lines(el, s.today.events);
@@ -971,6 +1008,7 @@ export class MorningOverlay {
 			if (s.inbox.length) this.dues(el, s.inbox, 4);
 			if (s.undated) el.createEl("p", { cls: "mlmo-muted", text: T.undated(s.undated) });
 		}
+		this.workBlock(el, m, ["today"]);
 		el.createEl("p", { cls: "mlmo-muted", text: T.calendarNote }).style.marginTop = "22px";
 	}
 
@@ -985,8 +1023,9 @@ export class MorningOverlay {
 		const input = el.createEl("input", { attr: { type: "text", placeholder: T.mustPlace, "aria-label": T.mustAsk, maxlength: "200" } });
 		input.value = this.day.must ?? "";
 		const picks = mustPicks(m.schedule);
+		const workPicks = mustWorkPicks(m.schedule);
 		const buttons: HTMLElement[] = [];
-		const paint = () => buttons.forEach((b, i) => b.setAttr("aria-pressed", String(picks[i] === input.value.trim())));
+		const paint = () => buttons.forEach((b) => b.setAttr("aria-pressed", String(b.textContent === input.value.trim())));
 		const save = () => {
 			const v = input.value.trim();
 			if (v !== (this.day.must ?? "")) this.change((d) => ({ ...d, must: v || undefined }));
@@ -1001,10 +1040,11 @@ export class MorningOverlay {
 			save();
 			this.next();
 		});
-		if (picks.length) {
-			el.createEl("h2", { text: T.mustPick });
-			const box = el.createDiv({ cls: "mlmo-picks" });
-			for (const p of picks) {
+		for (const [title, list, cls] of [[T.mustPick, picks, ""], [T.mustWorkPick, workPicks, " is-work"]] as const) {
+			if (!list.length) continue;
+			el.createEl(cls ? "h3" : "h2", { cls: cls ? "mlmo-picks-h" : "", text: title });
+			const box = el.createDiv({ cls: `mlmo-picks${cls}` });
+			for (const p of list) {
 				const b = box.createEl("button", { cls: "mlmo-pick", text: p, attr: { type: "button" } });
 				b.addEventListener("click", () => {
 					input.value = p;
