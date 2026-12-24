@@ -10,7 +10,7 @@ import { dateWord, type NewsRead } from "./brief.ts";
 import { drawChart } from "./chart-view.ts";
 import { cardLine, hasMore, isCourse, type NewsGroup, type NewsItem, type NewsLink, type NewsPart, type Para } from "./news.ts";
 import { figures, mainFigure, sentences, splitDash, splitMark, startDate } from "./news-text.ts";
-import type { NewsPicture } from "./news-visual.ts";
+import type { NewsNumber, NewsPicture } from "./news-visual.ts";
 import { T } from "./strings.ts";
 
 export type NewsKind = "maeil" | "ainews";
@@ -115,6 +115,7 @@ export class NewsDesk {
 			const box = main.createDiv({ cls: "mlmo-gist" });
 			x.gist.forEach((g) => this.points(box, sentences(g)));
 		}
+		if (x.number) this.numbers(main, x.number);
 		for (const c of x.charts) drawChart(main, c, (e, t, u) => this.link(e, t, u));
 		const key = askKey(kind, n.date, x.title);
 		const parts = main.createDiv({ cls: "mlmo-parts" });
@@ -230,7 +231,7 @@ export class NewsDesk {
 
 	/** From the private folder only. The place is kept while it is read; without it the text stands alone. */
 	private picture(el: HTMLElement, p: NewsPicture, small = false): void {
-		const fig = el.createEl(small ? "span" : "figure", { cls: `mlmo-pic${small ? " is-small" : ""}` });
+		const fig = el.createEl(small ? "span" : "figure", { cls: `mlmo-pic${small ? " is-small" : ""}${p.shot ? " is-shot" : ""}` });
 		const frame = fig.createSpan({ cls: "mlmo-pic-in" });
 		void this.host.picture(p.link).then((url) => {
 			if (!url) return fig.remove();
@@ -264,6 +265,7 @@ export class NewsDesk {
 			const url = got.get(p);
 			if (!url) return;
 			now = p;
+			fig.toggleClass("is-shot", !!p.shot);
 			frame.empty();
 			frame.createEl("img", { attr: { alt: p.caption, src: url } });
 			this.caption(cap, p);
@@ -288,7 +290,7 @@ export class NewsDesk {
 		let asked = 0;
 		row.hidden = true;
 		list.forEach((p, i) => {
-			const b = row.createEl("button", { cls: "mlmo-thumb", attr: { type: "button", "aria-pressed": "false", "aria-label": T.picNo(i + 1, p.caption), title: p.caption } });
+			const b = row.createEl("button", { cls: `mlmo-thumb${p.shot ? " is-shot" : ""}`, attr: { type: "button", "aria-pressed": "false", "aria-label": T.picNo(i + 1, p.caption), title: p.caption } });
 			thumbs.set(p, b);
 			b.addEventListener("click", () => show(p));
 			void this.host.picture(p.link).then((url) => {
@@ -320,31 +322,64 @@ export class NewsDesk {
 			const parts = s.createDiv({ cls: "mlmo-parts" });
 			for (const x of g.items) {
 				const { head, rest } = splitDash(x.title);
-				if (!x.paras.length && !rest && !x.picture) parts.createEl("p", { text: head });
+				if (!x.paras.length && !rest && !x.picture && !x.number && !x.chart) parts.createEl("p", { text: head });
 				else {
 					const b = this.fold(parts, `${g.title}|${x.title}`, head, "", (body) => {
 						if (x.picture) this.picture(body, x.picture);
+						if (x.number) this.numbers(body, x.number);
+						if (x.chart) drawChart(body, x.chart, (e, t, u) => this.link(e, t, u));
 						if (rest) this.prose(body, rest);
 						this.groupBody(body, x);
 					});
-					if (x.picture) this.thumb(b, x.picture);
+					// something to see in front of every title that has it: the picture, else the first figure, else a sign of the chart
+					const mark = x.number ? () => this.figureThumb(b, x.number!.rows[0].value) : x.chart ? () => this.chartThumb(b) : () => undefined;
+					if (x.picture) this.thumb(b, x.picture, mark);
+					else mark();
 				}
 			}
 		}
 	}
 	/** The picture of a small item, small, in front of its title. Not there when it can't be had. */
-	private thumb(b: HTMLElement, p: NewsPicture): void {
-		const box = createSpan({ cls: "mlmo-thumb is-item", attr: { "aria-hidden": "true" } });
+	private thumb(b: HTMLElement, p: NewsPicture, instead: () => void): void {
+		const box = createSpan({ cls: `mlmo-thumb is-item${p.shot ? " is-shot" : ""}`, attr: { "aria-hidden": "true" } });
 		b.prepend(box);
 		b.addClass("has-thumb");
 		const off = () => {
 			box.remove();
 			b.removeClass("has-thumb");
+			instead();
 		};
 		void this.host.picture(p.link).then((url) => {
 			if (!url) return off();
 			box.createEl("img", { attr: { alt: "", src: url } }).addEventListener("error", off);
 		});
+	}
+	/** The first figure of an item where its picture would be. Said again in the box, so not read twice. */
+	private figureThumb(b: HTMLElement, value: string): void {
+		const box = createSpan({ cls: `mlmo-thumb is-item is-figure${value.length > 5 ? (value.length > 8 ? " is-longer" : " is-long") : ""}`, text: value, attr: { "aria-hidden": "true" } });
+		b.prepend(box);
+		b.addClass("has-thumb");
+	}
+	private chartThumb(b: HTMLElement): void {
+		const box = createSpan({ cls: "mlmo-thumb is-item is-sign", attr: { "aria-hidden": "true" } });
+		setIcon(box, "bar-chart-3");
+		b.prepend(box);
+		b.addClass("has-thumb");
+	}
+	/** Figures as the note writes them, large, each with what it counts; the source under them. */
+	private numbers(el: HTMLElement, n: NewsNumber): void {
+		const fig = el.createEl("figure", { cls: "mlmo-nums" });
+		if (n.title) fig.createEl("b", { cls: "mlmo-nums-t", text: n.title });
+		const dl = fig.createEl("dl");
+		for (const r of n.rows) {
+			const d = dl.createDiv();
+			d.createEl("dt", { text: r.label });
+			d.createEl("dd", { text: r.value });
+		}
+		const cap = fig.createEl("figcaption");
+		cap.appendText(`${T.source}: `);
+		if (n.url) this.link(cap, n.source, n.url);
+		else cap.appendText(n.source);
 	}
 	private groupItems(el: HTMLElement, items: NewsGroup["items"]): void {
 		for (const x of items) {
