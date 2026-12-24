@@ -23,8 +23,8 @@ export async function drawCover(plugin: MyLogsPlugin, p: Project, description: s
 	const prompt = coverPrompt(note ? await vault.cachedRead(note) : null, description, p.scope);
 	const refs = `${cleanFolder(plugin.settings.flywheelPath) || "12 Flywheel"}/99 작업실/images`;
 	const ref = p.scope === "회사" ? null : STYLE_REFS.map((n) => file(`${refs}/${n}`)).find((f) => !!f);
-	const { runHiggs } = await import("../studio/youtube-higgs.ts");
-	const { url } = await runHiggs(plugin.settings.youtube.higgsfieldPath, coverArgs(ref ? (vault.adapter as FileSystemAdapter).getFullPath(ref.path) : ""), prompt);
+	const { runHiggs } = await import("../studio/higgs.ts");
+	const { url } = await runHiggs(plugin.settings.higgsfieldPath, coverArgs(ref ? (vault.adapter as FileSystemAdapter).getFullPath(ref.path) : ""), prompt);
 	const image = await requestUrl({ url });
 
 	// The project may have moved (renamed, archived) while the image was being made.

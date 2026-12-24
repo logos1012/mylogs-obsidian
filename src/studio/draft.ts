@@ -119,7 +119,7 @@ const sectionLines = (body: string, name: string): string[] | null => {
 
 const Q_HEAD = /^###\s+(.+?)\s*$/;
 
-export function parseDraftQuestions(lines: string[]): DraftQuestion[] {
+function parseDraftQuestions(lines: string[]): DraftQuestion[] {
 	const out: DraftQuestion[] = [];
 	let cur: DraftQuestion | null = null;
 	let buf: string[] = [];
@@ -144,7 +144,7 @@ export function parseDraftQuestions(lines: string[]): DraftQuestion[] {
 	return out;
 }
 
-export function formatDraftQuestions(qs: DraftQuestion[]): string[] {
+function formatDraftQuestions(qs: DraftQuestion[]): string[] {
 	const out: string[] = [];
 	for (const q of qs) {
 		out.push(`### ${q.text.replace(/\s+/g, " ").replace(/^#+\s*/, "").replace(/\(by::/g, "(by :").trim()} (by:: ${q.by || "나"})`, "");

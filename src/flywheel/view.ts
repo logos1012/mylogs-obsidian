@@ -18,7 +18,7 @@ import { commitBatch } from "../pinboard/batch.ts";
 import { isPlaceholder } from "./ops.ts";
 import { coverSrc, createElement, migrateFolders, wheelRoot } from "./actions.ts";
 import { loadScreen, type ScreenData } from "./screen-data.ts";
-import { workspaceOf } from "./workspaces.ts";
+import { type ElementWorkspace, workspaceOf } from "./workspaces.ts";
 import { openElementModal } from "./element-modal.ts";
 import type { FlywheelElement } from "./model.ts";
 
@@ -186,7 +186,7 @@ export class FlywheelView extends ItemView {
 			attr: { role: "button", tabindex: "0", "aria-label": ws ? `${e.name} — ${ws.label} 열기` : `${e.name} — 정보 열기` },
 		});
 		const open = () => {
-			if (ws) void ws.open(this.plugin, this.leaf).catch(err);
+			if (ws) this.openWorkspace(ws, e);
 			else this.openElement(e.id);
 		};
 		card.addEventListener("click", open);
@@ -217,10 +217,20 @@ export class FlywheelView extends ItemView {
 		if (ws) go.createSpan({ cls: "fw3-go-desc", text: ws.desc });
 	}
 
+	/** The element's screen, or its info where that screen cannot open (the Mac app on a phone). */
+	private openWorkspace(ws: ElementWorkspace, e: FlywheelElement): void {
+		void ws
+			.open(this.plugin, this.leaf)
+			.then((ok) => {
+				if (ok === false) this.openElement(e.id);
+			})
+			.catch(err);
+	}
+
 	private cardMenu(ev: MouseEvent, e: FlywheelElement): void {
 		const m = new Menu();
 		const ws = workspaceOf(e);
-		if (ws) m.addItem((i) => i.setTitle(`${ws.label} 열기`).setIcon(ws.icon).onClick(() => void ws.open(this.plugin, this.leaf).catch(err)));
+		if (ws) m.addItem((i) => i.setTitle(`${ws.label} 열기`).setIcon(ws.icon).onClick(() => this.openWorkspace(ws, e)));
 		m.addItem((i) => i.setTitle("정보 · 이름 · 목표 · 커버").setIcon("panel-top-open").onClick(() => this.openElement(e.id)));
 		if (e.hasHub) m.addItem((i) => i.setTitle("허브 원문 열기").setIcon("file-text").onClick(() => void this.app.workspace.openLinkText(e.hubPath, "", "tab")));
 		m.showAtMouseEvent(ev);

@@ -19,7 +19,6 @@ import { registerEnglish } from "./english/register.ts";
 import { registerWriting } from "./writing/register.ts";
 import { registerMindmap } from "./mindmap/register.ts";
 import { registerBook } from "./book/register.ts";
-import { registerWakeUpJake } from "./wakeupjake/register.ts";
 import { registerShop } from "./shop/register.ts";
 import { registerStudy } from "./study/register.ts";
 import { registerCopyRenderedPath } from "./rendered-path.ts";
@@ -155,7 +154,6 @@ export default class MyLogsPlugin extends Plugin {
 		registerWriting(this);
 		registerMindmap(this);
 		registerBook(this);
-		registerWakeUpJake(this);
 		registerShop(this);
 		registerStudy(this);
 		registerCopyRenderedPath(this);
@@ -164,6 +162,8 @@ export default class MyLogsPlugin extends Plugin {
 		registerLumi(this);
 
 		this.addSettingTab(new MyLogsSettingTab(this.app, this));
+		// The old video screen is gone (the Mac app took over): a tab saved with it would stay as an empty one.
+		this.app.workspace.onLayoutReady(() => this.app.workspace.detachLeavesOfType("mylogs-wakeupjake-studio"));
 	}
 
 	async activateDailyPad(): Promise<void> {

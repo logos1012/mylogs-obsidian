@@ -2,8 +2,7 @@ import { App, PluginSettingTab, Setting } from "obsidian";
 import type MyLogsPlugin from "./main.ts";
 import { asSideMode, type SideMode } from "./side.ts";
 import { DEFAULT_S3_PREFIX, migrateS3Prefix } from "./studio/s3.ts";
-import { migrateRhythm, RHYTHM } from "./wakeupjake/model.ts";
-import { renderStudioSettings, renderYoutubeSettings } from "./studio/settings.ts";
+import { renderStudioSettings } from "./studio/settings.ts";
 import { DEFAULT_API_MODEL } from "./study/api-engine.ts";
 import { loadApiKey, saveApiKey } from "./study/api-key.ts";
 
@@ -127,45 +126,11 @@ export interface MyLogsSettings {
 	studioAiHash: Record<string, string>;
 	/** 콘텐츠 스튜디오 connections that are not secret (keys, webhook addresses, and x-studio-key stay in this device's local storage). */
 	studio: { s3Bucket: string; s3Region: string; s3Prefix: string };
-	/** Wake Up Jake 스튜디오 (유튜브): note folders and templates (vault paths), 필수 장면 보드, 발행 요일 hint (0 = 일), plan lengths, Higgsfield CLI. */
-	youtube: YoutubeSettings;
-}
-
-export interface YoutubeSettings {
-	expFolder: string;
-	talkFolder: string;
-	expTemplate: string;
-	talkTemplate: string;
-	/** Weekdays shown as 「발행 요일」 on the calendar (a hint only), 0 = Sunday. */
-	publishDays: number[];
-	/** start = publish − spanDays (한 달 + 편집). */
-	spanDays: number;
-	/** plan_by = start − planLeadDays. */
-	planLeadDays: number;
-	/** 동시 진행 실험 target. */
-	target: number;
-	/** Higgsfield CLI (a node script). */
+	/** Higgsfield CLI (a node script): 프로젝트 대표 이미지 그리기. */
 	higgsfieldPath: string;
-	/** 필수 장면 보드 (one file for every 한 달 실험, PRD 「9-2」). */
-	requiredShots: string;
-	/** 2 = the 2026-12-04 rhythm (화·목, 동시 8) has been applied to saved settings once. */
-	rhythm?: number;
 }
 
-const YT_PROJECT = "05 Project Folders/개인/실험 영상 제작 체계 만들기";
-export const DEFAULT_YOUTUBE: YoutubeSettings = {
-	expFolder: `${YT_PROJECT}/01 초안/실험`,
-	talkFolder: `${YT_PROJECT}/01 초안/하고 싶은 말`,
-	expTemplate: `${YT_PROJECT}/99 작업실/15 템플릿/실험 노트.md`,
-	talkTemplate: `${YT_PROJECT}/99 작업실/15 템플릿/하고 싶은 말 노트.md`,
-	publishDays: [...RHYTHM.publishDays],
-	spanDays: 35,
-	planLeadDays: 7,
-	target: RHYTHM.target,
-	higgsfieldPath: "/opt/homebrew/bin/higgsfield",
-	requiredShots: `${YT_PROJECT}/99 작업실/필수 장면.md`,
-	rhythm: 2,
-};
+const DEFAULT_HIGGSFIELD = "/opt/homebrew/bin/higgsfield";
 
 export const DEFAULT_SETTINGS: MyLogsSettings = {
 	dailyPadFolder: "04 Daily Pad",
@@ -235,11 +200,13 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	studioDays: 7,
 	studioAiHash: {},
 	studio: { s3Bucket: "", s3Region: "ap-northeast-2", s3Prefix: DEFAULT_S3_PREFIX },
-	youtube: { ...DEFAULT_YOUTUBE, publishDays: [...DEFAULT_YOUTUBE.publishDays] },
+	higgsfieldPath: DEFAULT_HIGGSFIELD,
 };
 
 export function mergeSettings(saved: unknown): MyLogsSettings {
-	const s = (saved ?? {}) as Partial<MyLogsSettings>;
+	// `youtube`: settings of the old video screen (removed). Only its Higgsfield path lives on.
+	const { youtube, ...s } = (saved ?? {}) as Partial<MyLogsSettings> & { youtube?: { higgsfieldPath?: unknown } | null };
+	const higgsfield = s.higgsfieldPath ?? youtube?.higgsfieldPath;
 	return {
 		...DEFAULT_SETTINGS,
 		...s,
@@ -254,20 +221,11 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 			s3Prefix: migrateS3Prefix(s.studio && "s3Prefix" in s.studio ? s.studio.s3Prefix : undefined),
 		},
 		studioAiHash: { ...(s.studioAiHash ?? {}) },
-		youtube: mergeYoutube(s.youtube),
+		higgsfieldPath: typeof higgsfield === "string" ? higgsfield : DEFAULT_HIGGSFIELD,
 		myLifeCollapsed: { ...(s.myLifeCollapsed ?? {}) },
 		projectFolderExpanded: { ...(s.projectFolderExpanded ?? {}) },
 	};
 }
-
-function mergeYoutube(y: Partial<YoutubeSettings> | undefined): YoutubeSettings {
-	const out = { ...DEFAULT_YOUTUBE, ...(y ?? {}) };
-	const days = Array.isArray(y?.publishDays) ? y!.publishDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : DEFAULT_YOUTUBE.publishDays;
-	const pos = (n: unknown, d: number) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : d);
-	const merged = { ...out, publishDays: [...days], spanDays: pos(out.spanDays, 35), planLeadDays: pos(out.planLeadDays, 7), target: pos(out.target, DEFAULT_YOUTUBE.target) || DEFAULT_YOUTUBE.target };
-	return migrateRhythm(y, merged);
-}
-
 
 /** Saved settings from before 2026-10-28 still name the task section 「오늘 할 일」. */
 function migrateSections(x: SectionNames): SectionNames {
@@ -388,6 +346,15 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		folder("완료 프로젝트 보관 폴더", "완료된 프로젝트를 옮기는 곳: <폴더>/<개인|회사>/<프로젝트명>/", "projectArchiveFolder");
 		folder("회사 업무함 폴더", "건 위치: <폴더>/<YYYY>/<접수일 제목>/ · 매주: <폴더>/매주/<이름>/ · 등록부: <폴더>/회사 업무함 Index.md", "workInboxFolder");
 		folder("개인 업무함 폴더", "회사 업무함과 같은 구조 · 등록부: <폴더>/개인 업무함 Index.md", "personalInboxFolder");
+		new Setting(containerEl)
+			.setName("Higgsfield CLI 경로")
+			.setDesc(`프로젝트 대표 이미지 그리기(데스크톱). 기본 ${DEFAULT_HIGGSFIELD}`)
+			.addText((t) =>
+				t.setValue(s.higgsfieldPath).onChange(async (v) => {
+					s.higgsfieldPath = v.trim();
+					await this.plugin.saveSettings();
+				}),
+			);
 		new Setting(containerEl)
 			.setName("Drawer 파일")
 			.setDesc("보류 · 아이디어 · 프로젝트 후보와 변경 기록이 들어 있는 파일 하나")
@@ -517,7 +484,6 @@ export class MyLogsSettingTab extends PluginSettingTab {
 		section("결정 대기", "pending", "이 섹션이 파일에 있을 때만 화면 맨 위에 보입니다.");
 
 		renderStudioSettings(containerEl, this.plugin);
-		renderYoutubeSettings(containerEl, this.plugin);
 
 		new Setting(containerEl).setName("편집").setHeading();
 		new Setting(containerEl)

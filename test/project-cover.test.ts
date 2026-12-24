@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { COMPANY_STYLE, COVER_STYLE, coverArgs, coverPrompt, coverStart, oldCoverPath, privateText } from "../src/projects/cover-model.ts";
-import { parseHiggsOutput } from "../src/studio/youtube-model.ts";
+import { parseHiggsOutput } from "../src/studio/higgs.ts";
 import { nextAction } from "../src/projects/workspace.ts";
 
 test("이미지 프롬프트: 템플릿 노트의 코드 블록을 쓰고, 없으면 기본", () => {
@@ -33,6 +33,9 @@ test("Higgsfield 답: 보낸 참고 그림이 아니라 완성된 그림의 주�
 	const job = { id: "j1", min_result_url: "https://x.net/out_min.webp", params, result_url: "https://x.net/out.png", status: "completed" };
 	assert.deepEqual(parseHiggsOutput(JSON.stringify([job])), { url: "https://x.net/out.png", job: "j1" });
 	assert.equal(parseHiggsOutput(JSON.stringify([{ id: "j2", params, status: "failed" }])), null);
+	const nested = JSON.stringify([{ id: "j3", results: { min: { url: "https://x.net/a_min.webp" }, raw: { url: "https://x.net/a.png" } } }]);
+	assert.deepEqual(parseHiggsOutput(`progress…\n${nested}`), { url: "https://x.net/a.png", job: "j3" });
+	assert.equal(parseHiggsOutput("not json"), null);
 	assert.ok(!coverPrompt(null, "텃밭.").includes(".."));
 });
 

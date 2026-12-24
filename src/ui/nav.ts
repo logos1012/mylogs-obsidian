@@ -70,7 +70,7 @@ export function mountAppNav(view: ItemView): void {
 }
 
 /** Studios opened from a Flywheel card keep the Flywheel tab lit. */
-const UNDER_FLYWHEEL = new Set(["mylogs-studio", "mylogs-english-studio", "mylogs-writing", "mylogs-writing-work", "mylogs-wakeupjake-studio"]);
+const UNDER_FLYWHEEL = new Set(["mylogs-studio", "mylogs-english-studio", "mylogs-writing", "mylogs-writing-work"]);
 
 /** Views with their own 개인 / 회사 / 전체 switch in the page, so the bar does not repeat it. */
 const OWN_SIDE_SWITCH = new Set(["mylogs-daily-pad", "mylogs-project-folders"]);

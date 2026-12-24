@@ -20,6 +20,9 @@ export interface StudioWork {
 	updated: string;
 }
 
+/** The app itself, no video chosen (the Flywheel card). */
+export const STUDIO_APP_URL = "wakeupjake://";
+
 const BLOCK = /^[ \t]*<!-- studio:start -->[ \t]*\r?\n([\s\S]*?)^[ \t]*<!-- studio:end -->[ \t]*(?:\r?\n|$)/m;
 /** Only this app's own address is ever opened from a note. */
 const URL_RE = /\]\((wakeupjake:\/\/ep\/[^\s()<>"]+)\)/;

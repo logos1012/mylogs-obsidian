@@ -16,7 +16,6 @@ import { MORE_TOOLS } from "./tools-more.ts";
 import { WORK_TOOLS } from "./tools-work.ts";
 import { ENGLISH_TOOLS } from "./tools-english.ts";
 import { WRITING_TOOLS } from "./tools-writing.ts";
-import { YOUTUBE_TOOLS } from "./tools-youtube.ts";
 import { SHOP_TOOLS } from "./tools-shop.ts";
 import { STUDY_TOOLS } from "./tools-study.ts";
 import { MAIN_SECTION_KEYS } from "../settings.ts";
@@ -668,7 +667,6 @@ LUMI_TOOLS.push(...MORE_TOOLS);
 LUMI_TOOLS.push(...WORK_TOOLS);
 LUMI_TOOLS.push(...ENGLISH_TOOLS);
 LUMI_TOOLS.push(...WRITING_TOOLS);
-LUMI_TOOLS.push(...YOUTUBE_TOOLS);
 LUMI_TOOLS.push(...SHOP_TOOLS);
 LUMI_TOOLS.push(...STUDY_TOOLS);
 

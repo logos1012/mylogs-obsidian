@@ -1,7 +1,7 @@
 /** 「스튜디오에서 만들기」 and the steps of the video, drawn from what the app wrote (`./studio-link.ts`). */
 
 import { Notice, Platform, setIcon } from "obsidian";
-import type { StudioWork } from "./studio-link.ts";
+import { STUDIO_APP_URL, type StudioWork } from "./studio-link.ts";
 import { S } from "./strings.ts";
 
 /** The app is on the Mac only. */
@@ -14,6 +14,16 @@ async function openStudio(url: string): Promise<void> {
 	} catch {
 		new Notice(S.studioFailed);
 	}
+}
+
+/** Opens the app. false: not a Mac, so it only says where the app is. */
+export async function openStudioApp(): Promise<boolean> {
+	if (!here()) {
+		new Notice(S.studioMacOnly);
+		return false;
+	}
+	await openStudio(STUDIO_APP_URL);
+	return true;
 }
 
 export function studioButton(parent: HTMLElement, s: StudioWork, small = false): void {
