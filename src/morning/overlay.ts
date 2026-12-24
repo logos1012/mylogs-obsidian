@@ -15,7 +15,7 @@ import { dateWord, type Morning, mustPicks, type NewsRead, todaySentences } from
 import { byTime, type Due, type GoalLine, type Line } from "./collect.ts";
 import { type Ask, type AskDay, asksOf } from "./ask.ts";
 import { MorningMedia, veilFor } from "./media.ts";
-import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, type SkipWhy, START_ROOM, type StepId, type StepSetting, totalMinutes } from "./model.ts";
+import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, seenSteps, type SkipWhy, START_ROOM, type StepId, type StepSetting, totalMinutes } from "./model.ts";
 import { NewsDesk } from "./news-view.ts";
 import { recordLines, reportOf, spentWord, whyWord } from "./record.ts";
 import { canRecord, isEmpty, mergeResult, parseResult, type SpokenResult } from "./result.ts";
@@ -89,6 +89,8 @@ export class MorningOverlay {
 	/** 2부: the clock of the step runs. */
 	private running = false;
 	private rang = false;
+	/** 「처음부터 다시 보기」: the steps of today shown once more; the record and the clock stay as they are. */
+	private again = false;
 	private last = Date.now();
 	private unsaved = 0;
 	private padWord = "";
@@ -191,6 +193,7 @@ export class MorningOverlay {
 
 	private start(mode: Mode): void {
 		if (!this.plan(mode).length) return;
+		this.again = false;
 		this.change((d) => ({ ...d, mode, finished: undefined }));
 		void this.goFull();
 		const at = resumeAt(this.plan(), this.day);
@@ -198,15 +201,28 @@ export class MorningOverlay {
 		else void this.finish();
 	}
 
+	/** The steps to walk: the plan, or when looking again the ones done today. */
+	private path(): StepSetting[] {
+		return this.again ? seenSteps(this.plan("all"), this.day) : this.plan();
+	}
+
+	private lookAgain(): void {
+		this.again = true;
+		const first = this.path()[0];
+		if (!first) return void (this.again = false);
+		void this.goFull();
+		this.go(first.id);
+	}
+
 	private go(id: StepId, slide = 0): void {
 		this.keepTime();
-		this.running = PART_OF[id] === 1;
+		this.running = PART_OF[id] === 1 && !this.again;
 		this.rang = false;
 		this.step = id;
 		this.slide = slide;
 		this.asking = false;
 		this.page = "step";
-		this.change((d) => ({ ...d, at: id }));
+		if (!this.again) this.change((d) => ({ ...d, at: id }));
 		this.music.play(PART_OF[id] === 1 ? "morning" : "focus");
 		this.expand();
 		this.render();
@@ -215,6 +231,17 @@ export class MorningOverlay {
 	private onward(): void {
 		const id = this.step;
 		if (!id) return;
+		if (this.again) {
+			const path = this.path();
+			const after = path[path.findIndex((s) => s.id === id) + 1];
+			if (after) return this.go(after.id);
+			// the end of a second look: the record of the day, not written again
+			this.again = false;
+			this.step = null;
+			this.music.stop();
+			this.page = "report";
+			return this.render();
+		}
 		const next = nextStep(this.plan(), this.day, id);
 		if (next) this.go(next);
 		else void this.finish();
@@ -240,6 +267,7 @@ export class MorningOverlay {
 	private next(): void {
 		const id = this.step;
 		if (this.page !== "step" || !id) return;
+		if (this.again && PART_OF[id] === 2) return this.onward();
 		if (PART_OF[id] === 2) return this.day.log[id] ? this.onward() : this.spent(id) >= SHORT ? this.done() : this.ask(true);
 		if (this.slide < this.slides(id).length - 1) {
 			this.slide++;
@@ -262,7 +290,7 @@ export class MorningOverlay {
 			this.asking = false;
 			return this.render();
 		}
-		const plan = this.plan();
+		const plan = this.path();
 		const back = plan[plan.findIndex((s) => s.id === id) - 1];
 		if (back) this.go(back.id, PART_OF[back.id] === 1 ? this.slides(back.id).length - 1 : 0);
 	}
@@ -489,9 +517,11 @@ export class MorningOverlay {
 				else if (d.log[s.id]) seg.addClass(`is-${d.log[s.id]!.state}`);
 			});
 			const text = box.createDiv({ cls: "mlmo-prog-text" });
-			text.createSpan({ text: `${T.parts[PART_OF[this.step]]} · ${T.steps[this.step]}` });
-			text.createSpan({ cls: "mlmo-left" });
-			this.paintLeft();
+			text.createSpan({ text: `${this.again ? T.againOn : T.parts[PART_OF[this.step]]} · ${T.steps[this.step]}` });
+			if (!this.again) {
+				text.createSpan({ cls: "mlmo-left" });
+				this.paintLeft();
+			}
 		}
 		const tools = el.createDiv({ cls: "mlmo-tools" });
 		if (this.page !== "report") {
@@ -521,7 +551,7 @@ export class MorningOverlay {
 			this.button(box, T.cancel, () => this.ask(false), "is-plain");
 			return;
 		}
-		const first = this.slide === 0 && this.plan()[0]?.id === this.step;
+		const first = this.slide === 0 && this.path()[0]?.id === this.step;
 		this.button(el, T.prev, () => this.prev(), "mlmo-prev", "arrow-left").disabled = first;
 		el.createSpan({ cls: "is-gap" });
 		if (!this.day.log[this.step]) this.button(el, T.skip, () => this.ask(true), "is-plain mlmo-skip");
@@ -614,7 +644,10 @@ export class MorningOverlay {
 				card("mlmo-brief", min === 15 ? T.startBrief : T.startBriefReal(min), T.startBriefSub(brief.length), () => this.start("brief"));
 			}
 		}
+		const seen = seenSteps(all, d).length;
+		if (seen && !box.childElementCount) card("is-main mlmo-again", T.again, T.againSub(seen), () => this.lookAgain());
 		const more = el.createDiv({ cls: "mlmo-acts" });
+		if (seen && box.querySelector(".mlmo-again") === null) this.button(more, T.again, () => this.lookAgain(), "is-plain mlmo-again");
 		if (Object.keys(d.log).length) this.button(more, T.seeReport, () => this.turn("report"), "is-plain mlmo-see");
 		this.button(more, T.paste, () => this.turn("paste"), "is-plain mlmo-paste");
 	}
@@ -923,6 +956,7 @@ export class MorningOverlay {
 			void navigator.clipboard.writeText(text).then(() => new Notice(T.copied), () => new Notice(T.copyFailed));
 		}, "is-plain mlmo-copy", "copy");
 		el.createSpan({ cls: "is-gap" });
+		if (seenSteps(this.plan("all"), this.day).length) this.button(el, T.again, () => this.lookAgain(), "is-plain mlmo-again");
 		if (this.plan("all").some((s) => !this.day.log[s.id])) this.button(el, this.day.mode === "brief" ? T.goOnAll : T.goOn, () => this.start("all"), "mlmo-all");
 		this.button(el, T.close, () => this.close(), "is-main mlmo-end");
 	}
