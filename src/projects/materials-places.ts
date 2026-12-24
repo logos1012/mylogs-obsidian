@@ -13,7 +13,7 @@ export const PLACES: readonly { name: string; holds: string }[] = [
 	{ name: "20 지식", holds: "이 프로젝트에서 알게 된 것: 조사 정리, 배운 점, 노하우" },
 	{ name: "30 실험", holds: "테스트, 시안, 비교" },
 	{ name: "40 회의", holds: "회의록, 메일, 연락" },
-	{ name: "50 데이터", holds: "원자료: 엑셀, CSV, 통계·견적·정산 표" },
+	{ name: "50 데이터", holds: "원자료: 받은 것이라도 엑셀·CSV·숫자 표면 여기 (통계, 견적, 정산)" },
 	{ name: "60 에셋", holds: "만드는 데 쓰는 이미지, 영상, 로고, 폰트, 음악" },
 	{ name: "70 프롬프트", holds: "AI에게 준 프롬프트" },
 	{ name: "80 스크립트", holds: "자동화 코드와 실행 설정" },

@@ -14764,3 +14764,18 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .mylogs-diary .dy-photo img.is-off { display: none; }
 .mylogs-diary .dy-photo-wait { position: absolute; top: 6px; right: 6px; display: inline-flex; padding: 4px; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; }
 .mylogs-diary .dy-photo-wait svg { width: 13px; height: 13px; }
+
+/* ── 참고자료 AI 정리 (2026-12-24) ── */
+.mylogs-projects .pf-mat-hint { padding: 6px 0; font-size: 12px; line-height: 1.5; }
+.mylogs-projects .pf-workspace .pf-mat-ask { margin-top: 8px; }
+.mylogs-projects .pf-mat-done { margin-bottom: 8px; padding: 10px 12px 4px; border-radius: 8px; background: var(--pf-accent-soft); }
+.mylogs-projects .pf-mat-done-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; padding-bottom: 8px; }
+.mylogs-projects .pf-mat-done-row > .pf-mat-name { grid-column: 1; color: var(--pf-ink); }
+.mylogs-projects .pf-mat-done-text { grid-column: 1; font-size: 12px; line-height: 1.5; color: var(--pf-ink-2); overflow-wrap: anywhere; }
+.mylogs-projects .pf-mat-done-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 2px; }
+.mylogs-projects .pf-mat-done-foot { display: flex; justify-content: flex-end; gap: 2px; }
+.mylogs-projects .pf-mat-filed .pf-workspace-link { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: auto; white-space: normal; }
+.mylogs-projects .pf-mat-filed .pf-mat-name { white-space: normal; overflow-wrap: anywhere; font-size: inherit; }
+.mylogs-projects .pf-mat-cloud { flex: none; display: inline-flex; color: var(--pf-muted); }
+.mylogs-projects .pf-mat-cloud svg { width: 14px; height: 14px; }
+.mylogs-projects .pf-workspace-files .pf-tree-folder.is-drop { outline: 2px dashed var(--pf-accent); outline-offset: -1px; border-radius: 6px; background: var(--pf-accent-soft); }
