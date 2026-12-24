@@ -14731,3 +14731,26 @@ body.is-mobile .st-yt textarea, body.is-mobile .st-yt input { font-size: 16px; }
 .mylogs-projects .pf-mat-bar { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--pf-line); overflow: hidden; }
 .mylogs-projects .pf-mat-bar > div { height: 100%; border-radius: 2px; background: var(--pf-accent); transition: width .3s; }
 @media (prefers-reduced-motion: reduce) { .mylogs-projects .pf-mat-bar > div { transition: none; } }
+
+/* 비공개 사진 (s3://…): 불러오는 중 · 못 불러왔을 때. 일기, 일반 노트 */
+.ml-pimg.is-loading { display: inline-block; min-width: 96px; min-height: 72px; border-radius: 6px; background: var(--background-modifier-hover); color: transparent; }
+.ml-pimg.is-off { display: none; }
+.ml-pimg-miss { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: 100%; padding: 10px 12px; border: 1px dashed var(--background-modifier-border-hover); border-radius: 6px; color: var(--text-muted); font-family: var(--font-interface); font-size: 12px; line-height: 1.5; }
+.ml-pimg-ico { display: inline-flex; }
+.ml-pimg-ico svg { width: 15px; height: 15px; }
+.ml-pimg-miss button { height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-accent); font-size: 12px; cursor: pointer; }
+.ml-pimg-miss button:hover { text-decoration: underline; }
+
+/* 일기: 글 아래 사진과 아직 안 올라간 사진 */
+.mylogs-diary .dy-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; word-break: keep-all; margin: 0 0 14px; color: var(--dy-muted); font-size: 12px; line-height: 1.5; }
+.mylogs-diary .dy-upload-ico { display: inline-flex; flex: none; }
+.mylogs-diary .dy-upload-ico svg { width: 14px; height: 14px; }
+.mylogs-diary .dy-upload-text { flex: 0 1 auto; max-width: calc(100% - 22px); }
+.mylogs-diary .dy-upload .dy-link-btn { flex: none; }
+.mylogs-diary .dy-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.mylogs-diary .dy-photos:empty { display: none; }
+.mylogs-diary .dy-photo { position: relative; max-width: 100%; }
+.mylogs-diary .dy-photo img { display: block; height: 132px; max-width: 100%; border-radius: 6px; object-fit: cover; }
+.mylogs-diary .dy-photo img.is-off { display: none; }
+.mylogs-diary .dy-photo-wait { position: absolute; top: 6px; right: 6px; display: inline-flex; padding: 4px; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #fff; }
+.mylogs-diary .dy-photo-wait svg { width: 13px; height: 13px; }

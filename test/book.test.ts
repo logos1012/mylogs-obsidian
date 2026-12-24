@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { branchesToMarkdown, chapterOf, figureLine, findManuscripts, mergeText, parseBlocks, parseFigure, slotLabel } from "../src/book/model.ts";
 import { MAX_PHOTO_BYTES, parseS3Link, PhotoCache, PhotoError, photoKey, photoProblem, storePhoto, withoutSignedAddress } from "../src/book/photos.ts";
+import { PrivateImages } from "../src/studio/private-images.ts";
+import { MemoryBox } from "./support/memory-box.ts";
 import { piecesOf, spreadOf, spreadPages } from "../src/book/pages.ts";
 import { fontFaces, pickKoPub } from "../src/book/style.ts";
 import { parseMindmap } from "../src/mindmap/model.ts";
@@ -89,7 +91,7 @@ test("사진 올리기 실패: 짧은 까닭만, 주소와 키는 없이", async
 test("사진 보기: 한 번만 받고, 실패는 기억하지 않고, 화면에는 blob 주소만", async () => {
 	const urls: string[] = [];
 	let status = 403;
-	const cache = new PhotoCache(() => conf, async (u) => (urls.push(u), { status, body: new ArrayBuffer(4) }));
+	const cache = new PhotoCache(new PrivateImages({ config: () => conf, fetch: async (u) => (urls.push(u), { status, body: new ArrayBuffer(4) }), send: async () => ({ status: 500, text: "" }), store: new MemoryBox() }));
 	const link = "s3://test-bucket/private/projects/P-1/book/a.png";
 	await assert.rejects(cache.get(link), (e: Error) => !/https?:|X-Amz/.test(e.message));
 	await new Promise((r) => setTimeout(r));
@@ -100,6 +102,16 @@ test("사진 보기: 한 번만 받고, 실패는 기억하지 않고, 화면에
 	assert.ok(urls[1].includes("X-Amz-Expires=3600"));
 	assert.ok(a.url.startsWith("blob:"));
 	cache.clear();
+});
+
+test("책 사진: 한 번 본 사진은 화면을 다시 열어도, 연결과 키가 없어도 보인다", async () => {
+	const link = "s3://test-bucket/private/projects/P-1/book/a.png";
+	const store = new MemoryBox();
+	const open = (c: typeof conf, up: boolean) => new PhotoCache(new PrivateImages({ config: () => c, fetch: async () => { if (!up) throw new Error("offline"); return { status: 200, body: new ArrayBuffer(4) }; }, send: async () => ({ status: 500, text: "" }), store }));
+	await open(conf, true).get(link);
+	assert.equal((await open({ ...conf, accessKeyId: "" }, false).get(link)).blob.size, 4);
+	// a picture never seen still fails, so the PDF stops as before
+	await assert.rejects(open(conf, false).get(link.replace("a.png", "b.png")), PhotoError);
 });
 
 test("붙여넣은 임시 주소는 s3:// 링크로 바뀌어 원고에 남지 않는다", () => {

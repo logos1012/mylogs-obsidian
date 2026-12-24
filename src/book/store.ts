@@ -1,6 +1,6 @@
 /** 책 쓰기 — vault reads and writes. */
 
-import { type App, normalizePath, Platform, requestUrl, TFile } from "obsidian";
+import { type App, normalizePath, Platform, TFile } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { ConflictError } from "../writing/store.ts";
 import { ensureFolder, fileOf } from "../writing/work/store.ts";
@@ -9,7 +9,6 @@ import { parseMindmap, serializeMindmap, setFmRaw } from "../mindmap/model.ts";
 import { setFrontmatterScalar } from "../writer.ts";
 import { getFmValue } from "../projects/ops.ts";
 import { type Chapter, chapterOf, findManuscripts, linkTarget, type Manuscript } from "./model.ts";
-import type { Fetch } from "./photos.ts";
 import { type Trim, TRIMS } from "./style.ts";
 
 export { ConflictError, fileOf };
@@ -101,13 +100,7 @@ export function sameMap(a: string, b: string): boolean {
 	return plain(a) === plain(b);
 }
 
-// ───────────────────────── 사진 · PDF ─────────────────────────
-
-/** Bytes of a private picture. `requestUrl` leaves no address in the console, unlike a failing `<img>`. */
-export const fetchBytes: Fetch = async (url) => {
-	const r = await requestUrl({ url, throw: false });
-	return { status: r.status, body: r.arrayBuffer };
-};
+// ───────────────────────── PDF ─────────────────────────
 
 export const today = (d = new Date()) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 

@@ -24,7 +24,7 @@ import { BookEditor } from "./editor.ts";
 import { branchesToMarkdown, type Chapter, chapterOf, type Manuscript, mergeText, parseBlocks } from "./model.ts";
 import { type Page, type PageChapter, paginate, piecesOf, spreadOf, spreadPages } from "./pages.ts";
 import { PhotoCache, PhotoError, storePhoto, withoutSignedAddress } from "./photos.ts";
-import { allMaps, bookMap, ConflictError, fetchBytes, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, readChapters, resolveMap, sameMap, savePdf, savePrefs, saveText, setBookMap, touchUpdated, withFm } from "./store.ts";
+import { allMaps, bookMap, ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, readChapters, resolveMap, sameMap, savePdf, savePrefs, saveText, setBookMap, touchUpdated, withFm } from "./store.ts";
 import { BOOK_CSS, type FoundFonts, fontFaces, pickKoPub, PRINT_CSS, TRIMS, trimVars } from "./style.ts";
 
 export const VIEW_TYPE_BOOK = "mylogs-book";
@@ -77,7 +77,7 @@ export class BookView extends ItemView {
 		super(leaf);
 		this.plugin = plugin;
 		this.prefs = loadPrefs(plugin);
-		this.photos = new PhotoCache(() => s3Config(plugin), fetchBytes);
+		this.photos = new PhotoCache(plugin.privateImages);
 	}
 
 	getViewType(): string {

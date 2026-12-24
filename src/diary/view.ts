@@ -6,7 +6,7 @@
  *   에디터 (center)   the selected entry: date header, faded metadata strip (click → edit), the body
  *                     in a textarea with debounced autosave (Daily Pad pattern) and a rendered
  *                     preview toggle. First `# ` line ↔ frontmatter `title`; `updated` on save;
- *                     paste / drop images → `99 작업실/첨부/`.
+ *                     paste / drop images → private S3 (`photos.ts`), shown under the text.
  *   재료 (right)      「4-2」 material: 오늘 Daily Pad, 어제 My Life Daily, 그날의 기록, 오늘의 질문,
  *                     My Life에서 (the former My Life Diary tab). Click → the link joins `from`.
  *
@@ -23,7 +23,11 @@ import { shiftMonthKey, type DiaryMonth, isMonthKey } from "../mylife/model.ts";
 import { todayIsoLocal } from "../desk/model.ts";
 import { askForm, confirmDelete } from "../ui/modals.ts";
 import { AutoGrow } from "../ui/autogrow.ts";
-import { addFrom, attachmentFiles, createEntry, deleteEntry, type DiaryData, editMeta, loadDiary, loadMaterial, loadMyLifeMonth, type Material, readEntry, registryPath, root, saveAttachment, saveBody, togglePinned, toggleStarred } from "./actions.ts";
+import { addFrom, attachmentFiles, createEntry, deleteEntry, type DiaryData, editMeta, keptInS3, loadDiary, loadMaterial, loadMyLifeMonth, type Material, readEntry, registryPath, root, saveBody, togglePinned, toggleStarred } from "./actions.ts";
+import { isPhoto, privatePhotosOf, takeDiaryPhoto } from "./photos.ts";
+import { ImageScope, ownLink, PhotoError } from "../studio/private-images.ts";
+import { showPrivateImage } from "../studio/private-image-view.ts";
+import { s3Config } from "../studio/settings.ts";
 import { isOwnWrite, lastWritten } from "./sync.ts";
 import { type DiaryMobileHost, renderDiaryMobile } from "./mobile.ts";
 import {
@@ -88,6 +92,9 @@ class EntryEditor {
 	private grow: AutoGrow | null = null;
 	private statusEl: HTMLElement | null = null;
 	private barEl: HTMLElement | null = null;
+	private photosEl: HTMLElement | null = null;
+	/** What the strip under the text shows now. */
+	private photosDrawn = "";
 	private saveTimer: number | null = null;
 	/** The save queue. Never left rejected: every link catches, so the next keystroke can save again. */
 	private saving: Promise<void> = Promise.resolve();
@@ -127,6 +134,7 @@ class EntryEditor {
 			this.dirty = !bodiesEqual(ta.value, this.base);
 			if (!this.conflict) this.setStatus(this.dirty ? "입력 중" : "");
 			this.scheduleSave();
+			this.drawPhotos();
 		});
 		ta.addEventListener("blur", () => void this.flush());
 		ta.addEventListener("keydown", (e) => {
@@ -142,6 +150,27 @@ class EntryEditor {
 			if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
 		});
 		if (this.conflict) this.showConflict();
+		this.photosEl = host.createDiv({ cls: "dy-photos" });
+		this.photosDrawn = "";
+		this.drawPhotos();
+	}
+
+	/** The text only holds links, so the entry's private pictures are shown under it. */
+	drawPhotos(): void {
+		const el = this.photosEl;
+		if (!el || !this.textarea) return;
+		const { plugin, photos } = this.view;
+		const waiting = plugin.privateImages.state.pending;
+		const links = privatePhotosOf(this.textarea.value, plugin.settings.studio.s3Bucket.trim());
+		const now = links.map((l) => `${l}${waiting.has(l) ? "*" : ""}`).join("\n");
+		if (now === this.photosDrawn) return;
+		this.photosDrawn = now;
+		el.empty();
+		for (const link of links) {
+			const box = el.createDiv({ cls: "dy-photo" });
+			void showPrivateImage(box.createEl("img", { attr: { alt: "" } }), link, photos);
+			if (waiting.has(link)) setIcon(box.createSpan({ cls: "dy-photo-wait", attr: { "aria-label": "아직 안 올라간 사진" } }), "cloud-upload");
+		}
 	}
 
 	focusEnd(): void {
@@ -204,6 +233,7 @@ class EntryEditor {
 			this.textarea.value = fresh;
 			this.textarea.selectionStart = this.textarea.selectionEnd = Math.min(pos, fresh.length);
 			this.autosize();
+			this.drawPhotos();
 		}
 	}
 
@@ -337,6 +367,7 @@ class EntryEditor {
 		if (this.textarea) {
 			this.textarea.value = this.base;
 			this.autosize();
+			this.drawPhotos();
 		}
 	}
 
@@ -350,21 +381,28 @@ class EntryEditor {
 		await this.enqueue(() => this.doSave(true));
 	}
 
-	/** Pasted / dropped images: save under 첨부 and insert `![[…]]` at the cursor. */
+	/** Pasted / dropped images: into this device's box, `![사진](s3://…)` at the cursor, then the upload. */
 	private async onFiles(files: FileList | null, e: Event): Promise<void> {
 		if (!files || !this.textarea) return;
-		const images = [...files].filter((f) => f.type.startsWith("image/"));
+		const images = [...files].filter(isPhoto);
 		if (!images.length) return;
 		e.preventDefault();
 		const ta = this.textarea;
 		for (const img of images) {
-			const path = await saveAttachment(this.view.plugin, this.entry, img);
-			if (!path) continue;
-			const r = insertEmbed(ta.value, ta.selectionStart, path);
+			let embed: string;
+			try {
+				embed = await takeDiaryPhoto(this.view.plugin.privateImages, s3Config(this.view.plugin), img);
+			} catch (err) {
+				new Notice(err instanceof PhotoError ? err.message : "사진을 넣지 못했어요", 10000);
+				continue;
+			}
+			const r = insertEmbed(ta.value, ta.selectionStart, embed);
 			ta.value = r.text;
 			ta.selectionStart = ta.selectionEnd = r.pos;
+			// saved with the entry from here on, whatever happens to the next picture or the upload
+			ta.dispatchEvent(new Event("input"));
 		}
-		ta.dispatchEvent(new Event("input"));
+		void this.view.plugin.privateImages.upload();
 		ta.focus();
 	}
 
@@ -399,6 +437,12 @@ export class DiaryView extends ItemView {
 	/** Opening the view or another entry reads first (미리보기); 「쓰기」 or 「오늘 쓰기」 edits. */
 	private preview = true;
 	private editor: EntryEditor | null = null;
+	/** Private pictures on this screen. */
+	readonly photos: ImageScope;
+	private uploadEl: HTMLElement | null = null;
+	/** Small pictures (timeline, calendar) are read when they come near the screen. */
+	private near: IntersectionObserver | null = null;
+	private readonly nearDo = new WeakMap<Element, () => void>();
 	private renderChild: Component | null = null;
 	private loadSeq = 0;
 	private refreshTimer: number | null = null;
@@ -407,6 +451,7 @@ export class DiaryView extends ItemView {
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
 		this.plugin = plugin;
+		this.photos = new ImageScope(plugin.privateImages);
 	}
 
 	getViewType(): string {
@@ -478,6 +523,14 @@ export class DiaryView extends ItemView {
 		this.registerEvent(this.app.vault.on("create", (f) => onFile("create", f)));
 		this.registerEvent(this.app.vault.on("delete", (f) => onFile("delete", f)));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => onFile("rename", f, old)));
+		this.register(
+			this.plugin.privateImages.onChange(() => {
+				this.drawUploads();
+				this.editor?.drawPhotos();
+			}),
+		);
+		// pictures that could not be uploaded earlier
+		void this.plugin.privateImages.upload();
 		await this.refresh();
 	}
 
@@ -497,6 +550,8 @@ export class DiaryView extends ItemView {
 		this.editor?.destroy();
 		this.editor = null;
 		if (this.renderChild) this.removeChild(this.renderChild);
+		this.near?.disconnect();
+		this.photos.clear();
 	}
 
 	private scheduleRefresh(): void {
@@ -552,6 +607,38 @@ export class DiaryView extends ItemView {
 	private imageUrl(link: string, sourcePath: string): string | null {
 		const f = this.app.metadataCache.getFirstLinkpathDest(link, sourcePath) ?? this.fileAt(link);
 		return f ? this.app.vault.getResourcePath(f) : null;
+	}
+
+	/** A small picture as the background of `el`; `shown` says how it went. */
+	private paintSmall(el: HTMLElement, link: string, sourcePath: string, shown: (ok: boolean) => void): void {
+		const paint = (url: string) => {
+			el.style.backgroundImage = `url("${url}")`;
+			shown(true);
+		};
+		const s3 = ownLink(link, this.plugin.settings.studio.s3Bucket.trim());
+		const here = s3 ? this.photos.peek(s3) : this.imageUrl(link, sourcePath);
+		if (here) return paint(here);
+		if (!s3) return shown(false);
+		this.nearDo.set(el, () => void this.photos.get(s3).then((x) => paint(x.url), () => shown(false)));
+		this.near?.observe(el);
+	}
+
+	/** 「아직 안 올라간 사진」: pictures waiting on this device, of any entry. */
+	private drawUploads(): void {
+		const el = this.uploadEl;
+		if (!el) return;
+		const { pending, uploading, problem } = this.plugin.privateImages.state;
+		el.empty();
+		el.toggle(pending.size > 0);
+		if (!pending.size) return;
+		setIcon(el.createSpan({ cls: "dy-upload-ico" }), "cloud-upload");
+		if (uploading) {
+			el.createSpan({ text: `사진 ${pending.size}장 올리는 중` });
+			return;
+		}
+		el.createSpan({ cls: "dy-upload-text", text: `아직 안 올라간 사진 ${pending.size}장${problem ? ` · ${problem}` : ""}`, attr: { title: "사진은 이 기기에 보관돼 있어요" } });
+		const again = el.createEl("button", { cls: "dy-link-btn", text: "다시 올리기", attr: { type: "button" } });
+		again.addEventListener("click", () => void this.plugin.privateImages.upload());
 	}
 
 	private render(): void {
@@ -667,10 +754,11 @@ export class DiaryView extends ItemView {
 
 	private async remove(e: DiaryEntry): Promise<void> {
 		const attachments = attachmentFiles(this.plugin, e);
+		const inS3 = privatePhotosOf(e.body, this.plugin.settings.studio.s3Bucket.trim()).length;
 		const ans = await confirmDelete(this.app, {
 			title: "엔트리 삭제",
 			removes: [e.path, ...attachments.map((a) => a.path)],
-			notes: ["등록부(Diary Index.md)의 행을 지우고 변경 기록에 「삭제」 한 줄을 남겨요.", "My Life Daily의 링크는 그대로 둬요(기록)."],
+			notes: ["등록부(Diary Index.md)의 행을 지우고 변경 기록에 「삭제」 한 줄을 남겨요.", "My Life Daily의 링크는 그대로 둬요(기록).", ...(inS3 ? [keptInS3(inS3)] : [])],
 			footer: "파일은 휴지통으로 가서 되살릴 수 있어요.",
 		});
 		if (ans !== "delete") return;
@@ -743,6 +831,17 @@ export class DiaryView extends ItemView {
 	private renderTimeline(): void {
 		const el = this.timelineEl;
 		el.empty();
+		this.near?.disconnect();
+		this.near = new IntersectionObserver(
+			(seen) => {
+				for (const s of seen) {
+					if (!s.isIntersecting) continue;
+					this.near?.unobserve(s.target);
+					this.nearDo.get(s.target)?.();
+				}
+			},
+			{ rootMargin: "200px 0px" },
+		);
 		const d = this.data;
 		if (!d) return;
 		const today = todayIsoLocal();
@@ -825,10 +924,8 @@ export class DiaryView extends ItemView {
 		for (const tag of e.tags) meta.createSpan({ cls: "dy-row-tag", text: `#${tag}` });
 		if (e.location) meta.createSpan({ cls: "dy-row-loc", text: e.location });
 		if (e.firstImage) {
-			const url = this.imageUrl(e.firstImage, e.path);
 			const thumb = row.createDiv({ cls: "dy-row-thumb" });
-			if (url) thumb.style.backgroundImage = `url("${url}")`;
-			else thumb.addClass("is-missing");
+			this.paintSmall(thumb, e.firstImage, e.path, (ok) => thumb.toggleClass("is-missing", !ok));
 		}
 		row.addEventListener("click", () => void this.select(e.path));
 		row.addEventListener("keydown", (ev) => {
@@ -908,13 +1005,7 @@ export class DiaryView extends ItemView {
 				attr: { type: "button", "aria-label": `${cur}${info ? ` · 엔트리 ${info.count}개` : ""}` },
 			});
 			if (!info) cell.setAttr("disabled", "true");
-			if (info?.image) {
-				const url = this.imageUrl(info.image, "");
-				if (url) {
-					cell.addClass("has-image");
-					cell.style.backgroundImage = `url("${url}")`;
-				}
-			}
+			if (info?.image) this.paintSmall(cell, info.image, "", (ok) => cell.toggleClass("has-image", ok));
 			cell.createSpan({ cls: "dy-cal-day", text: String(+cur.slice(8, 10)) });
 			if (info && info.count > 1) cell.createSpan({ cls: "dy-cal-n", text: String(info.count) });
 			const date = cur;
@@ -967,6 +1058,7 @@ export class DiaryView extends ItemView {
 		el.empty();
 		this.mounted = key;
 		this.fromEl = null;
+		this.uploadEl = null;
 		if (!e) {
 			if (this.editor) {
 				this.editor.destroy();
@@ -1001,6 +1093,8 @@ export class DiaryView extends ItemView {
 		this.renderMaterialToggle(right);
 
 		const sheet = el.createDiv({ cls: "dy-sheet" });
+		this.uploadEl = sheet.createDiv({ cls: "dy-upload" });
+		this.drawUploads();
 		const head = sheet.createDiv({ cls: "dy-sheet-head" });
 		const m = moment(e.date, "YYYY-MM-DD");
 		head.createDiv({ cls: "dy-sheet-date", text: m.format("YYYY년 M월 D일 dddd") });
@@ -1078,7 +1172,6 @@ export class DiaryView extends ItemView {
 
 	private async renderMarkdown(el: HTMLElement, content: string, sourcePath: string): Promise<void> {
 		if (!this.renderChild) return;
-		await MarkdownRenderer.render(this.app, content, el, sourcePath, this.renderChild);
 		el.addEventListener("click", (ev) => {
 			const a = (ev.target as HTMLElement).closest("a");
 			if (!a || !a.hasClass("internal-link")) return;
@@ -1086,6 +1179,7 @@ export class DiaryView extends ItemView {
 			const href = a.getAttr("data-href") ?? a.getAttr("href") ?? "";
 			void this.app.workspace.openLinkText(href, sourcePath, Keymap.isModEvent(ev));
 		});
+		await MarkdownRenderer.render(this.app, content, el, sourcePath, this.renderChild);
 	}
 
 	// ── material pane (「4-2」) ──

@@ -4,7 +4,7 @@
  *   {YYYY}/{YYYY-MM}/{YYYY-MM-DD HHMM}.md     one entry = one file; the name is the writing time
  *   _Templates/엔트리.md                       new entries come from here (「4-1」)
  *   99 작업실/프롬프트.md                      오늘의 질문 (one bullet = one prompt)
- *   99 작업실/첨부/{YYYY-MM}/                 pasted / dropped images
+ *   99 작업실/첨부/{YYYY-MM}/                 pictures from before they went to S3 (`photos.ts`)
  *   Diary Index.md                            registry (ops.ts)
  *
  * The plugin never writes body text (「1」「5」): it creates empty entries, shows material, and
@@ -83,26 +83,9 @@ export function isEntryPath(folder: string, path: string): boolean {
 	return /^\d{4}\/\d{4}-\d{2}\/[^/]+\.md$/.test(rel);
 }
 
-/** `99 작업실/첨부/{YYYY-MM}/{YYYY-MM-DD HHMM} {NN}.{ext}` (「3」). `nn` is 1-based. */
-export function attachmentPath(folder: string, entryName: string, nn: number, ext: string): string {
-	const date = entryName.slice(0, 10);
-	return `${diaryRoot(folder)}/${ATTACH_REL}/${date.slice(0, 7)}/${entryName.replace(/-\d+$/, "")} ${pad2(nn)}.${ext.toLowerCase().replace(/^\./, "")}`;
-}
-
 /** The attachment folder of an entry's month. */
 export function attachmentFolderOf(folder: string, entryName: string): string {
 	return `${diaryRoot(folder)}/${ATTACH_REL}/${entryName.slice(0, 7)}`;
-}
-
-/** Next free `NN` for an entry's attachments (names already in the month folder). */
-export function nextAttachmentNo(entryName: string, existing: Iterable<string>): number {
-	const stem = entryName.replace(/-\d+$/, "");
-	let max = 0;
-	for (const n of existing) {
-		const m = new RegExp(`^${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} (\\d{2})\\.`).exec(n);
-		if (m) max = Math.max(max, +m[1]);
-	}
-	return max + 1;
 }
 
 /** Attachments that belong to an entry: the named ones (`{name} NN.*`) and every image it embeds under 첨부. */
@@ -140,7 +123,7 @@ export interface DiaryEntry {
 	body: string;
 	/** Up to two lines of body text (no H1, embeds, comments, markup). */
 	preview: string;
-	/** Vault path of the first embedded image, or "". */
+	/** Vault path (or `s3://` link) of the first embedded image, or "". */
 	firstImage: string;
 	/** Characters of body text (without the H1 line). */
 	chars: number;
@@ -532,9 +515,8 @@ export function wikilink(path: string, section = ""): string {
 	return `[[${p}${section ? `#${section}` : ""}]]`;
 }
 
-/** Insert `![[path]]` at a cursor position of an editor text (its own line). */
-export function insertEmbed(text: string, pos: number, path: string): { text: string; pos: number } {
-	const embed = `![[${path}]]`;
+/** Insert an embed (`![[…]]`, `![…](…)`) at a cursor position of an editor text (its own line). */
+export function insertEmbed(text: string, pos: number, embed: string): { text: string; pos: number } {
 	const before = text.slice(0, pos);
 	const after = text.slice(pos);
 	const lead = before && !before.endsWith("\n") ? "\n" : "";
