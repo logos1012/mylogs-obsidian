@@ -58,6 +58,8 @@ const PREFS = "mylogs-morning";
 /** Fewer seconds than this in a 2부 step is not doing it. */
 const SHORT = 60;
 const SAVE_EVERY = 60;
+/** Room left under 「물어보기」, above the foot of the stage. */
+const ASK_GAP = 14;
 
 type Page = "start" | "step" | "report" | "paste";
 type Slide = (el: HTMLElement) => void;
@@ -99,6 +101,7 @@ export class MorningOverlay {
 	/** 2부: the clock of the step runs. */
 	private running = false;
 	private rang = false;
+	private sized: ResizeObserver | null = null;
 	/** 「처음부터 다시 보기」: the steps of today shown once more; the record and the clock stay as they are. */
 	private again = false;
 	private last = Date.now();
@@ -156,6 +159,9 @@ export class MorningOverlay {
 		this.root.createDiv({ cls: "mlmo-shade" });
 		this.top = this.root.createDiv({ cls: "mlmo-top" });
 		this.stage = this.root.createDiv({ cls: "mlmo-stage" });
+		this.stage.addEventListener("scroll", () => this.fitAsk(), { passive: true });
+		this.sized = new ResizeObserver(() => this.fitAsk());
+		this.sized.observe(this.stage);
 		this.foot = this.root.createDiv({ cls: "mlmo-foot" });
 		this.live = this.root.createDiv({ cls: "mlmo-live", attr: { "aria-live": "polite" } });
 		this.root.addEventListener("keydown", (e) => this.onKey(e));
@@ -470,6 +476,9 @@ export class MorningOverlay {
 			slides[this.slide](el);
 		}
 		this.stage.scrollTop = top;
+		this.fitAsk();
+		// the heading settles a moment later, when its font is in
+		window.setTimeout(() => !this.closed && this.fitAsk(), 350);
 		this.renderFoot();
 		this.paintClock();
 		const h = el.querySelector<HTMLElement>("h1");
@@ -479,6 +488,26 @@ export class MorningOverlay {
 			const plan = this.plan();
 			this.say(`${T.stepCount(plan.findIndex((s) => s.id === this.step) + 1, plan.length)}, ${T.steps[this.step!]}`);
 		}
+	}
+
+	/**
+	 * 「물어보기」 beside an article reaches down to the foot of the stage: as the article scrolls and
+	 * the panel sticks to the top, the room the heading left is given to it.
+	 */
+	private fitAsk(): void {
+		const el = this.stage.querySelector<HTMLElement>(".mlmo-ask");
+		const cols = el?.parentElement;
+		if (!el || !cols) return;
+		if (this.doc.defaultView?.getComputedStyle(el).position !== "sticky") {
+			// one column: the panel is as long as its talk
+			el.style.height = el.style.maxHeight = "";
+			return;
+		}
+		const stage = this.stage.getBoundingClientRect();
+		// stuck, the panel sits under the padding of the stage
+		const stuck = stage.top + (parseFloat(this.doc.defaultView?.getComputedStyle(this.stage).paddingTop ?? "") || 0);
+		const h = `${Math.max(260, Math.round(stage.bottom - Math.max(cols.getBoundingClientRect().top, stuck) - ASK_GAP))}px`;
+		if (el.style.height !== h) el.style.height = el.style.maxHeight = h;
 	}
 
 	private say(text: string): void {
@@ -1122,6 +1151,7 @@ export class MorningOverlay {
 		this.keepTime();
 		this.news.ask.close();
 		this.closed = true;
+		this.sized?.disconnect();
 		window.clearInterval(this.timer);
 		this.takeKeys(false);
 		this.music.stop();
