@@ -201,13 +201,19 @@ export class MediaView extends ItemView {
 		this.body();
 	}
 
+	/** The files of the side now shown: the numbers in the bar must match what a click brings. */
+	private ofSide(): MediaFile[] {
+		return filterMedia(this.files, { ...NO_FILTER, side: this.plugin.settings.sideMode }, new Date());
+	}
+
 	private bar(): void {
+		const files = this.ofSide();
 		const el = this.barEl;
 		const back = (el.ownerDocument.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-at]")?.dataset.at;
 		el.empty();
 		const f = this.filter;
 		const kinds = el.createDiv({ cls: "mlm-chips", attr: { role: "group", "aria-label": M.kindLabel } });
-		const count = (k: Kind) => this.files.filter((x) => x.kind === k).length;
+		const count = (k: Kind) => files.filter((x) => x.kind === k).length;
 		for (const k of ["", "photo", "video", "audio", "doc"] as const) {
 			// sound is rare: shown when there is some
 			if (k === "audio" && !count(k) && f.kind !== k) continue;
@@ -223,13 +229,13 @@ export class MediaView extends ItemView {
 			s.toggleClass("is-set", !!value);
 			s.addEventListener("change", () => set(s.value));
 		};
-		const owners = ownersOf(this.files).map(({ id, owner, count: n }): [string, string] => [id, `${owner.type === "none" ? M.noOwner : owner.name} (${n})`]);
+		const owners = ownersOf(files).map(({ id, owner, count: n }): [string, string] => [id, `${owner.type === "none" ? M.noOwner : owner.name} (${n})`]);
 		select("owner", M.ownerLabel, f.owner, [["", M.allOwners], ...owners], (owner) => this.choose({ owner }));
 		select("seen", M.seenLabel, f.visibility, [["", M.seenAll], ["public", M.open], ["private", M.closed]], (v) => this.choose({ visibility: v as MediaFilter["visibility"] }));
-		select("period", M.periodLabel, f.period, [["", M.allPeriods], ["7", M.lastDays(7)], ["30", M.lastDays(30)], ...monthsOf(this.files).map((m): [string, string] => [m, M.month(m)])], (period) => this.choose({ period }));
+		select("period", M.periodLabel, f.period, [["", M.allPeriods], ["7", M.lastDays(7)], ["30", M.lastDays(30)], ...monthsOf(files).map((m): [string, string] => [m, M.month(m)])], (period) => this.choose({ period }));
 		const un = el.createEl("button", { cls: "mlm-unused", attr: { type: "button", "aria-pressed": String(f.unused), "data-at": "unused" } });
 		setIcon(un.createSpan({ cls: "mlm-ico" }), "unlink");
-		const n = this.files.filter((x) => x.use === "unused").length;
+		const n = files.filter((x) => x.use === "unused").length;
 		un.createSpan({ text: n ? `${M.unused} ${n}` : M.unused });
 		tip(un, M.unusedHelp);
 		un.addEventListener("click", () => this.choose({ unused: !f.unused }));

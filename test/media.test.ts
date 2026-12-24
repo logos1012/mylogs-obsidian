@@ -186,8 +186,10 @@ test("choosing: words, kind, owner, side, visibility, date, unused", () => {
 	assert.deepEqual(names({ query: "CLIP" }), ["clip.mp4"]);
 	assert.deepEqual(names({ kind: "video" }), ["clip.mp4"]);
 	assert.deepEqual(names({ owner: "project:독서 모임" }), ["계획.pdf"]);
-	assert.deepEqual(names({ side: "회사" }), ["계획.pdf"]);
+	// the two public files have no known owner: shown on both sides
+	assert.equal(names({ side: "회사" }).length, 3);
 	assert.equal(names({ side: "개인" }).length, 2);
+	assert.ok(!names({ side: "개인" }).includes("계획.pdf"));
 	assert.deepEqual(names({ visibility: "private" }), ["계획.pdf"]);
 	assert.deepEqual(names({ period: "7" }), ["계획.pdf"]);
 	assert.equal(names({ period: "2026-11" }).length, 2);
@@ -200,4 +202,12 @@ test("the copied link is never a temporary address", () => {
 	const pub = (k: string) => HOST + k;
 	assert.equal(linkOf({ open: true, key: "artifacts/studio/a.png" }, "mybucket", pub), `${HOST}artifacts/studio/a.png`);
 	assert.equal(linkOf({ open: false, key: "private/projects/P-1/가 (1).png" }, "mybucket", pub), "s3://mybucket/private/projects/P-1/가%20%281%29.png");
+});
+
+test("side: a file with no known owner shows on both sides, a known one only on its own", () => {
+	const f = (side: string) => ({ key: "k", name: "n", summary: "", kind: "photo", visibility: "public", modified: "2026-12-01", use: "unused", owner: { type: "none", name: "", side } }) as never;
+	const now = new Date("2026-12-24");
+	assert.equal(filterMedia([f("")], { ...NO_FILTER, side: "회사" }, now).length, 1);
+	assert.equal(filterMedia([f("")], { ...NO_FILTER, side: "개인" }, now).length, 1);
+	assert.equal(filterMedia([f("개인")], { ...NO_FILTER, side: "회사" }, now).length, 0);
 });

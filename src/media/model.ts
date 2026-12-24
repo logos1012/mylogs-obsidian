@@ -508,7 +508,8 @@ export function filterMedia(files: MediaFile[], f: MediaFilter, now: Date): Medi
 		if (f.kind && x.kind !== f.kind) return false;
 		if (f.owner && ownerId(x.owner) !== f.owner) return false;
 		// no mark is 개인, as everywhere in MyLogs
-		if (!shows(x.owner.side || "개인", f.side)) return false;
+		// a file whose owner is not known is shown on both sides: hiding it would lose it
+		if (x.owner.side && !shows(x.owner.side, f.side)) return false;
 		if (f.visibility && x.open !== (f.visibility === "public")) return false;
 		const day = dayOf(x.modified);
 		if (f.period && (since ? day < since : !day.startsWith(f.period))) return false;
