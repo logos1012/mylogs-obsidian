@@ -147,10 +147,9 @@ export class StudyView extends ItemView {
 			},
 			engine: this.engine,
 			prefs: {
-				get: (k) => (k === "tipClosed" ? (plugin.settings.studyTipClosed ? "1" : undefined) : k === "lastNotebook" ? plugin.settings.studyLast || undefined : k === "ui" ? plugin.settings.studyUi || undefined : k === "lastSource" ? plugin.settings.studyLastSource || undefined : undefined),
+				get: (k) => (k === "tipClosed" ? (plugin.settings.studyTipClosed ? "1" : undefined) : k === "ui" ? plugin.settings.studyUi || undefined : k === "lastSource" ? plugin.settings.studyLastSource || undefined : undefined),
 				set: (k, v) => {
 					if (k === "tipClosed") plugin.settings.studyTipClosed = v === "1";
-					else if (k === "lastNotebook") plugin.settings.studyLast = v;
 					else if (k === "ui") plugin.settings.studyUi = v;
 					else if (k === "lastSource") plugin.settings.studyLastSource = v;
 					void plugin.saveSettingsQuiet();

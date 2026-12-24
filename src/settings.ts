@@ -60,8 +60,7 @@ export interface MyLogsSettings {
 	shelfPath: string;
 	/** Study folder: notebooks `<folder>/<노트북>/` (소스 `01 자료/`, 지식 체계도 `00 지식 체계도.md`). */
 	studyPath: string;
-	/** Study: the notebook open last, and whether the 「글을 드래그해 보세요」 tip was closed. */
-	studyLast: string;
+	/** Study: whether the 「글을 드래그해 보세요」 tip was closed. */
 	studyTipClosed: boolean;
 	/** Study: sizes the user dragged (JSON) and the source opened last. */
 	studyUi: string;
@@ -190,7 +189,6 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	diaryMaterialCollapsed: false,
 	shelfPath: "07 Shelf",
 	studyPath: "13 Study",
-	studyLast: "",
 	studyTipClosed: false,
 	studyUi: "",
 	studyLastSource: "",

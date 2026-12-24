@@ -182,9 +182,8 @@ export class StudyController {
 			else if (hasModal()) closeTopModal();
 		});
 		await this.refreshNotebooks();
-		const last = this.host.prefs.get("lastNotebook");
-		if (last && this.s.notebooks.some((n) => n.path === last)) await this.openNotebook(last);
-		else this.render();
+		// Always the notebook list: Study does not reopen the last notebook by itself.
+		this.render();
 	}
 
 	unmount(): void {
@@ -322,7 +321,6 @@ export class StudyController {
 		this.s.doc = null;
 		this.s.chat = [];
 		this.s.ctx = null;
-		this.host.prefs.set("lastNotebook", "");
 		await this.refreshNotebooks();
 		this.render();
 	}
@@ -344,7 +342,6 @@ export class StudyController {
 		this.s.chat = [];
 		this.s.ctx = null;
 		this.s.scope = "this";
-		this.host.prefs.set("lastNotebook", path);
 		this.host.engine?.reset();
 		const all = sourcesIn(nb.tree);
 		const last = this.host.prefs.get("lastSource");
