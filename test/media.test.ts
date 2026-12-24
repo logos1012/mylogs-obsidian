@@ -218,3 +218,15 @@ test("side: a file with no known owner shows on both sides, a known one only on 
 	assert.equal(filterMedia([f("")], { ...NO_FILTER, side: "개인" }, now).length, 1);
 	assert.equal(filterMedia([f("개인")], { ...NO_FILTER, side: "회사" }, now).length, 0);
 });
+
+test("the daily backgrounds are one row of the plugin; a news picture is judged by its notes", () => {
+	const days = ["0101", "1223", "1224"].map((d) => `private/projects/morning/day/${d}.jpg`);
+	const news = "private/projects/news/2026/2026-12-24-1.jpg";
+	const files = make(lists([], [...days, "private/projects/morning/room-1.jpg", news]), { "a.md": `파일: s3://mybucket/${news}` });
+	assert.equal(files.length, 3);
+	const set = files.find((f) => f.many)!;
+	assert.deepEqual([set.many, set.name, set.size, set.use, set.key, set.owner.name], [3, "날마다 바뀌는 배경 3장", 3000, "plugin", days[2], "아침 시작"]);
+	const pic = files.find((f) => f.key === news)!;
+	assert.deepEqual([pic.owner.name, pic.use], ["뉴스 그림", "used"]);
+	assert.equal(make(lists([], [news]))[0].use, "unused");
+});

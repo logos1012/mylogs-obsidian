@@ -1,9 +1,10 @@
 /** 「아침 시작」의 모양. Put in when the screen opens, taken out when it closes (`./overlay.ts`). */
 
 import { SANS, SERIF } from "../book/style.ts";
+import { NEWS_CSS } from "./style-news.ts";
 
 export const MORNING_CSS = `
-.mlmo { --cream: #f8efdf; --cream-2: rgba(248, 239, 223, .8); --cream-3: rgba(248, 239, 223, .66); --honey: #f0bd62; --line: rgba(248, 239, 223, .2); --panel: rgba(28, 20, 15, .5);
+.mlmo { --veil: .78; --cream: #f8efdf; --cream-2: rgba(248, 239, 223, .8); --cream-3: rgba(248, 239, 223, .66); --honey: #f0bd62; --line: rgba(248, 239, 223, .2); --panel: rgba(28, 20, 15, .5);
 	position: fixed; inset: 0; z-index: calc(var(--layer-modal, 50) - 2); overflow: hidden; display: flex; flex-direction: column; background: #241a16; color: var(--cream); color-scheme: dark; font-family: ${SANS}; font-size: 18px; line-height: 1.7; word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; -webkit-app-region: no-drag; animation: mlmo-in .5s ease both; }
 .mlmo * { box-sizing: border-box; }
 .mlmo[hidden] { display: none; }
@@ -16,7 +17,8 @@ export const MORNING_CSS = `
 .mlmo-bg[data-room="3"] { background-image: radial-gradient(120% 90% at 12% 35%, #c58a4c 0, #644430 45%, #2d201a 100%); }
 .mlmo-bg[data-room="4"] { background-image: radial-gradient(120% 90% at 12% 35%, #b99a74 0, #67523f 45%, #30251e 100%); }
 .mlmo-bg[data-room="5"] { background-image: radial-gradient(120% 90% at 12% 35%, #d0b48a 0, #755f49 45%, #372b22 100%); }
-.mlmo-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 0, rgba(24, 16, 12, .08) 28%, rgba(24, 16, 12, .72) 45%, rgba(24, 16, 12, .76) 100%), linear-gradient(0deg, rgba(24, 16, 12, .34), transparent 20%, transparent 86%, rgba(24, 16, 12, .3)); }
+.mlmo-bg[data-room="day"] { background-position: center; background-color: #372b22; }
+.mlmo-shade { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 0, rgba(24, 16, 12, .08) 24%, rgba(24, 16, 12, calc(var(--veil) - .02)) 43%, rgba(24, 16, 12, var(--veil)) 100%), linear-gradient(0deg, rgba(24, 16, 12, .34), transparent 20%, transparent 86%, rgba(24, 16, 12, .3)); }
 
 .mlmo button { all: unset; box-sizing: border-box; cursor: pointer; font-family: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
 .mlmo button:focus-visible, .mlmo input:focus-visible, .mlmo textarea:focus-visible, .mlmo-bar button:focus-visible { outline: 2px solid var(--honey); outline-offset: 3px; }
@@ -126,7 +128,7 @@ export const MORNING_CSS = `
 .mlmo-bar button.is-ic { padding: 8px 11px; }
 
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
-	.mlmo-shade { background: linear-gradient(0deg, rgba(24, 16, 12, .86), rgba(24, 16, 12, .74)); }
+	.mlmo-shade, .mlmo.is-wide .mlmo-shade { background: rgba(24, 16, 12, max(var(--veil), .74)); }
 	.mlmo-bg { background-position: 22% center; }
 	.mlmo-top { padding: calc(18px + env(safe-area-inset-top)) 28px 0; }
 	.mlmo-stage { padding: 20px 28px; }
@@ -160,7 +162,7 @@ export const MORNING_CSS = `
 	.mlmo, .mlmo-bar, .mlmo-slide, .mlmo-bg { animation: none; }
 	.mlmo-bg { transition: none; }
 }
-`;
+${NEWS_CSS}`;
 
 /** 설정 안의 줄 (the settings tab is not the overlay). */
 export const SETTINGS_CSS = `

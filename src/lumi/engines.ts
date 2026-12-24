@@ -55,7 +55,11 @@ export interface RunOptions {
 	/** Also allow web search / fetch (글 증폭 「근거 찾아 줘」 only). */
 	allowWeb?: boolean;
 	/** No tools, no settings, no session (see the top). `tools`, `resume`, `vaultPath` and `allowWeb` are not used. */
-	plain?: { image?: { data: ArrayBuffer; mime: string; ext: string } };
+	plain?: {
+		image?: { data: ArrayBuffer; mime: string; ext: string };
+		/** Someone is reading along: stream the answer, with the model chosen in settings and not the small one. */
+		chat?: boolean;
+	};
 }
 
 const READ_TOOLS = ["Read", "Glob", "Grep"];
@@ -249,6 +253,7 @@ async function* plainClaude(prompt: string, exe: string, o: RunOptions): AsyncGe
 				plugins: [],
 				persistSession: false,
 				maxTurns: 1,
+				includePartialMessages: !!o.plain?.chat,
 				thinking: { type: "disabled" },
 				permissionMode: "dontAsk",
 				canUseTool: async () => ({ behavior: "deny", message: "도구는 쓸 수 없어요." }),
@@ -258,6 +263,10 @@ async function* plainClaude(prompt: string, exe: string, o: RunOptions): AsyncGe
 		for await (const m of q) {
 			if (m.type === "system" && m.subtype === "init" && (m.tools.length || m.mcp_servers.length)) throw new Error(TOOL_USED);
 			if (m.type === "assistant" && (m.message.content as { type: string }[]).some((b) => b.type === "tool_use")) throw new Error(TOOL_USED);
+			if (m.type === "stream_event") {
+				const ev = m.event as { type: string; delta?: { type: string; text?: string } };
+				if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) yield { type: "delta", text: ev.delta.text };
+			}
 			if (m.type !== "result") continue;
 			if (m.subtype === "success" && !m.is_error) yield { type: "text", text: m.result };
 			else yield { type: "error", message: "답을 끝까지 만들지 못했어요. 다시 물어봐 주세요." };
@@ -277,6 +286,12 @@ type CodexModel = Record<string, unknown> & { slug: string };
 export function lightCodexModel(models: CodexModel[], preferred: string): CodexModel | null {
 	const shown = models.filter((m) => m.visibility !== "hide").sort((a, b) => Number(a.priority ?? 99) - Number(b.priority ?? 99));
 	return shown.find((m) => /\b(fast|affordable|small)\b/i.test(String(m.description ?? "")) || /-(mini|nano|luna)\b/.test(m.slug)) ?? shown.find((m) => m.slug === preferred) ?? shown[0] ?? null;
+}
+
+/** The model of the settings; Codex's own first one when none is set or it is gone. */
+export function chosenCodexModel(models: CodexModel[], preferred: string): CodexModel | null {
+	const shown = models.filter((m) => m.visibility !== "hide").sort((a, b) => Number(a.priority ?? 99) - Number(b.priority ?? 99));
+	return models.find((m) => m.slug === preferred) ?? shown[0] ?? null;
 }
 
 /**
@@ -314,7 +329,7 @@ export function plainCodexArgs(dir: string, model: string, image: string | null)
 
 /** Started here and not through the SDK, which has no way to leave out the user's config or the session file. */
 async function* plainCodex(prompt: string, exe: string, o: RunOptions): AsyncGenerator<LumiEvent> {
-	const model = lightCodexModel(codexModels() as CodexModel[], o.model);
+	const model = (o.plain?.chat ? chosenCodexModel : lightCodexModel)(codexModels() as CodexModel[], o.model);
 	if (!model) throw new Error("Codex 모델 목록이 없어요. Codex를 한 번 열어 주세요.");
 	const dir = mkdtempSync(join(tmpdir(), "mylogs-ai-"));
 	let child: ReturnType<typeof spawn> | null = null;
@@ -336,7 +351,7 @@ async function* plainCodex(prompt: string, exe: string, o: RunOptions): AsyncGen
 			if (!line.startsWith("{")) continue;
 			const e = JSON.parse(line) as { type: string; item?: { type: string; text?: string } };
 			if (e.item && !["agent_message", "reasoning", "error"].includes(e.item.type)) throw new Error(TOOL_USED);
-			if (e.type === "item.completed" && e.item?.type === "agent_message") yield { type: "text", text: e.item.text ?? "" };
+			if ((e.type === "item.completed" || (o.plain?.chat && e.type === "item.updated")) && e.item?.type === "agent_message") yield { type: "text", text: e.item.text ?? "" };
 			else if (e.type === "turn.failed") throw new Error("Codex가 답하지 못했어요.");
 		}
 		await ended;

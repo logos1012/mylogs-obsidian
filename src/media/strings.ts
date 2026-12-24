@@ -61,6 +61,8 @@ const ko = {
 	copyFailed: "복사하지 못했어요.",
 	openOut: "브라우저로 열기",
 	size: "크기",
+	set: "묶음",
+	setOf: (n: number) => `${n}장을 한 줄로 묶었어요. 보이는 것은 오늘 그림이에요.`,
 	date: "올린 날",
 	owner: "주인",
 	side: "구분",

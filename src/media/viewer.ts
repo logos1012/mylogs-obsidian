@@ -122,7 +122,7 @@ export class MediaViewer extends Modal {
 		const seenAs = f.viewKey === f.key ? f.kind : /\.jpe?g$/i.test(f.viewKey) ? "photo" : f.kind;
 		if (seenAs === "doc") return this.say(el, f, "");
 		if (seenAs === "photo" && !canDraw(f.viewKey)) return this.say(el, f, M.noDraw);
-		if (seenAs === "photo" && !f.open && f.viewKey === f.key && f.size > THUMB_BYTES) return this.say(el, f, M.tooBig);
+		if (seenAs === "photo" && !f.open && f.viewKey === f.key && !f.many && f.size > THUMB_BYTES) return this.say(el, f, M.tooBig);
 		el.createDiv({ cls: "mlm-wait", text: M.reading, attr: { role: "status" } });
 		try {
 			if (seenAs === "photo") {
@@ -171,6 +171,7 @@ export class MediaViewer extends Modal {
 		row(M.summary, f.ai);
 		row(M.owner, [M.ownerTypes[f.owner.type], f.owner.name].filter((x, i, a) => x && a.indexOf(x) === i).join(" · "));
 		row(M.side, f.owner.side);
+		if (f.many) row(M.set, M.setOf(f.many));
 		row(M.date, dayOf(f.modified));
 		row(M.size, sizeLabel(f.size));
 

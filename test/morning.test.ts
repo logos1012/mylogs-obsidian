@@ -5,7 +5,7 @@ import { loopRange } from "../src/morning/audio.ts";
 import { briefNote, josa, type Morning, mustPicks, sameBrief, speak, timeWord, todaySentences } from "../src/morning/brief.ts";
 import { collectSchedule, type Schedule } from "../src/morning/collect.ts";
 import { autoStart, DEFAULT_MORNING, elapsed, mergeMorning, type MorningDay, moveStep, nextStep, planOf, pruneDays, resumeAt, secondsLeft, totalMinutes } from "../src/morning/model.ts";
-import { aiPath, maeilPath, newsDate, parseAiNews, parseMaeil, pickNews } from "../src/morning/news.ts";
+import { aiPath, maeilPath, type News, newsDate, NO_NEWS, parseAiNews, parseMaeil, pickNews } from "../src/morning/news.ts";
 import { PAD_HEADING, recordLines, withRecord } from "../src/morning/record.ts";
 import { canRecord, dateIn, isEmpty, mergeResult, parseResult } from "../src/morning/result.ts";
 
@@ -77,6 +77,9 @@ test("it comes up by itself once a day, after the hour, never over someone writi
 
 // ───────── 뉴스 ─────────
 
+/** What the voice briefing uses. */
+const brief = (n: News) => ({ lead: n.lead, items: n.items.map(({ title, text }) => ({ title, text })) });
+
 test("news: only today's file is today's; Sunday has no paper", () => {
 	assert.equal(newsDate("07 S", maeilPath("07 S", "2026-12-24"), "maeil"), "2026-12-24");
 	assert.equal(newsDate("07 S", aiPath("07 S", "2026-12-24"), "ainews"), "2026-12-24");
@@ -89,16 +92,16 @@ test("news: only today's file is today's; Sunday has no paper", () => {
 
 test("매일경제: the front page at a glance and the gist of each story", () => {
 	const n = parseMaeil("---\ntype: raw\n---\n# 매일경제 A1 2026-01-05\n\n## 오늘 1면 한눈에\n\n오늘은 **두 이야기**입니다 (A1·A5).\n\n## 기사 01. 첫 기사\n### 오늘 무슨 일이 있었나 (요지)\n\n첫 요지입니다.\n\n### 왜 중요한가\n\n다른 말\n\n## 기사 02. 둘째 … 기사\n### 오늘 무슨 일이 있었나 (요지)\n[[위키/둘|둘째]] 요지입니다.\n");
-	assert.deepEqual(n, { lead: ["오늘은 두 이야기입니다."], items: [{ title: "첫 기사", text: "첫 요지입니다." }, { title: "둘째 … 기사", text: "둘째 요지입니다." }] });
+	assert.deepEqual(brief(n), { lead: ["오늘은 두 이야기입니다."], items: [{ title: "첫 기사", text: "첫 요지입니다." }, { title: "둘째 … 기사", text: "둘째 요지입니다." }] });
 });
 
 test("AI 뉴스: 한눈에 and 오늘의 셋, without the reading link", () => {
 	const n = parseAiNews("# AI 뉴스 브리핑\n\n## 오늘 한눈에\n- 하나\n- 둘\n- 읽는 판: [판](http://example.com)\n\n## 오늘의 셋\n1. **첫 소식 — 설명**\n   - **무슨 일**: 일이 있었다.\n   - **배경**: 배경\n2. **둘째**\n   - **무슨 일**: 또 있었다.\n\n## 다른 칸\n1. 아님\n");
-	assert.deepEqual(n, { lead: ["하나", "둘"], items: [{ title: "첫 소식 — 설명", text: "일이 있었다." }, { title: "둘째", text: "또 있었다." }] });
+	assert.deepEqual(brief(n), { lead: ["하나", "둘"], items: [{ title: "첫 소식 — 설명", text: "일이 있었다." }, { title: "둘째", text: "또 있었다." }] });
 });
 
 test("news notes without the parts we look for give nothing, not an error", () => {
-	for (const f of [parseMaeil, parseAiNews]) assert.deepEqual(f("# 제목뿐\n"), { lead: [], items: [] });
+	for (const f of [parseMaeil, parseAiNews]) assert.deepEqual(f("# 제목뿐\n"), NO_NEWS);
 });
 
 // ───────── 문장 ─────────
@@ -123,7 +126,7 @@ test("endings fit the last letter; times and marks read well aloud", () => {
 // ───────── 오늘 브리핑.md ─────────
 
 const morning = (date: string, o: Partial<Morning> = {}): Morning => {
-	const news = { state: "today" as const, date, path: `신문 ${date}.md`, news: { lead: ["첫 소식"], items: [{ title: "기사", text: "내용입니다." }] } };
+	const news = { state: "today" as const, date, path: `신문 ${date}.md`, news: parseMaeil("## 오늘 1면 한눈에\n\n첫 소식\n\n## 기사 01. 기사\n### 요지\n\n내용입니다.\n\n```news-chart\n모양: 막대\n제목: 보기 차트\n단위: 개\n출처: 어디\n- 가 | 11\n- 나 | 22\n```\n") };
 	return { date, vision: { flywheel: "", cards: [{ title: "바다", image: "", text: "바다를 걷는다" }], affirmation: "" }, goals: [], schedule: NONE, maeil: news, ainews: news, ...o };
 };
 const SRC = { vision: "V.md", goals: "", desk: "D.md", pad: "", inbox: [], book: "B.md", english: "", studio: "" };
@@ -135,11 +138,12 @@ test("오늘 브리핑.md: numbered steps, one question each, no table or link",
 	assert.match(t, /날짜: 2026년 12월 23일 수요일\n만든 시각: 오전 8시 3분/);
 	assert.match(t, /## 8\. 글쓰기[\s\S]*자세한 내용: B\.md/);
 	assert.equal(t.match(/^물어볼 것: /gm)?.length, 8);
-	assert.ok(!/\||https?:|\[\[/.test(t));
+	assert.ok(!/\||https?:|\[\[|```/.test(t));
+	assert.ok(t.includes("1번 기사. 기사. 내용입니다.") && !/보기 차트|news-chart|22/.test(t), "차트는 음성 브리핑에 안 들어간다");
 });
 
 test("오늘 브리핑.md: late news is said to be late and its old content stays out", () => {
-	const old = { state: "late" as const, date: "2026-12-23", path: "어제.md", news: { lead: ["어제 소식"], items: [{ title: "어제 기사", text: "어제" }] } };
+	const old = { state: "late" as const, date: "2026-12-23", path: "어제.md", news: { ...NO_NEWS, lead: ["어제 소식"], items: parseMaeil("## 기사 01. 어제 기사\n### 요지\n\n어제\n").items } };
 	const t = note("2026-12-24", { m: { maeil: old } });
 	assert.match(t, /오늘 매일경제가 아직 안 왔어요\.[\s\S]*12월 23일 수요일 것이에요\. 오늘 소식이 아니에요\./);
 	assert.ok(!t.includes("어제 소식") && !t.includes("어제 기사"));

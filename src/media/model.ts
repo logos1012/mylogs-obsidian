@@ -225,6 +225,12 @@ export const DIARY_NAME = "일기";
 /** 「아침 시작」's pictures and music (`../morning/media.ts`): used by the plugin itself, so no note links to them. */
 export const MORNING_PREFIX = "private/projects/morning/";
 export const MORNING_NAME = "아침 시작";
+/** One picture for each day of the year (`0101.jpg` … `1231.jpg`): one row in the list, not 365. */
+export const MORNING_DAYS = `${MORNING_PREFIX}day/`;
+export const DAYS_NAME = "날마다 바뀌는 배경";
+/** Pictures that go with the news notes (`docs/news-visual-format.md`). The notes link to them, so they are judged like any other file. */
+export const NEWS_PREFIX = "private/projects/news/";
+export const NEWS_NAME = "뉴스 그림";
 
 const under = (path: string, dir: string) => !!dir && path.startsWith(`${dir}/`);
 
@@ -251,6 +257,7 @@ function ownerOfKey(key: string, dirs: Map<string, Place>): Owner {
 	if (key.startsWith(WAKE_PREFIX)) return { type: "wake", name: WAKE_NAME, side: "개인" };
 	if (!key.startsWith(PROJECTS_PREFIX)) return NOBODY;
 	if (key.startsWith(MORNING_PREFIX)) return { type: "plugin", name: MORNING_NAME, side: "" };
+	if (key.startsWith(NEWS_PREFIX)) return { type: "plugin", name: NEWS_NAME, side: "" };
 	const [a, b] = key.slice(PROJECTS_PREFIX.length).split("/");
 	if (a === "diary") return { type: "diary", name: DIARY_NAME, side: "개인" };
 	const p = dirs.get(a === "inbox" ? `inbox/${b}` : a);
@@ -290,6 +297,8 @@ export interface MediaFile {
 	/** The web page it belongs to (its key), or "". */
 	page: string;
 	use: "used" | "unused" | Hold;
+	/** This row stands for so many files. */
+	many?: number;
 }
 
 const PHOTO = /^(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif|tiff?)$/;
@@ -448,7 +457,7 @@ export function buildMedia({ lists, scan, places, now, waiting }: BuildInput): M
 	};
 
 	const byKey = new Map(entries.map((e) => [e.o.key, e]));
-	return entries
+	const files = entries
 		.map((e): MediaFile => {
 			const { o, source, viewKey, thumbKey } = e;
 			const m = said.get(o.key.normalize("NFC"));
@@ -456,8 +465,20 @@ export function buildMedia({ lists, scan, places, now, waiting }: BuildInput): M
 			const u = uses.get(e) ?? [];
 			const ext = extOf(o.key);
 			return { key: o.key, source, open: source === "public", name: m?.name || nameFromKey(o.key), ext, kind: kindOf(ext), size: o.size, modified: o.modified, viewKey, thumbKey, owner: ownerOf(e, byKey.get(page)), ai: m?.ai ?? "", uses: u, page, use: holdOf(e, u, page) };
-		})
+		});
+	return foldDays(files, now)
 		.sort((a, b) => b.modified.localeCompare(a.modified) || a.key.localeCompare(b.key));
+}
+
+/** The daily backgrounds as one row, shown by today's picture. */
+function foldDays(files: MediaFile[], now: Date): MediaFile[] {
+	const days = files.filter((f) => f.key.startsWith(MORNING_DAYS));
+	if (days.length < 2) return files;
+	const today = `${MORNING_DAYS}${pad(now.getMonth() + 1)}${pad(now.getDate())}.`;
+	const face = days.find((f) => f.key.startsWith(today)) ?? days[0];
+	const newest = days.map((f) => f.modified).sort().pop()!;
+	const row: MediaFile = { ...face, name: `${DAYS_NAME} ${days.length}장`, size: days.reduce((n, f) => n + f.size, 0), modified: newest, uses: [], use: "plugin", many: days.length };
+	return [...files.filter((f) => !f.key.startsWith(MORNING_DAYS)), row];
 }
 
 /** The link a person may keep: the plain public address, or `s3://…` (never a temporary address). */

@@ -20,7 +20,7 @@ import { parseVisionBoard, visionPath } from "../vision/model.ts";
 import type { Morning, NewsRead, Sources } from "./brief.ts";
 import { BACK_DAYS, collectGoals, collectSchedule, type PadText, type Schedule } from "./collect.ts";
 import type { StepId } from "./model.ts";
-import { newsDate, type News, parseAiNews, parseMaeil, pickNews } from "./news.ts";
+import { newsDate, type News, NO_NEWS, parseAiNews, parseMaeil, pickNews } from "./news.ts";
 
 export const padPath = (plugin: MyLogsPlugin, date: string) => normalizePath(`${plugin.settings.dailyPadFolder}/${date.slice(0, 4)}/${date}.md`);
 
@@ -51,7 +51,7 @@ async function readNews(plugin: MyLogsPlugin, kind: "maeil" | "ainews", today: s
 	}
 	const at = pickNews([...files.keys()], today, kind);
 	const f = files.get(at.date);
-	const news: News = f ? (kind === "maeil" ? parseMaeil : parseAiNews)(await plugin.app.vault.cachedRead(f)) : { lead: [], items: [] };
+	const news: News = f ? (kind === "maeil" ? parseMaeil : parseAiNews)(await plugin.app.vault.cachedRead(f)) : NO_NEWS;
 	return { ...at, path: f?.path ?? "", news };
 }
 
@@ -68,7 +68,7 @@ async function readSchedule(plugin: MyLogsPlugin, today: string): Promise<Schedu
 
 export async function loadMorning(plugin: MyLogsPlugin, date: string): Promise<Morning> {
 	const failed: StepId[] = [];
-	const none: NewsRead = { state: "late", date: "", path: "", news: { lead: [], items: [] } };
+	const none: NewsRead = { state: "late", date: "", path: "", news: NO_NEWS };
 	const [vision, goals, schedule, maeil, ainews] = await Promise.all([
 		part(["vision"], failed, parseVisionBoard(null), async () => {
 			const f = visionFile(plugin.app, plugin.settings.visionBoardPath);

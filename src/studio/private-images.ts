@@ -212,6 +212,11 @@ export class PrivateImages {
 		}
 	}
 
+	/** Let go of kept pictures this device needs no more. One that waits to be uploaded stays. */
+	async forget(old: (link: string) => boolean): Promise<void> {
+		for (const x of await this.o.store.list()) if (!x.pending && old(x.link)) await this.o.store.drop(x.link);
+	}
+
 	// ── store ──
 
 	/**

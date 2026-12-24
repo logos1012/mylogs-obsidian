@@ -14,6 +14,7 @@ import { cleanFolder, MAIN_SECTION_KEYS } from "../settings.ts";
 import { activateStudio } from "../studio/register.ts";
 import { dailyPadSkeleton } from "../writer.ts";
 import { activateWriting } from "../writing/register.ts";
+import { addAsk, type Ask, type AskDay } from "./ask.ts";
 import { briefNote, sameBrief, timeWord } from "./brief.ts";
 import { bookProject, loadMorning, padPath, sourcesOf } from "./load.ts";
 import { autoStart, dateOf, type MorningDay, planOf, pruneDays, type StepId, WRITING_MS } from "./model.ts";
@@ -86,6 +87,47 @@ export class MorningController implements MorningHost {
 			if (hub) return openBook(p, hub);
 			new Notice(T.noBook);
 			await activateWriting(p);
+		}
+	}
+
+	// ───────── 물어보기 ─────────
+
+	canAsk(): boolean {
+		return this.plugin.lumi.available;
+	}
+	asks(): AskDay {
+		return this.plugin.settings.morningAsks;
+	}
+	keepAsk(date: string, x: Ask): void {
+		this.plugin.settings.morningAsks = addAsk(this.asks(), date, x);
+		void this.plugin.saveSettingsQuiet().catch((e) => {
+			console.error("[MyLogs] 아침 시작", e);
+			new Notice(T.saveFailed);
+		});
+	}
+	/** 루미's engine and model, but with no tools, no session and no vault. */
+	async ask(system: string, prompt: string, on: (text: string) => void, signal: AbortSignal): Promise<void> {
+		const { runLumi } = await import("../lumi/engines.ts");
+		const s = this.plugin.settings;
+		const engine = s.lumiEngine;
+		const claude = engine === "claude";
+		let text = "";
+		for await (const ev of runLumi(prompt, {
+			engine,
+			path: claude ? s.lumiClaudePath : s.lumiCodexPath,
+			model: claude ? s.lumiClaudeModel : s.lumiCodexModel,
+			vaultPath: "",
+			instructions: system,
+			resume: null,
+			signal,
+			tools: { tools: [], call: async () => ({ text: "", isError: true }) },
+			plain: { chat: true },
+		})) {
+			if (signal.aborted) return;
+			if (ev.type === "error") throw new Error(ev.message);
+			if (ev.type !== "delta" && ev.type !== "text") continue;
+			text = ev.type === "delta" ? text + ev.text : ev.text;
+			on(text);
 		}
 	}
 

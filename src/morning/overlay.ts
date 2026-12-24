@@ -13,8 +13,10 @@ import { fontFaces, type FoundFonts } from "../book/style.ts";
 import { MorningMusic } from "./audio.ts";
 import { dateWord, type Morning, mustPicks, type NewsRead, todaySentences } from "./brief.ts";
 import { byTime, type Due, type GoalLine, type Line } from "./collect.ts";
-import { MorningMedia } from "./media.ts";
+import { type Ask, type AskDay, asksOf } from "./ask.ts";
+import { MorningMedia, veilFor } from "./media.ts";
 import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, type SkipWhy, START_ROOM, type StepId, type StepSetting, totalMinutes } from "./model.ts";
+import { NewsDesk } from "./news-view.ts";
 import { recordLines, reportOf, spentWord, whyWord } from "./record.ts";
 import { canRecord, isEmpty, mergeResult, parseResult, type SpokenResult } from "./result.ts";
 import { T } from "./strings.ts";
@@ -31,6 +33,12 @@ export interface MorningHost {
 	openStep(id: StepId): Promise<void>;
 	/** The short record in the Daily Pad: what to say about it. */
 	record(date: string): Promise<string>;
+	/** 「물어보기」: this device can run 루미's engine. */
+	canAsk(): boolean;
+	ask(system: string, prompt: string, on: (text: string) => void, signal: AbortSignal): Promise<void>;
+	/** The questions of a day, kept with their answers. */
+	asks(): AskDay;
+	keepAsk(date: string, x: Ask): void;
 	/** The screen is gone. */
 	closed(): void;
 }
@@ -56,6 +64,13 @@ export class MorningOverlay {
 	private bgs: HTMLElement[] = [];
 	private bgOn = 0;
 	private room: Room | 0 = 0;
+	/** Today's own picture: "" when there is none, and then the rooms take turns. */
+	private readonly dayPicture: Promise<string>;
+	private dayOn = false;
+	private readonly news: NewsDesk;
+	private readAloud = false;
+	/** What is drawn: the same place drawn again keeps its scroll. */
+	private drawn = "";
 	private readonly media: MorningMedia;
 	private readonly music: MorningMusic;
 	private readonly scope = new Scope();
@@ -87,9 +102,31 @@ export class MorningOverlay {
 		this.paintCss();
 		this.media = new MorningMedia(host.plugin.privateImages, host.plugin.settings.studio.s3Bucket.trim());
 		this.music = new MorningMusic((t) => this.media.track(t));
-		const prefs = this.app.loadLocalStorage(PREFS) as { on?: unknown; volume?: unknown } | null;
+		const prefs = this.app.loadLocalStorage(PREFS) as { on?: unknown; volume?: unknown; speak?: unknown } | null;
+		this.readAloud = prefs?.speak === true;
 		if (typeof prefs?.on === "boolean") this.music.on = prefs.on;
 		if (typeof prefs?.volume === "number" && prefs.volume >= 0 && prefs.volume <= 1) this.music.volume = prefs.volume;
+
+		this.dayPicture = this.media.day(date).then(async (url) => (url && (await this.drawable(url)) ? url : ""));
+		this.news = new NewsDesk({
+			goSlide: (n) => {
+				this.slide = n;
+				this.asking = false;
+				this.render();
+			},
+			picture: (link) => this.media.news(link),
+			late: (el, n) => this.lateNews(el, n),
+			canAsk: () => host.canAsk(),
+			asks: (key) => asksOf(host.asks(), date, key),
+			keepAsk: (x) => host.keepAsk(date, x),
+			ask: (system, prompt, on, signal) => host.ask(system, prompt, on, signal),
+			say: (text) => this.say(text),
+			speakOn: () => this.readAloud,
+			setSpeak: (on) => {
+				this.readAloud = on;
+				this.savePrefs();
+			},
+		});
 
 		this.root = this.doc.body.createDiv({ cls: "mlmo", attr: { role: "dialog", "aria-modal": "true", "aria-label": T.title } });
 		for (let i = 0; i < 2; i++) this.bgs.push(this.root.createDiv({ cls: "mlmo-bg", attr: { "aria-hidden": "true" } }));
@@ -103,7 +140,7 @@ export class MorningOverlay {
 		this.timer = window.setInterval(() => this.tick(), 1000);
 		this.render();
 		void this.findFont();
-		void this.media.keep();
+		void this.media.keep(date);
 		void this.refresh();
 	}
 
@@ -142,6 +179,8 @@ export class MorningOverlay {
 		this.data = now;
 		if (was && JSON.stringify(was) === JSON.stringify(now)) return;
 		if (this.page !== "step" || !this.step || PART_OF[this.step] !== 1) return;
+		// a change elsewhere in the vault leaves an article, and a question being typed, alone
+		if (was && (this.step === "maeil" || this.step === "ainews") && (this.news.ask.typing() || (!was.failed?.length && JSON.stringify(was[this.step]) === JSON.stringify(now[this.step])))) return;
 		if (was && this.step === "must" && this.stage.contains(this.doc.activeElement)) return;
 		const focused = this.root.contains(this.doc.activeElement);
 		this.render(focused);
@@ -320,7 +359,7 @@ export class MorningOverlay {
 		const now = Date.now();
 		const sec = elapsed(this.last, now);
 		this.last = now;
-		this.music.hush(!!this.doc.querySelector(".mlwf"));
+		this.music.hush(!!this.doc.querySelector(".mlwf") || this.news.ask.speaking);
 		if (this.page !== "step" || !this.step || !this.running) return;
 		// 1부 counts only while it is looked at
 		if (PART_OF[this.step] === 1 && this.doc.hidden) return;
@@ -362,7 +401,13 @@ export class MorningOverlay {
 	// ───────── drawing ─────────
 
 	private render(focus = true): void {
-		this.paintRoom(this.page === "start" ? START_ROOM : this.page === "report" ? END_ROOM : this.page === "paste" ? this.room || START_ROOM : ROOM_OF[this.step!]);
+		const news = this.page === "step" && (this.step === "maeil" || this.step === "ainews");
+		this.root.toggleClass("is-wide", news);
+		const place = `${this.page}|${this.step}|${this.slide}`;
+		const top = place === this.drawn ? this.stage.scrollTop : 0;
+		if (place !== this.drawn) this.news.ask.hush();
+		this.drawn = place;
+		this.paintBack(this.page === "start" ? START_ROOM : this.page === "report" ? END_ROOM : this.page === "paste" ? this.room || START_ROOM : ROOM_OF[this.step!]);
 		this.renderTop();
 		this.stage.empty();
 		const el = this.stage.createDiv({ cls: "mlmo-slide" });
@@ -375,7 +420,7 @@ export class MorningOverlay {
 			this.slide = Math.min(this.slide, slides.length - 1);
 			slides[this.slide](el);
 		}
-		this.stage.scrollTop = 0;
+		this.stage.scrollTop = top;
 		this.renderFoot();
 		this.paintClock();
 		const h = el.querySelector<HTMLElement>("h1");
@@ -426,7 +471,7 @@ export class MorningOverlay {
 		for (const b of this.doc.querySelectorAll<HTMLElement>(".mlmo-sound")) this.paintSound(b);
 	}
 	private savePrefs(): void {
-		this.app.saveLocalStorage(PREFS, { on: this.music.on, volume: this.music.volume });
+		this.app.saveLocalStorage(PREFS, { on: this.music.on, volume: this.music.volume, speak: this.readAloud });
 	}
 
 	private renderTop(): void {
@@ -484,31 +529,59 @@ export class MorningOverlay {
 		else if (this.spent(this.step) > 0 || this.running) this.button(el, T.finish, () => this.done(), "mlmo-finish", "check");
 	}
 
-	private paintRoom(room: Room): void {
+	private async drawable(url: string): Promise<HTMLImageElement | null> {
+		const img = new Image();
+		img.src = url;
+		return img.decode().then(() => img, () => null);
+	}
+
+	/** Today's picture behind the whole morning; without one, the room that fits the step. */
+	private paintBack(room: Room): void {
+		const first = !this.room;
 		if (room === this.room) return;
 		this.room = room;
-		const next = this.bgs[1 - this.bgOn];
-		next.dataset.room = String(room);
-		next.style.backgroundImage = "";
-		const show = () => {
-			if (this.closed || this.room !== room) return;
-			this.bgs[this.bgOn].removeClass("is-on");
-			next.addClass("is-on");
-			this.bgOn = this.bgs.indexOf(next);
-		};
-		void this.media.room(room).then(async (url) => {
-			if (url) {
-				const img = new Image();
-				img.src = url;
-				// shown once it can be drawn at once; a broken picture leaves the plain warm light
-				if (await img.decode().then(() => true, () => false)) if (this.room === room) next.style.backgroundImage = `url("${url}")`;
-			}
-			show();
-		});
 		// not black while the first one is read
-		if (!this.bgs[this.bgOn].dataset.room) {
+		if (first) {
 			this.bgs[this.bgOn].dataset.room = String(room);
 			this.bgs[this.bgOn].addClass("is-on");
+		}
+		void this.dayPicture.then(async (day) => {
+			if (this.closed || this.dayOn) return;
+			if (day) {
+				this.dayOn = true;
+				this.root.style.setProperty("--veil", String(await this.veil(day)));
+				return this.fade("day", day);
+			}
+			const url = await this.media.room(room);
+			// shown once it can be drawn at once; a broken picture leaves the plain warm light
+			const ok = url && (await this.drawable(url));
+			if (!this.closed && this.room === room) this.fade(String(room), ok ? url : "");
+		});
+	}
+	private fade(name: string, url: string): void {
+		if (this.closed) return;
+		const next = this.bgs[1 - this.bgOn];
+		next.dataset.room = name;
+		next.style.backgroundImage = url ? `url("${url}")` : "";
+		this.bgs[this.bgOn].removeClass("is-on");
+		next.addClass("is-on");
+		this.bgOn = this.bgs.indexOf(next);
+	}
+	/** Dark enough for the brightest parts of this picture, and no darker. */
+	private async veil(url: string): Promise<number> {
+		try {
+			const img = await this.drawable(url);
+			const c = this.doc.createElement("canvas");
+			c.width = 40;
+			c.height = 24;
+			const x = c.getContext("2d", { willReadFrequently: true })!;
+			x.drawImage(img!, 0, 0, 40, 24);
+			const { data } = x.getImageData(0, 0, 40, 24);
+			const light: number[] = [];
+			for (let i = 0; i < data.length; i += 4) light.push(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]);
+			return veilFor(light.sort((a, b) => a - b)[Math.floor(light.length * 0.96)]);
+		} catch {
+			return veilFor(255);
 		}
 	}
 
@@ -575,7 +648,7 @@ export class MorningOverlay {
 				return [(el) => this.drawToday(el, m)];
 			case "maeil":
 			case "ainews":
-				return this.newsSlides(id, m[id]);
+				return this.news.slides(id, m[id]);
 			default:
 				return [(el) => this.drawMust(el, m)];
 		}
@@ -719,34 +792,10 @@ export class MorningOverlay {
 		el.createEl("p", { cls: "mlmo-muted", text: T.calendarNote }).style.marginTop = "22px";
 	}
 
-	private newsSlides(id: "maeil" | "ainews", n: NewsRead): Slide[] {
-		const late = n.state !== "today";
-		const when = n.date ? dateWord(n.date) : "";
-		const kicker = when ? `${T.steps[id]} · ${when}` : T.steps[id];
-		const lead: Slide = (el) => {
-			this.title(el, late ? T.steps[id] : kicker, late ? (n.state === "none" ? T.newsNone : T.newsLate[id]) : `${T.steps[id]} ${T.atAGlance}`, true);
-			if (late) {
-				const box = el.createDiv({ cls: "mlmo-late" });
-				box.createEl("p", { text: when ? T.newsLast(when) : T.newsNever });
-				if (n.state === "late" && this.plan().some((s) => s.id !== id && !this.day.log[s.id])) this.button(box, T.later, () => this.putOff(), "mlmo-later", "clock");
-			}
-			if (n.news.lead.length > 1) {
-				const ul = el.createEl("ul", { cls: "mlmo-rows mlmo-text" });
-				for (const x of n.news.lead) ul.createEl("li").createSpan({ cls: "is-t", text: x });
-			} else for (const x of n.news.lead) el.createEl("p", { cls: "mlmo-text", text: x });
-			// a paper without 한눈에: the headlines
-			if (!n.news.lead.length && n.news.items.length) {
-				const ul = el.createEl("ul", { cls: "mlmo-rows mlmo-text" });
-				for (const x of n.news.items) ul.createEl("li").createSpan({ cls: "is-t", text: x.title });
-			}
-		};
-		return [
-			lead,
-			...n.news.items.map((x, i): Slide => (el) => {
-				this.title(el, `${kicker} · ${i + 1}/${n.news.items.length}`, x.title, true);
-				el.createEl("p", { cls: "mlmo-text", text: x.text });
-			}),
-		];
+	private lateNews(el: HTMLElement, n: NewsRead): void {
+		const box = el.createDiv({ cls: "mlmo-late" });
+		box.createEl("p", { text: n.date ? T.newsLast(dateWord(n.date)) : T.newsNever });
+		if (n.state === "late" && this.plan().some((s) => s.id !== this.step && !this.day.log[s.id])) this.button(box, T.later, () => this.putOff(), "mlmo-later", "clock");
 	}
 
 	private drawMust(el: HTMLElement, m: Morning): void {
@@ -961,7 +1010,7 @@ export class MorningOverlay {
 		} else if (e.key === "ArrowLeft") {
 			e.preventDefault();
 			if (!e.repeat && !this.asking) this.prev();
-		} else if (e.key === "Enter" && at.tagName !== "BUTTON") {
+		} else if (e.key === "Enter" && !/^(BUTTON|A)$/.test(at.tagName)) {
 			e.preventDefault();
 			if (e.repeat || this.asking) return;
 			const open = this.stage.querySelector<HTMLElement>(".mlmo-acts .is-main");
@@ -971,7 +1020,7 @@ export class MorningOverlay {
 	}
 
 	private trap(e: KeyboardEvent): void {
-		const all = [...this.root.querySelectorAll<HTMLElement>("button, input, textarea")].filter((x) => !x.hasAttribute("disabled") && x.offsetParent !== null);
+		const all = [...this.root.querySelectorAll<HTMLElement>("button, input, textarea, a[href]")].filter((x) => !x.hasAttribute("disabled") && x.offsetParent !== null);
 		if (!all.length) return;
 		const at = all.indexOf(this.doc.activeElement as HTMLElement);
 		if (e.shiftKey ? at <= 0 : at === all.length - 1) {
@@ -1016,6 +1065,7 @@ export class MorningOverlay {
 		// a field being typed in saves itself on blur
 		if (this.root.contains(this.doc.activeElement)) (this.doc.activeElement as HTMLElement | null)?.blur();
 		this.keepTime();
+		this.news.ask.close();
 		this.closed = true;
 		window.clearInterval(this.timer);
 		this.takeKeys(false);

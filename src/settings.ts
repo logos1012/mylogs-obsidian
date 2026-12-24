@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type MyLogsPlugin from "./main.ts";
+import { type AskDay, mergeAsks } from "./morning/ask.ts";
 import { DEFAULT_MORNING, mergeMorning, type MorningDay, type MorningSettings } from "./morning/model.ts";
 import { renderMorningSettings } from "./morning/settings.ts";
 import { asSideMode, type SideMode } from "./side.ts";
@@ -137,6 +138,8 @@ export interface MyLogsSettings {
 	morning: MorningSettings;
 	/** 「아침 시작」: what was done, by day; days older than a month are dropped. */
 	morningDays: Record<string, MorningDay>;
+	/** Questions asked about the news of one day, with their answers (`./morning/ask.ts`). */
+	morningAsks: AskDay;
 }
 
 const DEFAULT_HIGGSFIELD = "/opt/homebrew/bin/higgsfield";
@@ -214,6 +217,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	higgsfieldPath: DEFAULT_HIGGSFIELD,
 	morning: DEFAULT_MORNING,
 	morningDays: {},
+	morningAsks: { date: "", list: [] },
 };
 
 export function mergeSettings(saved: unknown): MyLogsSettings {
@@ -237,6 +241,7 @@ export function mergeSettings(saved: unknown): MyLogsSettings {
 		higgsfieldPath: typeof higgsfield === "string" ? higgsfield : DEFAULT_HIGGSFIELD,
 		morning: mergeMorning(s.morning),
 		morningDays: { ...(s.morningDays ?? {}) },
+		morningAsks: mergeAsks(s.morningAsks),
 		myLifeCollapsed: { ...(s.myLifeCollapsed ?? {}) },
 		projectFolderExpanded: { ...(s.projectFolderExpanded ?? {}) },
 	};

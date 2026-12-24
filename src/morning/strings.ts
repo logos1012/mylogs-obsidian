@@ -1,6 +1,7 @@
 /** 「아침 시작」 문구 (계획 「기본 방침」 8: 화면 문구는 번역 파일로). 지금은 한국어 한 벌. */
 
 import type { SkipWhy, StepId } from "./model.ts";
+import type { PartKind } from "./news.ts";
 
 const ko = {
 	title: "아침 시작",
@@ -89,6 +90,37 @@ const ko = {
 	notYet: "아직 오지 않음",
 	noPaper: "신문이 없는 날",
 	atAGlance: "한눈에",
+	newsOdd: "이 노트에서는 기사를 나눠 읽지 못했어요.",
+	also: "그 밖의 핵심",
+	leadAll: "1면 전체 설명",
+	newsRest: "그 밖의 소식",
+	newsParts: { easy: "쉽게 읽기", back: "배경", before: "여기까지 온 과정", why: "왜 중요한가", next: "앞으로 볼 것", seed: "글감 씨앗" } as Record<PartKind, string>,
+	links: (n: number) => `원문과 관련 글 ${n}개`,
+	source: "출처",
+	unit: (u: string) => `단위: ${u}`,
+	notFromZero: "세로축은 0에서 시작하지 않아요.",
+
+	// 물어보기
+	ask: "물어보기",
+	askPlace: "궁금한 것을 적어 주세요",
+	askMore: "이어서 물어보세요",
+	askPick: "이런 것을 물어볼 수 있어요",
+	askSend: "보내기 (Enter)",
+	askStop: "멈추기",
+	askWait: "답을 쓰는 중…",
+	askBusy: "다른 기사 질문에 답하는 중이에요.",
+	askCame: "답이 왔어요",
+	askFailed: "답을 받지 못했어요.",
+	askEmpty: "답이 비어 있어요.",
+	askAgain: "다시 물어보기",
+	askCut: "여기서 멈췄어요.",
+	askDesktop: "질문은 컴퓨터에서 할 수 있어요.",
+	askVoice: "말로 하려면 입력칸을 누르고 Mac의 받아쓰기를 켜세요.",
+	fromNote: "기사에 있는 내용",
+	fromOwn: "AI의 배경지식",
+	speak: "답을 소리로 듣기",
+	speakOn: "답을 소리로 듣기",
+	speakOff: "소리로 듣기 끄기",
 	mustAsk: "오늘 꼭 할 일 하나만 고른다면?",
 	mustHint: "고르거나 직접 적어 주세요",
 	mustPlace: "예: 2장 첫 단락 쓰기",
