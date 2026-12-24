@@ -1,5 +1,6 @@
 /** Read-only workspace projections. The hub and existing links remain the source of truth. */
 import { type Goal, findSectionText, parseFrontmatterText, parseSections } from "../pinboard/model.ts";
+import type { MaterialLine } from "./materials.ts";
 import type { Project } from "./model.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
 
@@ -25,7 +26,23 @@ export function workspaceSections(text: string): { title: string; text: string }
 	const sections = parseSections(parseFrontmatterText(text).body);
 	return ["성공 기준", "현재 상태", "다음 액션", "막힌 점", "목표", "비목표", "주요 결정"].map(title => ({ title, text: findSectionText(sections, title).trim() }));
 }
-export interface WorkspaceFile { path: string; label: string }
+/** 「다음 액션」의 첫 열린 체크박스 (달력 필드와 강조 표시는 뺀다), or "". */
+export function nextAction(text: string): string {
+	const sec = workspaceSections(text).find((s) => s.title === "다음 액션")?.text ?? "";
+	const m = /^\s*[-*+]\s+\[ \]\s+(\S.*)$/m.exec(sec);
+	return m ? m[1].replace(/\s*\([\w-]+::[^)]*\)/g, "").replace(/\*\*/g, "").trim() : "";
+}
+export interface WorkspaceFile {
+	path: string;
+	label: string;
+	/** Not a vault file: a 참고자료 on S3, filed here by its note (`./materials-places.ts`). */
+	material?: MaterialLine;
+}
+/** Filed 참고자료 beside the files of `99 작업실`. A folder only they are in shows too; nothing is made in the vault. */
+export function withMaterials(files: WorkspaceFile[], filed: MaterialLine[]): WorkspaceFile[] {
+	const more = filed.map((m) => ({ path: m.key, label: `${m.folder}/${m.name.replace(/\//g, "∕")}`, material: m }));
+	return [...files, ...more].sort((a, b) => a.label.localeCompare(b.label, "ko"));
+}
 export function workspaceFiles(paths: string[], folder: string, relative: string): WorkspaceFile[] {
 	const prefix = `${folder}/${relative}/`;
 	return paths.filter(p => p.startsWith(prefix) && !p.slice(prefix.length).split("/").some(s => s.startsWith(".")))

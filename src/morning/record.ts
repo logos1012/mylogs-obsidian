@@ -1,0 +1,65 @@
+/**
+ * What a morning leaves behind: the one-page report, and a few lines in the Daily Pad.
+ *
+ * The Daily Pad lines live in a section of their own, `## 아침 시작`. Writing again replaces only that
+ * section; every other line of the page stays as it is. Plain list lines without checkboxes, so no
+ * other screen counts them as 할 일. Off unless the setting is on (04 Daily Pad AGENTS names the
+ * sections of a page).
+ *
+ * Pure module (no Obsidian imports).
+ */
+
+import { type MorningDay, PART_OF, type StepId, type StepLog } from "./model.ts";
+import { T } from "./strings.ts";
+import { getSectionContent, replaceSectionContent, setFrontmatterScalar } from "../writer.ts";
+
+export const PAD_HEADING = "아침 시작";
+
+export function spentWord(sec: number): string {
+	const m = Math.round(sec / 60);
+	if (m < 1) return sec > 0 ? "1분 미만" : "";
+	return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
+}
+export const whyWord = (l: StepLog) => (l.why === "other" && l.note ? l.note : T.whys[l.why ?? "other"]);
+
+export interface Report {
+	done: { id: StepId; log: StepLog }[];
+	skipped: { id: StepId; log: StepLog }[];
+	sec: number;
+	must: string;
+	book: string[];
+}
+export function reportOf(day: MorningDay): Report {
+	const rows = (Object.keys(PART_OF) as StepId[]).flatMap((id) => (day.log[id] ? [{ id, log: day.log[id]! }] : []));
+	return {
+		done: rows.filter((r) => r.log.state === "done"),
+		skipped: rows.filter((r) => r.log.state === "skipped"),
+		sec: rows.reduce((n, r) => n + r.log.sec, 0),
+		must: day.must?.trim() ?? "",
+		book: (day.book ?? []).map((b) => b.trim()).filter(Boolean),
+	};
+}
+
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** The lines of the section (and of 「기록 복사」). */
+export function recordLines(day: MorningDay): string[] {
+	const r = reportOf(day);
+	const took = (l: StepLog) => (spentWord(l.sec) ? ` ${spentWord(l.sec)}` : "");
+	const out: string[] = [];
+	if (r.must) out.push(`- ${T.must}: ${flat(r.must)}`);
+	// 1부 is only seen; what was made is worth its own time
+	if (r.done.length) out.push(`- ${T.done}: ${r.done.map((x) => T.steps[x.id] + (PART_OF[x.id] === 2 ? took(x.log) : "")).join(", ")}${spentWord(r.sec) ? ` (모두 ${spentWord(r.sec)})` : ""}`);
+	if (r.skipped.length) out.push(`- ${T.skipped}: ${r.skipped.map((x) => `${T.steps[x.id]}(${flat(whyWord(x.log))})`).join(", ")}`);
+	if (r.book.length) out.push(`- ${T.book}`, ...r.book.map((b) => `\t- ${flat(b)}`));
+	return out;
+}
+
+/** The page with this morning's section, new or replaced. `text` itself when nothing changes. */
+export function withRecord(text: string, day: MorningDay, today: string): string {
+	const lines = recordLines(day);
+	if (!lines.length) return text;
+	const body = lines.join("\n");
+	if (getSectionContent(text, PAD_HEADING) === body) return text;
+	return setFrontmatterScalar(replaceSectionContent(text, PAD_HEADING, body), "updated", today);
+}

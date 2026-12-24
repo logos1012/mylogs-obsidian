@@ -3,16 +3,26 @@ import { tip } from "../ui/tip.ts";
 import { isStopped, type Project } from "./model.ts";
 import type { Goal } from "../pinboard/model.ts";
 import { type FlywheelElement } from "../flywheel/model.ts";
-import { type WorkspaceFolder, projectGoalLinks, sharedFlywheel, workspaceFiles, workspaceSections, workspaceTree } from "./workspace.ts";
+import { type WorkspaceFile, type WorkspaceFolder, projectGoalLinks, sharedFlywheel, withMaterials, workspaceFiles, workspaceSections, workspaceTree } from "./workspace.ts";
+import { MATERIALS_NOTE } from "./materials.ts";
+import type { MaterialsTree } from "./materials-ui.ts";
 import { getFmList } from "./ops.ts";
 
 export interface WorkspaceHost {
 	app: App; component: Component; goals: Goal[]; elements: FlywheelElement[]; paths: string[]; text: string;
 	back(): void; raw(): void; edit(): void; status(): void; remove(): void;
+	/** More ⋯ items (이미지, 가장 중요한 프로젝트). */
+	menu?(m: Menu): void;
 	/** 「중단하기」 (the 중단 archive flow). */
 	stop?(): void;
 	goal(id: string): void; link(): void; unlink(g: Goal): void; repair(g: Goal): void;
 	file(path: string): void; wheel(e: FlywheelElement): void;
+	/** 「지금 하는 업무」 (업무함의 건과 예비 플랜). */
+	work?(parent: HTMLElement): void;
+	/** 「참고자료」 (S3 비공개 폴더). */
+	materials?(parent: HTMLElement): void;
+	/** 참고자료 that have a place in `99 작업실`. */
+	filed?: MaterialsTree;
 	milestones(parent: HTMLElement): void;
 	schedule?(parent: HTMLElement, calendar?: HTMLElement): void;
 	/** Open folders in 작업 자료, paths relative to the project folder (`99 작업실/10 자료`). */
@@ -50,6 +60,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	iconButton(nav, "more-horizontal", "프로젝트 메뉴", (e) => {
 		const m = new Menu();
 		if (!p.archived) m.addItem((i) => i.setTitle("정보 수정").setIcon("pencil").onClick(h.edit));
+		if (!p.archived) h.menu?.(m);
 		m.addItem((i) => i.setTitle("원문 열기").setIcon("file-text").onClick(h.raw));
 		if (logs[0]) m.addItem((i) => i.setTitle("최근 작업 로그").setIcon("history").onClick(() => h.file(logs[0])));
 		if (!p.archived) {
@@ -95,6 +106,7 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 	if (!p.archived) button(goals, "+ 목표 연결", h.link, "pf-btn-quiet");
 	// 할 일·일정 달력 sits here, under 연결 목표 (wide enough; the task list keeps the main column).
 	const calendarSlot = side.createDiv({ cls: "pf-workspace-calendar" });
+	h.work?.(main);
 	h.milestones(main);
 	h.schedule?.(main, calendarSlot);
 	// The calendar lines up with 할 일·일정 (its top level with the schedule's), not with the page top.
@@ -138,15 +150,25 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 			if (direct.includes(e.id)) b.createSpan({ cls: "pf-workspace-muted", text: " · 나온 요소" });
 		}
 	}
+	h.materials?.(side);
 	const files = side.createDiv({ cls: "pf-workspace-group" }); files.createEl("h2", { text: "작업 자료" });
 	for (const [relative, label] of [["01 초안", "초안"], ["02 산출물", "산출물"], ["99 작업실", "작업실"]] as const) {
-		const items = workspaceFiles(h.paths, p.folder, relative).filter((f) => relative !== "99 작업실" || !/^(로그\/|AGENTS\.md$)/.test(f.label));
+		const work = relative === "99 작업실";
+		// The link note is 「참고자료」 itself: its files are shown, not the note (⋯ opens it).
+		const own = workspaceFiles(h.paths, p.folder, relative).filter((f) => !work || !(/^(로그\/|AGENTS\.md$)/.test(f.label) || (h.filed && `${relative}/${f.label}` === MATERIALS_NOTE)));
 		const group = files.createEl("details", { cls: "pf-workspace-files" });
-		group.createEl("summary", { text: items.length ? `${label} ${items.length}` : label });
-		if (!items.length) group.createDiv({ cls: "pf-workspace-muted", text: "비어 있어요" });
-		const tree = workspaceTree(items);
-		for (const f of tree.files) button(group, f.label, () => h.file(f.path), "pf-workspace-link");
-		for (const folder of tree.folders) renderFolder(group, folder, relative);
+		const title = group.createEl("summary");
+		const body = group.createDiv();
+		const draw = (items: WorkspaceFile[]) => {
+			title.setText(items.length ? `${label} ${items.length}` : label);
+			body.empty();
+			if (!items.length) body.createDiv({ cls: "pf-workspace-muted", text: "비어 있어요" });
+			const tree = workspaceTree(items);
+			for (const f of tree.files) button(body, f.label, () => h.file(f.path), "pf-workspace-link");
+			for (const folder of tree.folders) renderFolder(body, folder, relative);
+		};
+		if (work && h.filed) h.filed.watch((filed) => draw(withMaterials(own, filed)));
+		else draw(own);
 	}
 	function renderFolder(parent: HTMLElement, folder: WorkspaceFolder, section: string): void {
 		const key = `${section}/${folder.path}`;
@@ -157,13 +179,14 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 		setIcon(row.createSpan({ cls: "pf-tree-icon" }), "folder");
 		row.createSpan({ cls: "pf-tree-name", text: folder.name });
 		row.createSpan({ cls: "pf-tree-count", text: String(folder.fileCount) });
+		if (section === "99 작업실") h.filed?.drop(node, folder.path);
 		const body = node.createDiv({ cls: "pf-tree-children" });
 		body.hidden = !open;
 		let filled = false;
 		const fill = () => {
 			if (filled) return;
 			filled = true;
-			for (const f of folder.files) button(body, f.label.slice(folder.path.length + 1), () => h.file(f.path), "pf-workspace-link");
+			for (const f of folder.files) if (f.material) h.filed?.row(body, f.material); else button(body, f.label.slice(folder.path.length + 1), () => h.file(f.path), "pf-workspace-link");
 			for (const child of folder.folders) renderFolder(body, child, section);
 		};
 		if (open) fill();
@@ -173,6 +196,9 @@ export function renderWorkspace(root: HTMLElement, p: Project, h: WorkspaceHost)
 			body.hidden = !open;
 			node.toggleClass("is-open", open);
 			row.setAttribute("aria-expanded", String(open));
+			// The tree is drawn again when a 참고자료 is filed: it opens as it was.
+			if (open) h.expanded?.add(key);
+			else h.expanded?.delete(key);
 			h.folder?.(key, open);
 		});
 	}

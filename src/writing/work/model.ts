@@ -740,7 +740,7 @@ h4.ptitle, h5.ptitle, h6.ptitle { font-size: 1.05em; }
 const IMG_EXT = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 
 /** Inline markdown of one (already HTML-escaped-free) line. `img(target)` gives a src for `![[x.png]]`. */
-function inlineHtml(s: string, img: (target: string) => string | null): string {
+export function inlineHtml(s: string, img: (target: string) => string | null): string {
 	const slots: string[] = [];
 	const keep = (html: string) => `\u0000${slots.push(html) - 1}\u0000`;
 	let t = s

@@ -12,7 +12,9 @@ import { valueToString, parseFrontmatterText } from "../pinboard/model.ts";
 import { renderMilestones, type MilestoneLinks, type MilestoneUIState } from "./milestone-ui.ts";
 import { saveMilestone, saveMilestoneLink } from "./milestone-actions.ts";
 import { renderWorkspace } from "./workspace-ui.ts";
-import { expandedFolders, projectGoalLinks, toggleExpandedFolder } from "./workspace.ts";
+import { projectOwner } from "./materials-owner.ts";
+import { materialsInTree, renderMaterials } from "./materials-ui.ts";
+import { expandedFolders, nextAction, projectGoalLinks, toggleExpandedFolder } from "./workspace.ts";
 import { connectProject, readGoals } from "../pinboard/create-actions.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
 import { loadWheelCached } from "../flywheel/actions.ts";
@@ -20,19 +22,26 @@ import { openFlywheelElement } from "../flywheel/register.ts";
 import type { Goal } from "../pinboard/model.ts";
 import { pickTarget } from "../ui/mobile.ts";
 import { cleanFolder } from "../settings.ts";
-import { activeRoot, aliasesOf, archiveRoot, changeStatus, completeProject, createProject, deleteProject, editProject, takenIdsAndNames } from "./actions.ts";
+import { activeRoot, aliasesOf, archiveRoot, changeStatus, completeProject, createProject, deleteProject, editProject, registryPath, setFocusProject, takenIdsAndNames } from "./actions.ts";
 import { askForm, confirmDelete } from "../ui/modals.ts";
 import { goalIdProblems, parseGoalIds } from "./edit.ts";
 import { askComplete, askNewProject } from "./modals.ts";
-import { withRo } from "./ops.ts";
+import { getFmValue, withRo } from "./ops.ts";
+import { renderHome } from "./home-ui.ts";
+import { COVER_CREDITS, coverStart, privateText } from "./cover-model.ts";
+import { canDrawCover, drawCover } from "./cover.ts";
 import { type ProjectsMobileHost, renderProjectsMobile } from "./mobile.ts";
 import { runProjectTarget, statusChoiceLabel } from "./mobile-targets.ts";
 import { activateShop } from "../shop/view.ts";
-import { type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
+import { bookEntry } from "../book/register.ts";
+import { askChoice, type InboxListState, type InboxUiHost, type RequestState, renderInboxList, renderRequestScreen } from "../work-inbox/ui.ts";
+import { isEnded, type WorkRequest } from "../work-inbox/model.ts";
+import { OPEN_LIMIT, type PlanItem, projectRequests, readPlan, tomorrowLine } from "../work-inbox/plan.ts";
+import { renderProjectWork } from "../work-inbox/project-work-ui.ts";
+import { startProblems, startWork } from "../work-inbox/start-work.ts";
 import { S as WI } from "../work-inbox/strings.ts";
 import type { InboxSide } from "../work-inbox/model.ts";
 import {
-	buildKanban,
 	columnOf,
 	daysSinceUpdate,
 	groupByArea,
@@ -42,11 +51,12 @@ import {
 	KINDS,
 	nameProblem,
 	parseProject,
+	plainSummary,
+	projectHome,
 	type Project,
 	PROJECT_STATES,
 	PROJECT_STATUSES,
 	type ProjectState,
-	type ProjectStatus,
 	type Scope,
 	SCOPES,
 	type ScopeFilter,
@@ -60,15 +70,10 @@ import {
 
 export const VIEW_TYPE_PROJECT_FOLDERS = "mylogs-project-folders";
 
-export type ProjectsMode = "kanban" | "list" | "timeline" | "inbox";
+export type ProjectsMode = "home" | "list" | "timeline" | "inbox";
 const FILTERS: ScopeFilter[] = ["전체", "개인", "회사"];
-const STATUS_HINT: Record<ProjectStatus, string> = {
-	후보: "해 볼까 하는 것",
-	진행: "지금 하는 것",
-	대기: "남의 답·조건을 기다림",
-	보류: "잠시 내려 둠",
-	완료: "Archive Box",
-};
+/** Projects whose image is being made (kept while a view closes and reopens). */
+const drawing = new Set<string>();
 
 function todayIso(): string {
 	return toIsoDate(new Date());
@@ -86,13 +91,15 @@ interface Loaded {
 	elements: FlywheelElement[];
 	/** Pinboard areas (for list order and the new-project suggestions). */
 	pinAreas: string[];
+	/** 가장 중요한 프로젝트 하나 (등록부 frontmatter `focus`), or "". */
+	focus: string;
 }
 
 export class ProjectFoldersView extends ItemView {
 	readonly plugin: MyLogsPlugin;
-	mode: ProjectsMode = "kanban";
+	mode: ProjectsMode = "inbox";
 	/** Mode to go back to from the timeline. */
-	private boardMode: "kanban" | "list" = "kanban";
+	private boardMode: "home" | "list" = "home";
 	/** 개인 / 회사 / 전체 = the shared mode (`../side.ts`), not a per-view choice. */
 	get filter(): ScopeFilter {
 		return this.plugin.settings.sideMode;
@@ -104,8 +111,6 @@ export class ProjectFoldersView extends ItemView {
 	private data: Loaded | null = null;
 	private loadSeq = 0;
 	private busy = false;
-	private dragging: Project | null = null;
-	private pending = false;
 	private scheduleStates = new Map<string, ScheduleState>();
 	private milestoneStates = new Map<string, MilestoneUIState>();
 	/** The 할 일 opened under a 마일스톤 row: one outline state each (`project id|ms`). */
@@ -160,8 +165,10 @@ export class ProjectFoldersView extends ItemView {
 		else if (s.requestId === null) this.requestId = null;
 		if (typeof s.projectId === "string") this.selectedId = s.projectId;
 		else if (s.projectId === null) this.selectedId = null;
-		if (s.mode === "kanban" || s.mode === "list" || s.mode === "timeline" || s.mode === "inbox") this.mode = s.mode;
-		if (this.mode === "kanban" || this.mode === "list") this.boardMode = this.mode;
+		// Tabs saved before 0.81.0 say 「kanban」.
+		if (s.mode === "kanban") this.mode = "home";
+		else if (s.mode === "home" || s.mode === "list" || s.mode === "timeline" || s.mode === "inbox") this.mode = s.mode;
+		if (this.mode === "home" || this.mode === "list") this.boardMode = this.mode;
 		if (typeof s.year === "number") this.year = s.year;
 		await super.setState(state, result);
 		this.render();
@@ -177,7 +184,7 @@ export class ProjectFoldersView extends ItemView {
 		this.selectedId = null;
 		this.requestId = null;
 		this.mode = mode;
-		if (mode === "kanban" || mode === "list") this.boardMode = mode;
+		if (mode === "home" || mode === "list") this.boardMode = mode;
 		this.render();
 		(this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
 		this.app.workspace.requestSaveLayout();
@@ -227,11 +234,9 @@ export class ProjectFoldersView extends ItemView {
 	/** Re-read the hubs and re-render (waits while a write or a drag is in progress). */
 	async refresh(): Promise<void> {
 		if (!this.rootEl) return;
-		if (this.scheduleLocked() || this.busy || this.dragging || this.rootEl.querySelector(".pf-ms-editor, .pf-ms-remove") || [...this.milestoneStates.values()].some(s => s.busy)) {
-			this.pending = true;
+		if (this.scheduleLocked() || this.busy || this.rootEl.querySelector(".pf-ms-editor, .pf-ms-remove") || [...this.milestoneStates.values()].some(s => s.busy)) {
 			return;
 		}
-		this.pending = false;
 		const seq = ++this.loadSeq;
 		const data = await this.loadData();
 		if (seq !== this.loadSeq) return;
@@ -263,7 +268,9 @@ export class ProjectFoldersView extends ItemView {
 		const elements = (await loadWheelCached(this.plugin)).elements;
 		const tasks = new Map<string, ProjectTask[]>();
 		for (const p of projects) if (p.id === this.selectedId) tasks.set(p.id, await loadProjectTasks(this.plugin, p, texts.get(p.id)!));
-		return { projects, pinAreas, texts, goals, elements, tasks };
+		const reg = this.app.vault.getAbstractFileByPath(registryPath(this.plugin));
+		const focus = reg instanceof TFile ? getFmValue(await this.app.vault.read(reg), "focus") : "";
+		return { projects, pinAreas, texts, goals, elements, tasks, focus };
 	}
 
 	private async run(fn: () => Promise<unknown>): Promise<void> {
@@ -420,6 +427,9 @@ export class ProjectFoldersView extends ItemView {
 		await this.refresh();
 		const matches = this.data?.projects.filter(p => p.id === idOrPath || p.path === idOrPath) ?? [];
 		if (matches.length !== 1 || !matches[0].id) { new Notice("프로젝트를 하나로 찾지 못했어요. 등록부와 허브 id를 확인해 주세요."); return false; }
+		// The 건 화면 and the 업무함 list are drawn before a project: leave them first.
+		this.requestId = null;
+		if (this.mode === "inbox") this.mode = this.boardMode;
 		this.selectedId = matches[0].id;
 		this.milestoneStates.set(matches[0].path, { open: true });
 		await this.refresh(); this.contentEl.scrollTop = 0;
@@ -461,11 +471,15 @@ export class ProjectFoldersView extends ItemView {
 			back: () => navigate(() => { this.selectedId = null; this.render(); this.app.workspace.requestSaveLayout(); }),
 			raw: () => this.openHub(p), edit: () => void this.editInfo(p), remove: () => void this.remove(p),
 			stop: () => void this.stop(p),
+			menu: (m) => this.extraMenu(m, p),
 			status: () => navigate(() => { void (async () => { const picked = await pickTarget(this.app, "프로젝트 상태", PROJECT_STATES.map((status) => ({ label: status === "완료" || status === STOPPED ? statusChoiceLabel(status) : status, status }))); if (picked) await this.moveTo(p, picked.status); })(); }),
 			goal: id => navigate(() => { void this.plugin.openPinboardGoal(id); }),
 			link: () => void this.connectGoal(p), unlink: g => void this.connectGoal(p, g, false), repair: g => void this.connectGoal(p, g),
 			file: path => navigate(() => { const f = this.app.vault.getAbstractFileByPath(path); if (f instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(f); else new Notice(`파일을 찾지 못했어요: ${path}`); }),
 			wheel: e => navigate(() => { void openFlywheelElement(this.plugin, e.id); }),
+			work: el => this.renderWork(el, p, d),
+			materials: el => renderMaterials(el, this.plugin, projectOwner(p), this.workspaceComponent!),
+			filed: materialsInTree(this.plugin, projectOwner(p), this.workspaceComponent),
 			milestones: el => { let ms = this.milestoneStates.get(p.path); if (!ms) { ms = { open: true }; this.milestoneStates.set(p.path, ms); } renderMilestones(el, p, ms, (change, expected) => saveMilestone(this.plugin, p, expected, change, todayIso()), () => this.refresh(), m => choose({kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}), (el,m) => scheduleSource(el,this.plugin,{kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}), this.milestoneLinks(p, d, choose)); },
 			// Hubs without an `id` would all share "" — fall back to the hub path.
 			expanded: expandedFolders(this.plugin.settings.projectFolderExpanded, p.id || p.path),
@@ -478,6 +492,57 @@ export class ProjectFoldersView extends ItemView {
 			schedule: (el, cal) => renderProjectSchedule(el, this.plugin, p, d.tasks.get(p.id) ?? [], schedule!, () => this.refresh(), d.texts.get(p.id) ?? "", cal),
 		});
 		this.shopEntry(root, p);
+		bookEntry(this.plugin, root, p);
+	}
+
+	/** 「지금 하는 업무」: drawn when the 업무함 notes are read (at once when they already are). */
+	private renderWork(parent: HTMLElement, p: Project, d: Loaded): void {
+		const slot = parent.createDiv();
+		const draw = (requests: WorkRequest[]) => renderProjectWork(slot, {
+			requests, projectId: p.id, plan: readPlan(d.texts.get(p.id) ?? ""), today: todayIso(), readOnly: p.archived,
+			open: (id) => void this.openRequest(id),
+			start: (item) => void this.startWork(p, item),
+		});
+		const snap = this.plugin.workInbox.peek();
+		if (snap) return draw(snap.requests);
+		void this.plugin.workInbox.load().then((s) => { if (slot.isConnected) draw(s.requests); });
+	}
+
+	/** 예비 플랜의 업무 하나를 업무함에 열고 그 건 화면으로 간다. */
+	private async startWork(p: Project, item: PlanItem): Promise<void> {
+		if (!this.canNavigate()) return;
+		const side = p.scope === "회사" ? "회사" : "개인";
+		const snap = await this.plugin.workInbox.load();
+		const openCount = snap.requests.filter((r) => r.side === side && !r.weekly && !isEnded(r.status)).length;
+		const today = todayIso();
+		const v = await askForm(this.app, {
+			title: WI.startTitle,
+			desc: WI.startDesc(side === "개인" ? openCount : 0, OPEN_LIMIT),
+			fields: [
+				{ key: "title", label: WI.startName, type: "text", value: item.title },
+				{ key: "outcome", label: WI.startOutcome, type: "text", value: "", placeholder: WI.startOutcomeEx },
+				{ key: "due", label: WI.startDue, type: "date", value: "", desc: WI.startDueDesc },
+			],
+			cta: WI.startThis,
+			validate: (x) => startProblems({ title: x.title, outcome: x.outcome, due: x.due }, today),
+		});
+		if (!v) return;
+		let id = "";
+		await this.run(async () => { id = await startWork(this.plugin, this.plugin.workInbox, p, { title: v.title, outcome: v.outcome, due: v.due, item }, today); });
+		if (!id) return;
+		new Notice(WI.started(v.title.trim()));
+		await this.openRequest(id);
+	}
+
+	/** 건을 「끝」으로 바꾼 뒤: 같은 프로젝트에 열린 업무가 없으면 예비 플랜 맨 위를 묻는다. */
+	private async askNextWork(r: WorkRequest): Promise<void> {
+		await this.refresh();
+		const p = this.data?.projects.find((x) => x.id === r.project);
+		if (!p || p.archived) return;
+		const item = readPlan(this.data?.texts.get(p.id) ?? "")[0];
+		const snap = await this.plugin.workInbox.load();
+		if (!item || projectRequests(snap.requests, p.id).open.length) return;
+		if ((await askChoice(this.app, WI.nextQ, WI.nextDesc(item.title, p.title), [{ label: WI.nextLater }, { label: WI.nextYes, cta: true }])) === 1) await this.startWork(p, item);
 	}
 
 	/** `workspace: shop` (05 AGENTS 「6-3」): a way into the 판매 스튜디오 under the title. */
@@ -534,7 +599,7 @@ export class ProjectFoldersView extends ItemView {
 		this.renderTop(root, d);
 		if (this.mode === "timeline") this.renderTimeline(root, d);
 		else if (this.mode === "list" || (this.mode === "inbox" && this.boardMode === "list")) this.renderList(root, d);
-		else this.renderKanban(root, d);
+		else this.renderHome(root, d);
 		const foot = root.createDiv({ cls: "pf-foot" });
 		foot.appendText(`원본: ${activeRoot(this.plugin)}/<개인|회사>/ · 완료: ${archiveRoot(this.plugin)}/ · 허브 ${d.projects.length}개`);
 	}
@@ -548,16 +613,12 @@ export class ProjectFoldersView extends ItemView {
 			rootEl: this.rootEl,
 			mode: this.mode === "inbox" ? this.boardMode : this.mode,
 			loaded: () => !!this.data,
-			projectCount: () => d().projects.length,
-			kanban: () => buildKanban(d().projects, this.filter),
 			groups: () => groupByArea(d().projects, this.filter, d().pinAreas),
 			renderTop: (root) => this.renderTop(root, d()),
-			renderEmpty: (root) => this.renderEmpty(root),
+			renderHome: (root) => this.renderHome(root, d()),
 			renderList: (root) => this.renderList(root, d()),
 			renderTimeline: (root) => this.renderTimeline(root, d()),
 			renderCard: (parent, p, showStatus) => this.renderCard(parent, p, todayIso(), showStatus),
-			renderStopped: (parent, stopped) => this.renderStopped(parent, stopped, todayIso(), false),
-			showTimeline: () => this.setMode("timeline"),
 			footText: () => `원본: ${activeRoot(this.plugin)}/<개인|회사>/ · 완료: ${archiveRoot(this.plugin)}/ · 허브 ${d().projects.length}개`,
 			// The same call as the kanban column drop (dropZone).
 			move: (t, p) => runProjectTarget(t, p, { moveTo: (x, st) => this.moveTo(x, st) }),
@@ -617,6 +678,8 @@ export class ProjectFoldersView extends ItemView {
 				this.app.workspace.requestSaveLayout();
 			},
 			openProject: (id) => void this.openProject(id),
+			projectTitle: (id) => this.data?.projects.find((p) => p.id === id)?.title ?? "",
+			afterFinish: (r) => this.askNextWork(r),
 			canNavigate: () => this.canNavigate(),
 		};
 	}
@@ -668,13 +731,12 @@ export class ProjectFoldersView extends ItemView {
 		const row = right.createDiv({ cls: "pf-controls" });
 
 		if (this.mode === "timeline") {
-			this.btn(row, "보드로", () => this.setMode(this.boardMode), { icon: "arrow-left" });
+			this.btn(row, "프로젝트로", () => this.setMode("home"), { icon: "arrow-left" });
 		} else {
 			const seg = row.createDiv({ cls: "pf-seg", attr: { role: "group", "aria-label": "보기" } });
-			this.btn(seg, "칸반", () => this.setMode("kanban"), { icon: "columns-3", active: this.mode === "kanban" });
-			this.btn(seg, "리스트", () => this.setMode("list"), { icon: "list", active: this.mode === "list" });
 			// 업무함: 모드를 따라 회사 / 개인 / 둘 다.
 			this.btn(seg, WI.tab, () => this.setMode("inbox"), { icon: "inbox", active: this.mode === "inbox" });
+			this.btn(seg, "프로젝트", () => this.setMode("home"), { icon: "folder-kanban", active: this.mode !== "inbox" });
 		}
 		const seg2 = row.createDiv({ cls: "pf-seg", attr: { role: "group", "aria-label": "개인 / 회사" } });
 		for (const f of FILTERS) {
@@ -689,10 +751,9 @@ export class ProjectFoldersView extends ItemView {
 			);
 		}
 		const row2 = right.createDiv({ cls: "pf-controls" });
-		if (this.mode !== "timeline") this.btn(row2, "완료 타임라인", () => this.setMode("timeline"), { icon: "gantt-chart" });
 		this.btn(row2, "새 프로젝트", () => void this.newProject(), { icon: "plus", cls: "pf-btn-primary" });
 
-		if (this.mode !== "timeline" && this.mode !== "inbox") {
+		if (this.mode === "list") {
 			const live = d.projects.filter((p) => !p.archived && (this.filter === "전체" || p.scope === this.filter));
 			const stale = live.filter((p) => isStale(p, todayIso())).length;
 			if (stale) {
@@ -712,27 +773,75 @@ export class ProjectFoldersView extends ItemView {
 
 	// ── kanban ──
 
-	private renderKanban(root: HTMLElement, d: Loaded): void {
-		if (!d.projects.length) this.renderEmpty(root);
-		const board = root.createDiv({ cls: "pf-board" });
-		const today = todayIso();
-		for (const col of buildKanban(d.projects, this.filter)) {
-			const c = board.createDiv({ cls: `pf-col st-${col.status}` });
-			const head = c.createDiv({ cls: "pf-col-head" });
-			tip(head.createSpan({ cls: "pf-col-name", text: col.status }), STATUS_HINT[col.status]);
-			head.createSpan({ cls: "pf-col-count", text: String(col.total) });
-			const list = c.createDiv({ cls: "pf-col-list" });
-			this.dropZone(c, col.status);
-			for (const p of col.cards) this.renderCard(list, p, today, false);
-			if (!col.cards.length) list.createDiv({ cls: "pf-col-empty", text: col.status === "완료" ? "완료한 프로젝트가 없어요" : "비어 있음" });
-			if (col.status === "완료" && col.total) {
-				const more = c.createEl("button", { cls: "pf-more", attr: { type: "button" } });
-				more.appendText(col.total > col.cards.length ? `완료 전체 보기 (${col.total})` : "완료 전체 보기");
-				setIcon(more.createSpan({ cls: "pf-btn-icon" }), "arrow-right");
-				more.addEventListener("click", () => this.setMode("timeline"));
-			}
-			if (col.stopped?.length) this.renderStopped(c, col.stopped, today, false);
+	private renderHome(root: HTMLElement, d: Loaded): void {
+		if (!d.projects.length) return this.renderEmpty(root);
+		// The 업무함 notes give each card its current work; the screen comes first when they are not read yet.
+		const snap = this.plugin.workInbox.peek();
+		if (!snap) void this.plugin.workInbox.load().then(() => { if (this.mode === "home") this.render(); });
+		renderHome(root, projectHome(d.projects, this.filter, d.focus), {
+			today: todayIso(),
+			cover: (p) => this.coverUrl(p),
+			drawing: (p) => drawing.has(p.id),
+			canDraw: canDrawCover(this.plugin),
+			now: (p) => {
+				const text = d.texts.get(p.id) ?? "";
+				const r = projectRequests(snap?.requests ?? [], p.id).open[0];
+				if (r) return { label: WI.nowWork, text: r.title, sub: tomorrowLine(r) ? `${WI.tomorrow}: ${tomorrowLine(r)}` : "", requestId: r.id };
+				const plan = readPlan(text)[0];
+				if (plan) return { label: "다음 업무 후보", text: plan.title };
+				const next = nextAction(text);
+				return next ? { label: "다음 액션", text: next } : null;
+			},
+			open: (p) => void this.openProject(p.id),
+			openRequest: (id) => void this.openRequest(id),
+			menu: (e, p) => this.cardMenu(e, p),
+			draw: (p) => void this.drawImage(p),
+			pickFocus: () => void this.pickFocus(),
+			timeline: () => this.setMode("timeline"),
+			list: () => this.setMode("list"),
+		});
+	}
+
+	private async setFocus(p: Project | null): Promise<void> {
+		if (!this.canNavigate()) return;
+		await this.run(() => setFocusProject(this.plugin, p));
+	}
+
+	private async pickFocus(): Promise<void> {
+		const list = projectHome(this.data?.projects ?? [], this.filter).active;
+		const picked = await pickTarget(this.app, "가장 중요한 프로젝트 (하나만)", list.map((p) => ({ label: p.title, sub: p.summary, p })));
+		if (picked) await this.setFocus(picked.p);
+	}
+
+	/** 「이미지 만들기」: 넣을 내용과 비용을 보여 주고, 고른 뒤에만 그린다. */
+	private async drawImage(p: Project): Promise<void> {
+		if (drawing.has(p.id)) return;
+		const v = await askForm(this.app, {
+			title: this.coverUrl(p) ? "이미지 다시 만들기" : "이미지 만들기",
+			desc: `「${p.title}」 카드에 쓸 그림 한 장이에요. 아래 글이 Higgsfield로 보내지고 ${COVER_CREDITS}이 들어요. 1~2분 걸려요.${this.coverUrl(p) ? " 지금 그림은 이전 버전 폴더에 남아요." : ""}`,
+			fields: [{ key: "what", label: "무엇을 그릴까요?", type: "textarea", value: coverStart(p, plainSummary(p)), desc: p.scope === "회사" ? "물건이나 장면으로 적으면 잘 나와요. 회사 프로젝트는 회색과 차가운 톤이에요. 사람 이름이나 연락처는 적지 마세요." : "물건이나 장면으로 적으면 잘 나와요. 화풍은 Flywheel 카드와 같아요." }],
+			cta: "그리기",
+			validate: (x) => (!x.what?.trim() ? ["그릴 내용을 적어 주세요."] : privateText(x.what) ? ["이메일이나 전화번호는 빼 주세요. 이 글은 밖으로 보내져요."] : []),
+		});
+		if (!v || drawing.has(p.id)) return;
+		drawing.add(p.id);
+		this.render();
+		try {
+			await drawCover(this.plugin, p, v.what);
+			new Notice(`「${p.title}」 이미지를 만들었어요.`);
+		} catch (e) {
+			new Notice(e instanceof Error ? e.message : String(e), 10000);
+		} finally {
+			drawing.delete(p.id);
+			await this.refresh();
 		}
+	}
+
+	/** Items the card menu and the project screen's ⋯ share. */
+	private extraMenu(menu: Menu, p: Project): void {
+		const focused = this.data?.focus === p.id;
+		menu.addItem((i) => i.setTitle(focused ? "가장 중요한 프로젝트에서 내리기" : "가장 중요한 프로젝트로").setIcon("star").onClick(() => void this.setFocus(focused ? null : p)));
+		if (canDrawCover(this.plugin)) menu.addItem((i) => i.setTitle(this.coverUrl(p) ? "이미지 다시 만들기…" : "이미지 만들기…").setIcon("image-plus").setDisabled(drawing.has(p.id)).onClick(() => void this.drawImage(p)));
 	}
 
 	/**
@@ -754,35 +863,6 @@ export class ProjectFoldersView extends ItemView {
 		if (!this.showStopped) return;
 		const list = box.createDiv({ cls: showStatus ? "pf-grid pf-stopped-cards" : "pf-stopped-cards" });
 		for (const p of stopped) this.renderCard(list, p, today, showStatus);
-	}
-
-	private dropZone(el: HTMLElement, status: ProjectStatus): void {
-		const accepts = (p: Project | null) => !!p && !p.archived && columnOf(p) !== status;
-		el.addEventListener("dragover", (e) => {
-			if (!accepts(this.dragging)) return;
-			e.preventDefault();
-			if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-			el.addClass("pf-drop-hover");
-		});
-		el.addEventListener("dragleave", (e) => {
-			const to = e.relatedTarget as Node | null;
-			if (!to || !el.contains(to)) el.removeClass("pf-drop-hover");
-		});
-		el.addEventListener("drop", (e) => {
-			const p = this.dragging;
-			el.removeClass("pf-drop-hover");
-			if (!accepts(p)) return;
-			e.preventDefault();
-			this.endDrag();
-			void this.moveTo(p!, status);
-		});
-	}
-
-	private endDrag(): void {
-		this.dragging = null;
-		this.rootEl.removeClass("pf-is-dragging");
-		this.rootEl.querySelectorAll(".pf-drop-ok, .pf-drop-hover, .pf-dragging").forEach((el) => el.removeClass("pf-drop-ok", "pf-drop-hover", "pf-dragging"));
-		if (this.pending) this.scheduleRefresh();
 	}
 
 	// ── card ──
@@ -840,22 +920,6 @@ export class ProjectFoldersView extends ItemView {
 			e.preventDefault();
 			this.cardMenu(e, p);
 		});
-		if (!p.archived && this.mode === "kanban") {
-			card.draggable = true;
-			card.addClass("pf-draggable");
-			card.addEventListener("dragstart", (e) => {
-				if (this.busy) return e.preventDefault();
-				this.dragging = p;
-				e.dataTransfer?.setData("text/plain", p.title);
-				if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-				card.addClass("pf-dragging");
-				this.rootEl.addClass("pf-is-dragging");
-				this.rootEl.querySelectorAll(".pf-col").forEach((c) => {
-					if (!c.hasClass(`st-${columnOf(p)}`)) c.addClass("pf-drop-ok");
-				});
-			});
-			card.addEventListener("dragend", () => this.endDrag());
-		}
 	}
 
 	private cardMenu(e: MouseEvent, p: Project): void {
@@ -868,6 +932,7 @@ export class ProjectFoldersView extends ItemView {
 				.onClick(() => this.openHub(p)),
 		);
 		if (!p.archived) {
+			this.extraMenu(menu, p);
 			menu.addItem((i) => i.setTitle("정보 수정…").setIcon("pencil").onClick(() => void this.editInfo(p)));
 			menu.addItem((i) =>
 				i

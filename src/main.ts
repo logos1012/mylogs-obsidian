@@ -5,24 +5,30 @@ import { DailyPadView, VIEW_TYPE_DAILY_PAD } from "./view.ts";
 import { PinboardView, VIEW_TYPE_PINBOARD } from "./pinboard/view.ts";
 import { VIEW_TYPE_WALL_CALENDAR, WallCalendarView } from "./wall/view.ts";
 import { activateDeskCalendar, refreshDeskCalendars, registerDeskCalendar } from "./desk/register.ts";
+import { stopUploads } from "./projects/materials-actions.ts";
+import { stopSorting } from "./projects/materials-sort.ts";
 import { activateProjectFolders, refreshProjectFolders, registerProjectFolders } from "./projects/register.ts";
 import { refreshDrawers, registerDrawer } from "./drawer/register.ts";
 import { activateMyLife, refreshMyLife, registerMyLife } from "./mylife/register.ts";
 import { refreshToolbox, registerToolbox } from "./toolbox/register.ts";
 import { activateDiary, refreshDiaries, registerDiary } from "./diary/register.ts";
 import { refreshFlywheel, registerFlywheel } from "./flywheel/register.ts";
+import { registerPrivateImages } from "./studio/private-image-view.ts";
+import type { PrivateImages } from "./studio/private-images.ts";
 import { registerStudio } from "./studio/register.ts";
 import { registerEnglish } from "./english/register.ts";
 import { registerWriting } from "./writing/register.ts";
 import { registerMindmap } from "./mindmap/register.ts";
-import { registerWakeUpJake } from "./wakeupjake/register.ts";
+import { registerBook } from "./book/register.ts";
 import { registerShop } from "./shop/register.ts";
 import { registerStudy } from "./study/register.ts";
+import { refreshMedia, registerMedia } from "./media/register.ts";
 import { registerCopyRenderedPath } from "./rendered-path.ts";
 import { refreshShelf, registerShelf } from "./shelf/register.ts";
 import { refreshVisionBoard, registerVisionBoard } from "./vision/register.ts";
 import { LumiController } from "./lumi/controller.ts";
 import { registerQuickMemo } from "./memo.ts";
+import { type MorningController, registerMorning } from "./morning/register.ts";
 import { addDays as addDaysIso } from "./parser.ts";
 import { WorkInboxStore } from "./work-inbox/store.ts";
 import { setWorkInboxService } from "./work-inbox/badge.ts";
@@ -36,7 +42,7 @@ import { registerLumi } from "./lumi/register.ts";
  * MyLogs — Daily Pad, Pinboard, Wall Calendar, Desk Calendar, Project Folders, Drawer, My Life, Toolbox, Diary views.
  *
  * Desk Calendar view (`mylogs-desk-calendar`, drag & drop allocation): src/desk/.
- * Project Folders view (`mylogs-project-folders`, kanban / list / 완료 타임라인): src/projects/.
+ * Project Folders view (`mylogs-project-folders`, 업무함 / 프로젝트 / list / 완료 타임라인): src/projects/.
  * Drawer view (`mylogs-drawer`, 후보 띠 / 세 열 / 꺼내기·놓아주기 dock): src/drawer/.
  * My Life view (`mylogs-my-life`, 날짜 + 오늘/이번 주/이번 달/올해 탭, read-only but 사용자 한마디): src/mylife/.
  * Toolbox view (`mylogs-toolbox`, 스킬 등록부 표 / 상태 토글 / 폐기 / 실행 요청 / 새 스킬 / 수정): src/toolbox/.
@@ -48,6 +54,7 @@ import { registerLumi } from "./lumi/register.ts";
  * TODO(Toolbox AGENTS 「4-5」): move 폐기 files to `10 Archive Box/Closed/` once that format is decided (now the file stays in place).
  * TODO(My Life AGENTS 「4」): writing or regenerating My Life files (Hermes does that); index editing; Weekly/Monthly charts.
  * Shelf view (`mylogs-shelf`, 책장: 칸 = 위키, 책 = 도메인, read only): src/shelf/.
+ * Media view (`mylogs-media`, S3 파일을 볼트 노트와 합쳐 보기, read only, 삭제 없음): src/media/.
  * Vision Board view (`mylogs-vision-board`, 계획 「Vision Board」: 비전 카드 덱 → 확언 끝까지 읽기 → Flywheel 수행 표): src/vision/.
  * Flywheel view (`mylogs-flywheel`, 계획 「10-1」: 오늘 체크 / 최근 4주 / 바퀴 카드 / 요소 추가): src/flywheel/.
  * Daily Pad 결정 대기 (계획 §4 「못 한 일 버튼」): src/pending/. Desk Calendar 날짜 칸의 못 한 일: src/desk/.
@@ -66,6 +73,12 @@ export default class MyLogsPlugin extends Plugin {
 	lumi!: LumiController;
 	/** 회사 업무함: notes, files and the calendar lines with `(request::)` (`./work-inbox/`). */
 	workInbox!: WorkInboxStore;
+
+	/** Private S3 pictures (일기 · 책 쓰기 · 노트): this device's box and the uploads (`./studio/private-images.ts`). */
+	privateImages!: PrivateImages;
+
+	/** 「아침 시작」 (`./morning/`). */
+	morning!: MorningController;
 
 	private refreshViews = debounce(
 		() => {
@@ -90,6 +103,7 @@ export default class MyLogsPlugin extends Plugin {
 			refreshFlywheel(this);
 			refreshShelf(this);
 			refreshVisionBoard(this);
+			refreshMedia(this);
 		},
 		600,
 		true,
@@ -101,11 +115,14 @@ export default class MyLogsPlugin extends Plugin {
 		this.workInbox = new WorkInboxStore(this);
 		setWorkInboxService({ store: this.workInbox, open: (id) => void this.openWorkRequest(id), today: todayIsoLocal });
 		this.register(() => setWorkInboxService(null));
+		this.register(() => stopUploads(this.app));
+		this.register(() => stopSorting(this.app));
 		const forget = (path: string) => this.workInbox.invalidate(path);
 		this.registerEvent(this.app.vault.on("modify", (f) => forget(f.path)));
 		this.registerEvent(this.app.vault.on("create", (f) => forget(f.path)));
 		this.registerEvent(this.app.vault.on("delete", (f) => forget(f.path)));
 		this.registerEvent(this.app.vault.on("rename", (f, old) => { forget(f.path); forget(old); }));
+		this.privateImages = registerPrivateImages(this);
 		registerProjectRollup(this);
 		registerQuickMemo(this);
 
@@ -145,15 +162,19 @@ export default class MyLogsPlugin extends Plugin {
 		registerEnglish(this);
 		registerWriting(this);
 		registerMindmap(this);
-		registerWakeUpJake(this);
+		registerBook(this);
 		registerShop(this);
 		registerStudy(this);
+		registerMedia(this);
 		registerCopyRenderedPath(this);
 		registerShelf(this);
 		registerVisionBoard(this);
 		registerLumi(this);
+		this.morning = registerMorning(this);
 
 		this.addSettingTab(new MyLogsSettingTab(this.app, this));
+		// The old video screen is gone (the Mac app took over): a tab saved with it would stay as an empty one.
+		this.app.workspace.onLayoutReady(() => this.app.workspace.detachLeavesOfType("mylogs-wakeupjake-studio"));
 	}
 
 	async activateDailyPad(): Promise<void> {

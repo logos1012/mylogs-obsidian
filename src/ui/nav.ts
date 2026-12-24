@@ -5,7 +5,7 @@ import { mountMemoButton } from "../memo.ts";
 import type MyLogsPlugin from "../main.ts";
 import { SIDE_MODES, type SideMode } from "../side.ts";
 
-/** Every MyLogs view, in vault folder order (00 Vision Board … 12 Flywheel). */
+/** Every MyLogs view, in vault folder order (00 Vision Board … 13 Study); Media has no folder and comes last. */
 export const APP_VIEWS: { type: string; label: string; icon: string; desc: string }[] = [
 	{ type: "mylogs-vision-board", label: "Vision", icon: "sparkles", desc: "Vision Board · 이루고 싶은 모습과 매일 읽는 확언" },
 	{ type: "mylogs-pinboard", label: "Pinboard", icon: "target", desc: "올해의 목표와 진척" },
@@ -20,6 +20,7 @@ export const APP_VIEWS: { type: string; label: string; icon: string; desc: strin
 	{ type: "mylogs-toolbox", label: "Toolbox", icon: "wrench", desc: "AI 스킬 등록부" },
 	{ type: "mylogs-flywheel", label: "Flywheel", icon: "repeat", desc: "나를 키우는 일과 그 스튜디오" },
 	{ type: "mylogs-study", label: "Study", icon: "graduation-cap", desc: "Study · 자료를 넣고 읽고 묻고 형광펜으로 남기는 공부" },
+	{ type: "mylogs-media", label: "Media", icon: "images", desc: "미디어 · S3에 있는 사진과 파일, 쓰인 노트" },
 ];
 
 /**
@@ -70,7 +71,7 @@ export function mountAppNav(view: ItemView): void {
 }
 
 /** Studios opened from a Flywheel card keep the Flywheel tab lit. */
-const UNDER_FLYWHEEL = new Set(["mylogs-studio", "mylogs-english-studio", "mylogs-writing", "mylogs-writing-work", "mylogs-wakeupjake-studio"]);
+const UNDER_FLYWHEEL = new Set(["mylogs-studio", "mylogs-english-studio", "mylogs-writing", "mylogs-writing-work"]);
 
 /** Views with their own 개인 / 회사 / 전체 switch in the page, so the bar does not repeat it. */
 const OWN_SIDE_SWITCH = new Set(["mylogs-daily-pad", "mylogs-project-folders"]);

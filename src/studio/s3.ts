@@ -25,7 +25,18 @@ export interface S3Object {
 	modified: string;
 }
 
-export type Send = (req: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer }) => Promise<{ status: number; text: string }>;
+export type Send = (req: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer }) => Promise<SendResult>;
+export interface SendResult {
+	status: number;
+	text: string;
+	/** Names as the platform gives them (any case): read with `headerOf`. */
+	headers?: Record<string, string>;
+}
+
+export function headerOf(headers: Record<string, string> | undefined, name: string): string {
+	const k = Object.keys(headers ?? {}).find((x) => x.toLowerCase() === name.toLowerCase());
+	return k ? String(headers![k]) : "";
+}
 
 const enc = new TextEncoder();
 
@@ -97,8 +108,9 @@ export async function sign(c: S3Config, req: { method: string; key: string; quer
  * Presigned GET (SigV4 query string): an address that opens one private object for `expires` seconds.
  * Signed on this device with its own key — no server. `<video>`/`<img>` can load it directly.
  * `hostName` overrides the virtual-host name (tests use AWS's documented example host).
+ * `disposition`: the Content-Disposition S3 answers with (the file name to download as).
  */
-export async function presignGet(c: S3Config, key: string, o: { expires?: number; now?: Date; hostName?: string } = {}): Promise<string> {
+export async function presignGet(c: S3Config, key: string, o: { expires?: number; now?: Date; hostName?: string; disposition?: string } = {}): Promise<string> {
 	const { amz, day } = stamp(o.now ?? new Date());
 	const hostName = o.hostName ?? host(c);
 	const scope = `${day}/${c.region}/s3/aws4_request`;
@@ -109,6 +121,7 @@ export async function presignGet(c: S3Config, key: string, o: { expires?: number
 		"X-Amz-Expires": String(Math.max(1, Math.min(604800, Math.round(o.expires ?? 3600)))),
 		"X-Amz-SignedHeaders": "host",
 	};
+	if (o.disposition) query["response-content-disposition"] = o.disposition;
 	const q = Object.entries(query)
 		.map(([k, v]) => [uriEncode(k), uriEncode(v)])
 		.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
@@ -137,6 +150,20 @@ const MIME: Record<string, string> = {
 	m4v: "video/x-m4v",
 	webm: "video/webm",
 	pdf: "application/pdf",
+	hwp: "application/x-hwp",
+	hwpx: "application/hwp+zip",
+	doc: "application/msword",
+	docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	xls: "application/vnd.ms-excel",
+	xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	ppt: "application/vnd.ms-powerpoint",
+	pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	mp3: "audio/mpeg",
+	m4a: "audio/mp4",
+	aac: "audio/aac",
+	wav: "audio/wav",
+	ogg: "audio/ogg",
+	flac: "audio/flac",
 };
 
 export const mimeOf = (name: string) => MIME[name.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
@@ -160,6 +187,49 @@ export async function putObject(c: S3Config, send: Send, key: string, body: Arra
 	const r = await send({ url: s.url, method: "PUT", headers: s.headers, body });
 	if (r.status < 200 || r.status >= 300) throw new Error(`S3 올리기 실패 (${r.status}) ${s3Error(r.text)}`);
 	return publicUrl(c, key);
+}
+
+// ───────────────────────── private objects ─────────────────────────
+
+/** Never the media prefix: that folder is served publicly. */
+export const PRIVATE_PREFIX = "private/";
+/** A key inside `private/`, with no empty, `.` or `..` part. */
+export const isPrivateKey = (key: string) => key.startsWith(PRIVATE_PREFIX) && key.split("/").every((s) => s && s !== "." && s !== "..");
+
+/** An S3 answer that is not a success. The message has no address in it. */
+export class S3HttpError extends Error {
+	readonly status: number;
+	readonly code: string;
+	constructor(status: number, code: string) {
+		super(`S3 ${status}${code ? ` ${code}` : ""}`);
+		this.status = status;
+		this.code = code;
+	}
+}
+
+/** One signed request about a private object. Throws `S3HttpError` for anything but 2xx. */
+export async function privateCall(c: S3Config, send: Send, method: "PUT" | "HEAD" | "POST" | "DELETE", key: string, o: { query?: Record<string, string>; body?: ArrayBuffer; contentType?: string } = {}): Promise<SendResult> {
+	if (!isPrivateKey(key)) throw new Error("비공개 폴더의 파일이 아니에요.");
+	const s = await sign(c, { method, key, query: o.query, headers: o.contentType ? { "content-type": o.contentType } : {}, body: o.body });
+	const r = await send({ url: s.url, method, headers: s.headers, body: o.body });
+	if (r.status < 200 || r.status >= 300) throw new S3HttpError(r.status, /<Code>([^<]+)<\/Code>/.exec(r.text)?.[1] ?? "");
+	return r;
+}
+
+/** Upload one private object. Unlike `putObject` there is no public address to give back. */
+export async function putPrivate(c: S3Config, send: Send, key: string, body: ArrayBuffer, contentType: string): Promise<void> {
+	await privateCall(c, send, "PUT", key, { body, contentType });
+}
+
+/** Can this device read the private object? Throws `S3HttpError` when it can't. */
+export async function headPrivate(c: S3Config, send: Send, key: string): Promise<void> {
+	await privateCall(c, send, "HEAD", key);
+}
+
+/** Bytes S3 has for the object; null when the answer does not say. */
+export async function privateSize(c: S3Config, send: Send, key: string): Promise<number | null> {
+	const n = headerOf((await privateCall(c, send, "HEAD", key)).headers, "content-length");
+	return /^\d+$/.test(n) ? Number(n) : null;
 }
 
 export async function deleteObject(c: S3Config, send: Send, key: string): Promise<void> {

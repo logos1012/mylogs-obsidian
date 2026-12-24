@@ -86,7 +86,7 @@ import { publicPrefix } from "./s3.ts";
 
 export const VIEW_TYPE_STUDIO = "mylogs-studio";
 
-/** 「유튜브」 tab removed 2026-12-04 — videos live in the Wake Up Jake 스튜디오. */
+/** 「유튜브」 tab removed 2026-12-04 — videos are made in the Mac app 「Wake Up Jake 스튜디오」. */
 type Tab = "home" | "board" | "sched";
 const TABS: [Tab, string][] = [["home", "글쓰기"], ["board", "보드"], ["sched", "예약"]];
 /** 옛 글감 출처 labels (old posts only). */

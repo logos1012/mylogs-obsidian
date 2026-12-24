@@ -156,7 +156,7 @@ class ElementModal extends Modal {
 		setIcon(b.createSpan({ cls: "fw3-ic" }), ws.icon);
 		b.appendText("열기");
 		b.addEventListener("click", () => {
-			this.close();
+			if (!ws.app) this.close();
 			void ws.open(this.plugin).catch(err);
 		});
 	}

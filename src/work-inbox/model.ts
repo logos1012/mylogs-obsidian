@@ -9,6 +9,7 @@
 import { parseFrontmatterText } from "../pinboard/model.ts";
 import { fromIsoDate, splitLinesKeepEol, stripEol } from "../parser.ts";
 import { setFrontmatterScalar } from "../writer.ts";
+import { readStudio, type StudioWork } from "./studio-link.ts";
 
 export const REQUEST_TYPE = "work-request";
 /** 업무함은 둘 (2026-12-01): 회사 · 개인. 형식은 같고 등록부만 따로다. */
@@ -68,6 +69,8 @@ export interface WorkRequest {
 	sections: Map<string, string>;
 	/** 매주 노트: `## 기록` 칸, 최신 먼저. */
 	records: WeeklyRecord[];
+	/** What the video app wrote in this note (`studio_ep`), else null. */
+	studio: StudioWork | null;
 	/** Format problems found while reading (shown, never auto-fixed). */
 	issues: string[];
 }
@@ -168,6 +171,7 @@ export function parseRequestNote(path: string, text: string, side: InboxSide = "
 		weekly,
 		sections,
 		records: weekly ? weeklyRecords(sections.get("기록") ?? "") : [],
+		studio: readStudio(str(d.studio_ep), str(d.studio_stage), sections.get("요청 요약") ?? ""),
 		issues: [],
 	};
 	if (!REQUEST_ID_RE.test(r.id)) r.issues.push(`id 형식이 R-YYYYMMDD-N이 아니에요: ${r.id || "(없음)"}`);

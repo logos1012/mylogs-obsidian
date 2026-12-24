@@ -8,7 +8,7 @@ import type MyLogsPlugin from "../main.ts";
 import { activateStudio } from "../studio/view.ts";
 import { activateEnglish } from "../english/view.ts";
 import { activateWriting } from "../writing/view.ts";
-import { activateWakeUpJake } from "../wakeupjake/view.ts";
+import { openStudioApp } from "../work-inbox/studio-link-ui.ts";
 import { activateStudy } from "../study/register.ts";
 import { activateVisionBoard } from "../vision/register.ts";
 import { type WorkspaceKey, workspaceKey } from "./wheel.ts";
@@ -18,7 +18,9 @@ export interface ElementWorkspace {
 	/** What is in there, one short line. */
 	desc: string;
 	icon: string;
-	/** `from`: the tab to reuse when the screen is not open yet. */
+	/** Another app, not a tab here. */
+	app?: boolean;
+	/** `from`: the tab to reuse when the screen is not open yet. Resolves to false when this device cannot open it. */
 	open: (plugin: MyLogsPlugin, from?: WorkspaceLeaf) => Promise<unknown>;
 }
 
@@ -26,7 +28,7 @@ const WORKSPACES: Record<WorkspaceKey, ElementWorkspace> = {
 	studio: { label: "콘텐츠 스튜디오", desc: "원고 · 보드 · 예약", icon: "pen-tool", open: (p, from) => activateStudio(p, from) },
 	english: { label: "영어 스튜디오", desc: "복습 · 물어보기 · 퀴즈", icon: "languages", open: activateEnglish },
 	writing: { label: "글쓰기 스튜디오", desc: "주제 · 글 · 작품 · 마인드맵", icon: "pen-line", open: activateWriting },
-	youtube: { label: "Wake Up Jake 스튜디오", desc: "실험 · 소스 · 발행 달력", icon: "clapperboard", open: activateWakeUpJake },
+	youtube: { label: "Wake Up Jake 스튜디오", desc: "맥 앱에서 영상 만들기", icon: "clapperboard", app: true, open: openStudioApp },
 	study: { label: "Study", desc: "자료 읽기 · 질문 · 형광펜", icon: "graduation-cap", open: activateStudy },
 	vision: { label: "Vision Board", desc: "비전 카드 · 확언", icon: "sparkles", open: activateVisionBoard },
 };

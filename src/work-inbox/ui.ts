@@ -8,10 +8,14 @@
 
 import { type App, type Component, MarkdownRenderer, Menu, Modal, Notice, Platform, Setting, setIcon, TFile } from "obsidian";
 import { promptText } from "../desk/modals.ts";
+import { renderMaterials } from "../projects/materials-ui.ts";
 import { chooseFiles, pickTarget } from "../ui/mobile.ts";
 import { tip } from "../ui/tip.ts";
 import { addRequestFiles, calendarQuestion, changeRequestStatus, type CalendarChoice, type FileKind, type IncomingFile, toggleCalendarRef } from "./actions.ts";
 import { type CalRef, openRefs } from "./calendar.ts";
+import { requestOwner } from "./materials-owner.ts";
+import { withoutStudio } from "./studio-link.ts";
+import { renderStudio } from "./studio-link-ui.ts";
 import { dLabel, daysLeft, effectiveDue, effectiveReceived, groupEndedByYear, isEnded, matchesQuery, sameSeries, sortActive, statusesFor, type WorkRequest } from "./model.ts";
 import type { FileEntry, InboxSnapshot, WorkHost, WorkInboxStore } from "./store.ts";
 import type { InboxSide } from "./model.ts";
@@ -26,6 +30,10 @@ export interface InboxUiHost extends WorkHost {
 	openRequest(id: string): void;
 	backToList(): void;
 	openProject(id: string): void;
+	/** 프로젝트 이름 (못 찾으면 빈 문자열 → id를 그대로 보여 준다). */
+	projectTitle?(id: string): string;
+	/** 프로젝트가 있는 건을 「끝」으로 바꾼 뒤 (「11-8」 2: 다음 업무를 묻는다). */
+	afterFinish?(r: WorkRequest): Promise<void>;
 	canNavigate(): boolean;
 }
 
@@ -53,7 +61,7 @@ function button(el: HTMLElement, text: string, onClick: (e: MouseEvent) => void,
 	return b;
 }
 
-function dueChip(parent: HTMLElement, due: string, today: string, ended: boolean): void {
+export function dueChip(parent: HTMLElement, due: string, today: string, ended: boolean): void {
 	if (!due) {
 		parent.createSpan({ cls: "wi-due is-none", text: S.noDue });
 		return;
@@ -66,7 +74,7 @@ function dueChip(parent: HTMLElement, due: string, today: string, ended: boolean
 	}
 }
 
-function statusPill(parent: HTMLElement, status: string): HTMLElement {
+export function statusPill(parent: HTMLElement, status: string): HTMLElement {
 	return parent.createSpan({ cls: `wi-status st-${status.replace(/\s+/g, "")}`, text: status || "?" });
 }
 
@@ -226,13 +234,16 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	if (r.project) {
 		const c = chips.createEl("button", { cls: "pf-chip wi-chip is-project", attr: { type: "button" } });
 		setIcon(c.createSpan({ cls: "wi-chip-ic" }), "folder-kanban");
-		c.appendText(r.project);
+		c.appendText(h.projectTitle?.(r.project) || r.project);
+		tip(c, `${S.project} 열기 · ${r.project}`);
 		c.addEventListener("click", () => h.openProject(r.project));
 	}
 	if (r.issues.length) {
 		const box = page.createDiv({ cls: "pf-notice wi-issues" });
 		box.createDiv({ text: `${S.issues}: ${r.issues.join(" · ")}` });
 	}
+
+	if (r.studio) renderStudio(page, r.studio);
 
 	const layout = page.createDiv({ cls: "pf-workspace-layout wi-layout" });
 	const main = layout.createDiv({ cls: "pf-workspace-main" });
@@ -248,13 +259,17 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 	const files = snap.files.get(r.id) ?? { received: [], submitted: [], refs: [], old: [] };
 	// 메모 칸은 제출본 칸의 아래 끝까지만 늘어난다 (넘치면 칸 안에서 스크롤).
 	let anchor: HTMLElement | null = null;
-	md(main, S.summary, r.sections.get("요청 요약"));
+	/** 「참고자료」 (S3, 링크만): 프로젝트 화면과 같은 칸. 볼트 파일 칸들과 떨어진 옆 칸에 둔다. */
+	const materials = () => renderMaterials(side, h, requestOwner(r), h.component, S.materialsNote);
+	const summary = r.sections.get("요청 요약");
+	md(main, S.summary, r.studio && summary ? withoutStudio(summary) : summary);
 	if (r.weekly) {
 		md(main, S.tips, r.sections.get("작성 요령"));
 		anchor = renderRecords(main, h, snap, r, files.received, files.submitted);
 		// 관련 자료는 날짜 칸으로 나누지 않는다 (여러 주에 걸쳐 쓰는 자료).
 		fileBlock(main, h, r, "refs", files.refs, "");
 		renderTasks(side, h, r);
+		materials();
 		// 날짜 칸 밖의 파일 (있을 때만; 보통은 기록 카드 안에).
 		const loose = (xs: FileEntry[]) => xs.filter((f) => !f.group);
 		if (loose(files.received).length || !r.records.length) fileBlock(side, h, r, "received", loose(files.received), "");
@@ -268,6 +283,7 @@ export function renderRequestScreen(root: HTMLElement, h: InboxUiHost, snap: Inb
 		anchor = fileBlock(main, h, r, "submitted", files.submitted, "");
 		oldBlock(main, h, files.old, st);
 		renderTasks(side, h, r);
+		materials();
 	}
 	renderPast(side, h, snap, r);
 	const memo = md(side, S.memo, r.sections.get("메모"), "wi-memo");
@@ -627,4 +643,5 @@ export async function statusFlow(h: InboxUiHost, snap: InboxSnapshot, r: WorkReq
 	const res = await changeRequestStatus(h, h.store, r.id, status, { calendar, why, expectedText: snap.texts.get(r.path) });
 	new Notice(res.calendarFailed.length ? `${res.message}\n달력 줄을 못 바꾼 곳: ${res.calendarFailed.join(" / ")}` : res.message, res.ok ? 4000 : 8000);
 	h.rerender();
+	if (res.ok && status === "끝" && r.project) await h.afterFinish?.(r);
 }

@@ -14,7 +14,6 @@ import {
 	addFromLink,
 	applyMetaEdit,
 	attachmentFolderOf,
-	attachmentPath,
 	attachmentsOf,
 	type DiaryEntry,
 	diaryRoot,
@@ -23,7 +22,6 @@ import {
 	isEntryPath,
 	type MetaEdit,
 	newEntryText,
-	nextAttachmentNo,
 	parseEntry,
 	parsePrompts,
 	promptsPathOf,
@@ -33,6 +31,7 @@ import {
 	templatePathOf,
 	withBody,
 } from "./model.ts";
+import { privatePhotosOf } from "./photos.ts";
 import { registerEntry, unregisterEntry } from "./ops.ts";
 import { isConflict, rememberWrite } from "./sync.ts";
 import { DEFAULT_ENTRY_TEMPLATE } from "./templates.ts";
@@ -240,33 +239,7 @@ export function addFrom(host: DiaryHost, e: DiaryEntry, link: string): Promise<D
 
 // ───────────────────────── attachments ─────────────────────────
 
-/** Save a pasted / dropped image under `99 작업실/첨부/{YYYY-MM}/{entry} {NN}.{ext}` (「3」). Returns the vault path. */
-export async function saveAttachment(host: DiaryHost, e: Pick<DiaryEntry, "name">, file: File): Promise<string | null> {
-	const { app } = host;
-	const r = root(host);
-	const folderPath = normalizePath(attachmentFolderOf(r, e.name));
-	try {
-		await ensureFolder(app, folderPath);
-	} catch (err) {
-		console.error("[MyLogs] Diary attachment folder failed", err);
-		new Notice("MyLogs: 첨부 폴더를 만들지 못했어요.");
-		return null;
-	}
-	const folder = app.vault.getAbstractFileByPath(folderPath);
-	const existing = folder instanceof TFolder ? folder.children.map((c) => c.name) : [];
-	const ext = (file.name.match(/\.([A-Za-z0-9]+)$/)?.[1] ?? file.type.split("/")[1] ?? "png").toLowerCase();
-	const path = normalizePath(attachmentPath(r, e.name, nextAttachmentNo(e.name, existing), ext));
-	try {
-		await app.vault.createBinary(path, await file.arrayBuffer());
-		return path;
-	} catch (err) {
-		console.error("[MyLogs] Diary attachment save failed", err);
-		new Notice("MyLogs: 사진을 저장하지 못했어요.");
-		return null;
-	}
-}
-
-/** Files this entry owns (named `{entry} NN.*` or embedded from 첨부). */
+/** Vault files this entry owns, from before pictures went to S3 (named `{entry} NN.*` or embedded from 첨부). */
 export function attachmentFiles(host: DiaryHost, e: DiaryEntry): TFile[] {
 	const r = root(host);
 	const folder = host.app.vault.getAbstractFileByPath(normalizePath(attachmentFolderOf(r, e.name)));
@@ -277,6 +250,9 @@ export function attachmentFiles(host: DiaryHost, e: DiaryEntry): TFile[] {
 }
 
 // ───────────────────────── 「4-5」 삭제 ─────────────────────────
+
+/** The plugin has no right to delete there. */
+export const keptInS3 = (n: number) => `S3에 올린 사진 ${n}장은 지울 권한이 없어서 그대로 남아요.`;
 
 /** Trash the entry and its attachments, remove the row, recompute 「월별」, one 변경 기록 line. */
 export async function deleteEntry(host: DiaryHost, e: DiaryEntry): Promise<boolean> {
@@ -308,7 +284,8 @@ export async function deleteEntry(host: DiaryHost, e: DiaryEntry): Promise<boole
 			new Notice("MyLogs: 파일은 지웠지만 등록부를 고치지 못했어요.");
 		}
 	}
-	new Notice(`「${displayTitle(e)}」을(를) 휴지통으로 옮겼어요${attachments.length ? ` (첨부 ${attachments.length}개 포함)` : ""}.`);
+	const inS3 = privatePhotosOf(e.body, host.settings.studio.s3Bucket.trim()).length;
+	new Notice(`「${displayTitle(e)}」을(를) 휴지통으로 옮겼어요${attachments.length ? ` (첨부 ${attachments.length}개 포함)` : ""}.${inS3 ? ` ${keptInS3(inS3)}` : ""}`);
 	return true;
 }
 
