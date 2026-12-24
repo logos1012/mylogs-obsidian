@@ -3,6 +3,8 @@
  *
  * A file that is uploaded but not in the note yet waits in `pending` (also in this device's local
  * storage, so closing the app does not lose it); 「다시 적기」 writes the note again without a new upload.
+ * Above 16MB a file goes up in pieces (`../studio/s3-multipart.ts`) and is never read whole.
+ * Uploads outlive the screen, not the plugin: `stopUploads` runs when it unloads.
  * Presigned addresses are made on every click, handed to the browser and forgotten: never cached,
  * logged or put in an error. Raw network errors are replaced for the same reason.
  */
@@ -11,13 +13,15 @@ import { type App, Platform, TFile } from "obsidian";
 import { commitBatch } from "../pinboard/batch.ts";
 import { exclusive, readProject, vaultIO } from "../pinboard/create-actions.ts";
 import { headPrivate, isS3Ready, mimeOf, presignGet, putPrivate, type S3Config, S3HttpError, type Send } from "../studio/s3.ts";
+import { FileReadError, orCancel, putPrivateLarge, SizeCheckError, UploadCancelled } from "../studio/s3-multipart.ts";
 import { obsidianSend, s3Config } from "../studio/settings.ts";
 import { activeRoot, archiveRoot, type ProjectsHost } from "./actions.ts";
-import { addMaterials, dispositionFor, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_NOTE, MATERIALS_PREFIX, MAX_BYTES, newMaterial, newMaterialsNote, readMaterials } from "./materials.ts";
+import { addMaterials, dispositionFor, dropMaterial, expiresFor, type Material, type MaterialLine, MATERIALS_NOTE, MATERIALS_PREFIX, MAX_BYTES, newMaterial, newMaterialsNote, ONE_SHOT_BYTES, readMaterials } from "./materials.ts";
 import { hubLocation, type Project } from "./model.ts";
 
 export const NEED_KEYS = "S3 버킷·리전·키가 필요해요. 설정 › 콘텐츠 스튜디오에서 넣어 주세요.";
-export const TOO_BIG = "16MB가 넘어요. 큰 파일은 다음 버전에서 지원해요.";
+export const TOO_BIG = "5GB가 넘어요. 한 파일에 5GB까지 넣을 수 있어요.";
+export const CANCELLED = "취소했어요.";
 const READ_ONLY = "보관된 프로젝트는 자료를 바꿀 수 없어요.";
 const NOTE_FAILED = "파일은 S3에 올라갔지만 목록에 적지 못했어요.";
 
@@ -30,6 +34,8 @@ export interface MaterialDeps {
 	wait(ms: number): Promise<void>;
 	open(url: string): void | Promise<void>;
 	desktop(): boolean;
+	/** Pieces of a big file sent at once. */
+	parallel(): number;
 }
 
 const realDeps: MaterialDeps = {
@@ -45,19 +51,27 @@ const realDeps: MaterialDeps = {
 		return shell.openExternal(url);
 	},
 	desktop: () => Platform.isDesktopApp,
+	parallel: () => (Platform.isMobile ? 1 : 3),
 };
 
 export interface Problem { names: string[]; why: string }
 export interface MaterialsState {
 	/** Uploads and note writes waiting or running. */
 	running: number;
-	/** `제안서.pdf 올리는 중… (1/3)` */
+	/** `제안서.pdf 올리는 중… (1/3)`, `영상.mp4 올리는 중… 42%` */
 	step: string;
+	/** Of the file going up now; null when it goes in one request. */
+	percent: number | null;
+	canCancel: boolean;
+	/** Cancels every upload asked for so far; replaced after a cancel. */
+	stop: AbortController;
 	problems: Problem[];
 	/** Uploaded, not in the note yet. */
 	pending: Material[];
 	queue: Promise<unknown>;
 	listeners: Set<() => void>;
+	/** Only `step` and `percent` moved. */
+	ticks: Set<() => void>;
 }
 
 // ───────────────────────── state (outlives a redraw of the view) ─────────────────────────
@@ -76,12 +90,31 @@ export function materialsState(host: ProjectsHost, id: string): MaterialsState {
 	let st = all.get(id);
 	if (!st) {
 		const kept = storedPending(host.app)[id];
-		all.set(id, (st = { running: 0, step: "", problems: [], pending: Array.isArray(kept) ? kept : [], queue: Promise.resolve(), listeners: new Set() }));
+		all.set(id, (st = { running: 0, step: "", percent: null, canCancel: false, stop: new AbortController(), problems: [], pending: Array.isArray(kept) ? kept : [], queue: Promise.resolve(), listeners: new Set(), ticks: new Set() }));
 	}
 	return st;
 }
 
 const changed = (st: MaterialsState) => [...st.listeners].forEach((fn) => fn());
+
+function setStep(st: MaterialsState, step: string, percent: number | null, canCancel: boolean): void {
+	Object.assign(st, { step, percent, canCancel });
+	changed(st);
+}
+
+/** 「취소」: the file going up and everything waiting behind it in this project. */
+export function cancelUploads(host: ProjectsHost, id: string): void {
+	const st = materialsState(host, id);
+	const { stop } = st;
+	st.stop = new AbortController();
+	stop.abort();
+}
+
+const UNLOAD = "unload";
+/** The plugin is being turned off. */
+export function stopUploads(app: App): void {
+	states.get(app)?.forEach((st) => st.stop.abort(UNLOAD));
+}
 
 function setPending(host: ProjectsHost, id: string, st: MaterialsState, pending: Material[]): void {
 	st.pending = pending;
@@ -101,7 +134,7 @@ function enqueue<T>(st: MaterialsState, job: () => Promise<T>): Promise<T> {
 	changed(st);
 	const run = st.queue.then(job).finally(() => {
 		st.running--;
-		if (!st.running) st.step = "";
+		if (!st.running) Object.assign(st, { step: "", percent: null, canCancel: false });
 		changed(st);
 	});
 	st.queue = run.catch(() => undefined);
@@ -118,10 +151,17 @@ function s3Reason(e: unknown, action: "s3:PutObject" | "s3:GetObject"): string {
 	if (e.code === "NoSuchBucket") return "S3 버킷을 찾지 못했어요. 설정에서 버킷 이름을 확인해 주세요.";
 	if (e.status === 404) return "S3에 이 파일이 없어요.";
 	if (e.status === 301 || e.status === 400) return `S3가 받지 않았어요 (${e.status}). 설정에서 버킷과 리전을 확인해 주세요.`;
+	if (e.status < 300) return `S3가 파일을 마무리하지 못했어요 (${e.code}). 다시 올려 주세요.`;
 	return `S3가 잠시 답하지 않아요 (${e.status}). 조금 뒤 다시 해 주세요.`;
 }
 /** The same thing will happen to every other file. */
-const isFatal = (e: unknown) => e instanceof S3HttpError && e.status >= 300 && e.status < 500;
+const isFatal = (e: unknown) => e instanceof S3HttpError && e.status >= 300 && e.status < 500 && e.status !== 429 && !/^(NoSuchUpload|InvalidPart|InvalidPartOrder|EntityTooSmall|RequestTimeout)$/.test(e.code);
+
+function uploadReason(e: unknown): string {
+	if (e instanceof FileReadError) return "파일을 읽지 못했어요. 올리는 동안 옮기거나 고치지 않았는지 확인해 주세요.";
+	if (e instanceof SizeCheckError) return `S3에 올라간 크기를 확인하지 못해서 목록에 적지 않았어요.${e.why ? ` ${s3Reason(e.why, "s3:GetObject")}` : " 다시 올려 주세요."}`;
+	return s3Reason(e, "s3:PutObject");
+}
 
 // ───────────────────────── note ─────────────────────────
 
@@ -192,9 +232,11 @@ export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], d
 	const d = { ...realDeps, ...deps };
 	const st = materialsState(host, p.id);
 	if (!st.running) st.problems = [];
+	const { signal } = st.stop;
 	return enqueue(st, async () => {
 		let done = 0;
 		const failAll = (from: number, why: string) => files.slice(from).forEach((f) => addProblem(st, f.name, f.size > MAX_BYTES ? TOO_BIG : why));
+		if (signal.aborted) return failAll(0, CANCELLED), 0;
 		const c = d.config(host);
 		if (!isS3Ready(c)) return failAll(0, NEED_KEYS), 0;
 		try {
@@ -203,34 +245,62 @@ export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], d
 			return failAll(0, e instanceof Error ? e.message : READ_ONLY), 0;
 		}
 		for (const [i, f] of files.entries()) {
+			if (signal.aborted) {
+				failAll(i, CANCELLED);
+				break;
+			}
 			if (f.size > MAX_BYTES) {
 				addProblem(st, f.name, TOO_BIG);
 				continue;
 			}
-			st.step = `${f.name} 올리는 중…${files.length > 1 ? ` (${i + 1}/${files.length})` : ""}`;
-			changed(st);
-			let body: ArrayBuffer;
-			try {
-				body = await f.arrayBuffer();
-			} catch {
-				addProblem(st, f.name, "읽지 못했어요. 폴더는 넣을 수 없어요.");
-				continue;
-			}
-			if (!body.byteLength) {
-				addProblem(st, f.name, "빈 파일이에요.");
-				continue;
+			const large = f.size > ONE_SHOT_BYTES;
+			const nth = files.length > 1 ? ` (${i + 1}/${files.length})` : "";
+			const uploading = (percent: string) => `${f.name} 올리는 중…${percent}${nth}`;
+			setStep(st, uploading(large ? " 0%" : ""), large ? 0 : null, true);
+			let body: ArrayBuffer | null = null;
+			if (!large) {
+				try {
+					body = await f.arrayBuffer();
+				} catch {
+					addProblem(st, f.name, "읽지 못했어요. 폴더는 넣을 수 없어요.");
+					continue;
+				}
+				if (!body.byteLength) {
+					addProblem(st, f.name, "빈 파일이에요.");
+					continue;
+				}
 			}
 			let m: Material;
 			try {
-				m = newMaterial({ projectId: p.id, name: f.name, size: body.byteLength, bucket: c.bucket, now: d.now(), random: d.random() });
+				m = newMaterial({ projectId: p.id, name: f.name, size: body?.byteLength ?? f.size, bucket: c.bucket, now: d.now(), random: d.random() });
 			} catch (e) {
 				failAll(i, e instanceof Error ? e.message : String(e));
 				break;
 			}
 			try {
-				await putPrivate(c, d.send, m.key, body, mimeOf(m.key));
+				if (signal.aborted) throw new UploadCancelled();
+				if (body) await orCancel(signal, putPrivate(c, d.send, m.key, body, mimeOf(m.key)));
+				else
+					await putPrivateLarge(c, d.send, {
+						key: m.key,
+						file: f,
+						contentType: mimeOf(m.key),
+						parallel: d.parallel(),
+						signal,
+						wait: d.wait,
+						progress: (sent) => {
+							st.percent = Math.floor((sent / f.size) * 100);
+							st.step = uploading(` ${st.percent}%`);
+							st.ticks.forEach((fn) => fn());
+						},
+						finishing: () => setStep(st, `${f.name} 마무리하는 중…${nth}`, 100, false),
+					});
 			} catch (e) {
-				const why = s3Reason(e, "s3:PutObject");
+				if (e instanceof UploadCancelled) {
+					failAll(i, CANCELLED);
+					break;
+				}
+				const why = uploadReason(e);
 				if (isFatal(e)) {
 					failAll(i, why);
 					break;
@@ -239,6 +309,8 @@ export function uploadMaterials(host: ProjectsHost, p: Project, files: File[], d
 				continue;
 			}
 			setPending(host, p.id, st, [...st.pending, m]);
+			// Turned off in the last moment: the next start offers 「다시 적기」.
+			if (signal.reason === UNLOAD) break;
 			const before = st.pending.length;
 			if (await flush(host, p, st, d)) done += before - st.pending.length;
 		}

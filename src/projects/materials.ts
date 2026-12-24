@@ -12,7 +12,9 @@ import { setFrontmatterScalar } from "../writer.ts";
 
 export const MATERIALS_NOTE = "99 작업실/10 자료/참고자료.md";
 export const MATERIALS_PREFIX = `${PRIVATE_PREFIX}projects/`;
-export const MAX_BYTES = 16 * 1024 * 1024;
+/** Up to here a file goes up in one request; above it, in pieces. */
+export const ONE_SHOT_BYTES = 16 * 1024 * 1024;
+export const MAX_BYTES = 5 * 1024 * 1024 * 1024;
 
 export interface Material {
 	/** `YYYY-MM-DD` */
@@ -57,6 +59,7 @@ export function materialKey(projectId: string, name: string, now: Date, random: 
 }
 
 export function sizeLabel(bytes: number): string {
+	if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)}GB`;
 	return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`;
 }
 

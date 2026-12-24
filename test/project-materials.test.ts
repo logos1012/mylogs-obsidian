@@ -5,14 +5,15 @@ import { createRequire } from "node:module";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addMaterials, dispositionFor, dropMaterial, expiresFor, formatMaterial, type Material, MATERIALS_PREFIX, materialKey, MAX_BYTES, newMaterial, newMaterialsNote, parseMaterial, readMaterials, sizeLabel } from "../src/projects/materials.ts";
-import { mimeOf, presignGet, putPrivate } from "../src/studio/s3.ts";
+import { addMaterials, dispositionFor, dropMaterial, expiresFor, formatMaterial, type Material, MATERIALS_PREFIX, materialKey, MAX_BYTES, newMaterial, newMaterialsNote, ONE_SHOT_BYTES, parseMaterial, readMaterials, sizeLabel } from "../src/projects/materials.ts";
+import { headerOf, mimeOf, presignGet, putPrivate } from "../src/studio/s3.ts";
+import { PART_BYTES, planParts } from "../src/studio/s3-multipart.ts";
 
 // Real actions and parsers; only the vault storage, the network and the browser are simulated.
 
 const temp = mkdtempSync(join(tmpdir(), "mylogs-materials-test-"));
 after(() => rmSync(temp, { recursive: true, force: true }));
-const stub = `export class Modal{};export class SuggestModal{};export const moment=Object.assign((d)=>({format:()=>'',isoWeek:()=>1}),{});export function setIcon(){};export function setTooltip(){};export const Platform={isMobile:false};export const requestUrl=async()=>{throw new Error("no network in tests")};export class App{};export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{constructor(path){this.path=path;this.name=path.split('/').pop();this.basename=this.name.replace(/\\.md$/,'')}};export class TFolder{constructor(path){this.path=path;this.name=path.split('/').pop();this.children=[]}};export const normalizePath=p=>p.replace(/\\\\/g,'/').replace(/\\/+/g,'/').replace(/^\\/|\\/$/g,'');`;
+const stub = `export class Modal{};export class SuggestModal{};export const moment=Object.assign((d)=>({format:()=>'',isoWeek:()=>1}),{});export function setIcon(){};export function setTooltip(){};export const Platform={isMobile:false,isDesktopApp:true};export const requestUrl=async()=>{throw new Error("no network in tests")};export class App{};export class PluginSettingTab{};export class Setting{};export class Notice{};export class TFile{constructor(path){this.path=path;this.name=path.split('/').pop();this.basename=this.name.replace(/\\.md$/,'')}};export class TFolder{constructor(path){this.path=path;this.name=path.split('/').pop();this.children=[]}};export const normalizePath=p=>p.replace(/\\\\/g,'/').replace(/\\/+/g,'/').replace(/^\\/|\\/$/g,'');`;
 const result = await build({ stdin: { contents: `export * from './src/projects/materials-actions.ts';export {readProject,exclusive} from './src/pinboard/create-actions.ts';export {DEFAULT_SETTINGS} from './src/settings.ts';export {TFile,TFolder} from 'obsidian';`, resolveDir: resolve(import.meta.dirname, "..") }, bundle: true, format: "cjs", platform: "node", write: false, plugins: [{ name: "mock-obsidian", setup(b) { b.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "mock" })); b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: stub, loader: "js" })); } }] });
 writeFileSync(join(temp, "actions.cjs"), result.outputFiles[0].text);
 const api = createRequire(import.meta.url)(join(temp, "actions.cjs"));
@@ -105,7 +106,7 @@ test("한글·오피스는 원래 이름으로 내려받고, PDF·그림은 바�
 });
 
 test("sizes", () => {
-	assert.deepEqual([1, 2048, 1024 * 1024, 3_355_443].map(sizeLabel), ["1KB", "2KB", "1.0MB", "3.2MB"]);
+	assert.deepEqual([1, 2048, 1024 * 1024, 3_355_443, 1024 ** 3, 5 * 1024 ** 3].map(sizeLabel), ["1KB", "2KB", "1.0MB", "3.2MB", "1.0GB", "5.0GB"]);
 });
 
 const CONFIG = { bucket: "test-bucket", region: "ap-northeast-2", prefix: "artifacts/studio", accessKeyId: "AK", secretAccessKey: "SK" };
@@ -177,13 +178,14 @@ test("upload: a private PUT, then one note with a line per file", async () => {
 	assert.equal(v.data.size, 2);
 });
 
-test("16MB is the limit: larger files are not read, sent or saved in the vault", async () => {
+test("5GB is the limit, and exactly 16MB still goes up in one request", async () => {
 	const v = await setup();
-	const big = { name: "big.mov", size: MAX_BYTES + 1, arrayBuffer: () => assert.fail("must not read") };
-	assert.equal(await v.upload([big, file("딱 맞음.zip", MAX_BYTES)]), 1);
-	assert.equal(v.sent.length, 1);
+	const big = { name: "big.mov", size: MAX_BYTES + 1, arrayBuffer: () => assert.fail("must not read"), slice: () => assert.fail("must not read") };
+	assert.equal(await v.upload([big, file("딱 맞음.zip", ONE_SHOT_BYTES)]), 1);
+	assert.deepEqual(v.sent.map((r) => r.method), ["PUT"]);
+	assert.equal(new URL(v.sent[0].url).search, "");
 	assert.deepEqual(v.state().problems.map((x: any) => x.names), [["big.mov"]]);
-	assert.match(v.state().problems[0].why, /큰 파일은 다음 버전에서 지원/);
+	assert.match(v.state().problems[0].why, /5GB가 넘어요/);
 });
 
 test("one failed file does not undo the others", async () => {
@@ -332,4 +334,272 @@ test("open: signed again on every click, 5 minutes or 1 hour, and never in an er
 	assert.equal(v.sent.length, before);
 	assert.equal(v.opened.length, 4);
 	assert.doesNotMatch(JSON.stringify([...v.data, ...v.local]), /X-Amz/);
+});
+
+// ───────────────────────── big files: S3 multipart ─────────────────────────
+
+const MB = 1024 * 1024;
+const tick = () => new Promise((r) => setImmediate(r));
+const until = async (ok: () => boolean) => { for (const end = Date.now() + 5000; Date.now() < end; await tick()) if (ok()) return; assert.fail("timed out"); };
+
+/** A File of any size that holds nothing: only slices can be read, and it counts what is read and not sent yet. */
+function bigFile(name: string, size: number, onRead = () => {}) {
+	const slices: [number, number][] = [];
+	return { name, size, slices, arrayBuffer: () => assert.fail("the whole file must never be read"), slice: (a: number, b: number) => ({ arrayBuffer: async () => { slices.push([a, b]); onRead(); return new ArrayBuffer(b - a); } }) };
+}
+
+type Req = { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer };
+type Res = { status: number; text: string; headers?: Record<string, string> };
+/** Answers like S3. `on` may answer first (or throw); `hold` keeps parts in the air until released. */
+function fakeS3(o: { on?: (kind: string, part: number, tries: number, r: Req) => Res | void; hold?: boolean } = {}) {
+	const s = { log: [] as string[], now: 0, most: 0, bytes: 0, mostBytes: 0, done: "", held: [] as (() => void)[], reqs: [] as Req[] };
+	const tries = new Map<string, number>(), got = new Map<number, number>();
+	const send = async (r: Req): Promise<Res> => {
+		const q = new URL(r.url).searchParams;
+		const part = Number(q.get("partNumber") ?? 0);
+		const kind = r.method === "HEAD" ? "head" : r.method === "DELETE" ? "abort" : q.has("uploads") ? "create" : part ? "part" : r.method === "POST" ? "complete" : "put";
+		const id = kind + (part || "");
+		s.log.push(id);
+		s.reqs.push(r);
+		tries.set(id, (tries.get(id) ?? 0) + 1);
+		if (kind === "part") {
+			s.most = Math.max(s.most, ++s.now);
+			s.mostBytes = Math.max(s.mostBytes, (s.bytes += r.body!.byteLength));
+			await (o.hold ? new Promise<void>((ok) => s.held.push(ok)) : new Promise((ok) => setTimeout(ok, 20)));
+			s.now--;
+			s.bytes -= r.body!.byteLength;
+		}
+		const own = o.on?.(kind, part, tries.get(id)!, r);
+		if (own) return own;
+		if (kind === "create") return { status: 200, text: "<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>" };
+		if (kind === "part") { got.set(part, r.body!.byteLength); return { status: 200, text: "", headers: { [part % 2 ? "ETag" : "etag"]: `"e${part}"` } }; }
+		if (kind === "complete") { s.done = new TextDecoder().decode(r.body); return { status: 200, text: "<?xml version=\"1.0\"?>\n  <CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>" }; }
+		if (kind === "head") return { status: 200, text: "", headers: { "Content-Length": String([...got.values()].reduce((a, b) => a + b, 0)) } };
+		return { status: kind === "abort" ? 204 : 200, text: "" };
+	};
+	return Object.assign(s, { send, count: (k: string) => s.log.filter((x) => x.replace(/\d+$/, "") === k).length });
+}
+const why = (v: any) => v.state().problems.map((x: any) => x.why).join("\n");
+
+test("pieces: every byte once, never more than 10,000", () => {
+	const spans = (n: number) => planParts(n).map((p) => p.end - p.start);
+	assert.deepEqual(spans(16 * MB), [8 * MB, 8 * MB]);
+	assert.deepEqual(spans(16 * MB + 1), [8 * MB, 8 * MB, 1]);
+	assert.deepEqual(spans(24 * MB), [8 * MB, 8 * MB, 8 * MB]);
+	for (const n of [MAX_BYTES, 200 * 1024 ** 3]) {
+		const ps = planParts(n);
+		assert.ok(ps.length <= 10_000);
+		ps.forEach((p, i) => assert.ok(p.number === i + 1 && p.start === (ps[i - 1]?.end ?? 0)));
+		assert.equal(ps.at(-1)!.end, n);
+	}
+	assert.equal(headerOf({ "X-A": "1", ETAG: "e" }, "etag"), "e");
+	assert.equal(headerOf(undefined, "etag"), "");
+});
+
+test("big file: pieces of 8MB, three at a time, ETags in order, size checked, then the note", async () => {
+	const v = await setup();
+	const s3 = fakeS3();
+	// Read and not yet taken by S3: what is in memory, waiting for a signature included.
+	let taken = 0, held = 0;
+	const f = bigFile("영상.mp4", 50 * MB + 5, () => (held = Math.max(held, f.slices.length - taken)));
+	v.state().ticks.add(() => taken++);
+	assert.equal(await v.upload([f], { send: s3.send }), 1);
+	assert.equal(f.slices.length, 7);
+	assert.deepEqual(f.slices.at(-1), [48 * MB, 50 * MB + 5]);
+	assert.equal(s3.most, 3);
+	assert.equal(held, 3);
+	assert.ok(s3.mostBytes <= 3 * PART_BYTES);
+	assert.equal(s3.log[0], "create");
+	assert.deepEqual(s3.log.slice(-2), ["complete", "head"]);
+	assert.equal(s3.count("abort"), 0);
+	assert.deepEqual([...s3.done.matchAll(/<PartNumber>(\d+)<\/PartNumber><ETag>([^<]+)<\/ETag>/g)].map((m) => [m[1], m[2]]), [1, 2, 3, 4, 5, 6, 7].map((n) => [String(n), `&quot;e${n}&quot;`]));
+	assert.equal(s3.reqs[0].headers["content-type"], "video/mp4");
+	assert.equal(new Set(s3.reqs.map((r) => r.headers.authorization)).size, s3.reqs.length);
+	for (const r of s3.reqs) assert.ok(new URL(r.url).pathname.startsWith("/private/projects/P-newsletter/"));
+	assert.match(v.note()!, / · 50\.0MB\n$/);
+	assert.doesNotMatch(v.note()!, /up-1|https:|X-Amz/);
+});
+
+test("16MB + 1 goes up in pieces; a phone sends one at a time; out-of-order answers keep their numbers", async () => {
+	const v = await setup();
+	const s3 = fakeS3();
+	assert.equal(await v.upload([bigFile("a.mp4", ONE_SHOT_BYTES + 1)], { send: s3.send, parallel: () => 1 }), 1);
+	assert.equal(s3.most, 1);
+	assert.deepEqual(s3.log, ["create", "part1", "part2", "part3", "complete", "head"]);
+	const slow = fakeS3({ hold: true });
+	const run = v.upload([bigFile("b.mp4", 24 * MB)], { send: slow.send });
+	await until(() => slow.held.length === 3);
+	for (const go of slow.held.reverse()) { go(); await tick(); }
+	assert.equal(await run, 1);
+	assert.match(slow.done, /1<\/PartNumber><ETag>&quot;e1.*2<\/PartNumber><ETag>&quot;e2.*3<\/PartNumber><ETag>&quot;e3/);
+});
+
+test("progress: percent and which file, without a full redraw", async () => {
+	const v = await setup();
+	const st = v.state(), steps: string[] = [];
+	let draws = 0;
+	st.ticks.add(() => steps.push(st.step));
+	st.listeners.add(() => { draws++; if (st.step) steps.push(st.step); });
+	await v.upload([bigFile("영상.mp4", 80 * MB), file("a.pdf")], { send: fakeS3().send });
+	assert.ok(steps.includes("영상.mp4 올리는 중… 40% (1/2)"), steps.join());
+	assert.ok(steps.includes("영상.mp4 마무리하는 중… (1/2)"));
+	assert.ok(steps.includes("a.pdf 올리는 중… (2/2)"));
+	assert.ok(draws < 8, String(draws));
+	assert.deepEqual([st.step, st.percent, st.canCancel], ["", null, false]);
+});
+
+test("a piece is tried again after a network error, 5xx, 429 and 400 RequestTimeout", async () => {
+	const v = await setup();
+	const waits: number[] = [];
+	const s3 = fakeS3({ on: (k, n, t) => {
+		if (k === "part" && n === 1 && t === 1) throw new Error("net::ERR https://secret");
+		if (k === "part" && n === 1 && t <= 3) return { status: t === 2 ? 503 : 429, text: "" };
+		return k === "part" && n === 2 && t === 1 ? { status: 400, text: "<Error><Code>RequestTimeout</Code></Error>" } : undefined;
+	} });
+	assert.equal(await v.upload([bigFile("a.mp4", 20 * MB)], { send: s3.send, wait: async (ms: number) => void waits.push(ms) }), 1);
+	assert.equal(s3.log.filter((x) => x === "part1").length, 4);
+	assert.deepEqual(waits.sort(), [1000, 1000, 2000, 4000]);
+});
+
+test("a piece that keeps failing: three more tries, abort, nothing in the note, the next file goes on", async () => {
+	const v = await setup();
+	const s3 = fakeS3({ on: (k, n) => { if (k === "part" && n === 2) throw new Error("net https://x?X-Amz-Signature=1"); } });
+	assert.equal(await v.upload([bigFile("a.mp4", 20 * MB), file("b.pdf")], { send: s3.send }), 1);
+	assert.equal(s3.log.filter((x) => x === "part2").length, 4);
+	assert.equal(s3.count("abort"), 1);
+	assert.equal(s3.count("complete"), 0);
+	assert.match(why(v), /연결하지 못했어요/);
+	assert.doesNotMatch(why(v), /https|X-Amz/);
+	assert.deepEqual((await api.loadMaterials(v.host, v.p)).map((m: Material) => m.name), ["b.pdf"]);
+});
+
+test("403 on a piece: no retry, abort, the rest is not tried", async () => {
+	const v = await setup();
+	const s3 = fakeS3({ on: (k) => (k === "part" ? denied : undefined) });
+	assert.equal(await v.upload([bigFile("a.mp4", 80 * MB), file("b.pdf")], { send: s3.send }), 0);
+	assert.deepEqual(s3.log, ["create", "part1", "part2", "part3", "abort"]);
+	assert.match(why(v), /403.*s3:PutObject/);
+	assert.equal(v.note(), undefined);
+	const first = fakeS3({ on: (k) => (k === "create" ? denied : undefined) });
+	await v.upload([bigFile("a.mp4", 80 * MB)], { send: first.send });
+	assert.deepEqual(first.log, ["create"]);
+});
+
+test("complete: an <Error> inside a 200 is a failure, a busy one is tried again", async () => {
+	const v = await setup();
+	const bad = fakeS3({ on: (k) => (k === "complete" ? { status: 200, text: "<?xml version='1.0'?>\n\n<Error><Code>InvalidPart</Code></Error>" } : undefined) });
+	assert.equal(await v.upload([bigFile("a.mp4", 20 * MB)], { send: bad.send }), 0);
+	assert.deepEqual([bad.count("complete"), bad.count("head"), bad.count("abort")], [1, 0, 1]);
+	assert.match(why(v), /마무리하지 못했어요 \(InvalidPart\)/);
+	assert.equal(v.note(), undefined);
+	const busy = fakeS3({ on: (k, _n, t) => (k === "complete" && t === 1 ? { status: 200, text: "<Error><Code>InternalError</Code></Error>" } : undefined) });
+	assert.equal(await v.upload([bigFile("a.mp4", 20 * MB)], { send: busy.send }), 1);
+	// 답만 잃어버린 경우: 다시 물으면 업로드가 이미 끝나 있다. 크기를 보고 정한다.
+	const lost = fakeS3({ on: (k, _n, t) => { if (k === "complete" && t === 1) throw new Error("reset"); return k === "complete" ? { status: 404, text: "<Error><Code>NoSuchUpload</Code></Error>" } : undefined; } });
+	assert.equal(await v.upload([bigFile("b.mp4", 20 * MB)], { send: lost.send }), 1);
+});
+
+test("the size in S3 differs or cannot be seen: not in the note", async () => {
+	for (const [answer, says] of [[{ status: 200, text: "", headers: { "content-length": "7" } }, /크기를 확인하지 못해서/], [{ status: 200, text: "" }, /크기를 확인하지 못해서/], [{ status: 403, text: "" }, /s3:GetObject/]] as const) {
+		const v = await setup();
+		assert.equal(await v.upload([bigFile("a.mp4", 20 * MB)], { send: fakeS3({ on: (k) => (k === "head" ? { ...answer } : undefined) }).send }), 0);
+		assert.match(why(v), says);
+		assert.equal(v.note(), undefined);
+		assert.equal(v.state().pending.length, 0);
+	}
+});
+
+test("cancel: ends at once, sends no new piece, aborts again after the last one lands, and stops what waits", async () => {
+	const v = await setup();
+	const s3 = fakeS3({ hold: true });
+	const a = v.upload([bigFile("a.mp4", 80 * MB), file("b.pdf")], { send: s3.send });
+	const waiting = v.upload([bigFile("c.mp4", 80 * MB)], { send: s3.send });
+	await until(() => s3.held.length === 3);
+	assert.equal(v.state().canCancel, true);
+	api.cancelUploads(v.host, v.p.id);
+	assert.deepEqual(await Promise.all([a, waiting]), [0, 0]);
+	assert.equal(v.state().running, 0);
+	assert.deepEqual(v.state().problems, [{ names: ["a.mp4", "b.pdf", "c.mp4"], why: api.CANCELLED }]);
+	await until(() => s3.count("abort") === 1);
+	s3.held.forEach((go) => go());
+	await until(() => s3.count("abort") === 2);
+	assert.deepEqual([s3.count("create"), s3.count("part"), s3.count("complete"), s3.count("put")], [1, 3, 0, 0]);
+	assert.equal(v.note(), undefined);
+	assert.equal(v.local.size, 0);
+	// 취소한 뒤 새로 넣은 파일은 올라간다.
+	assert.equal(await v.upload([file("d.pdf")]), 1);
+});
+
+test("cancel while starting, between tries, or with no permission to abort still just ends", async () => {
+	const v = await setup();
+	let answer!: () => void;
+	const s3 = fakeS3();
+	const run = v.upload([bigFile("a.mp4", 20 * MB)], { send: async (r: Req) => { if (r.method === "POST") await new Promise<void>((ok) => (answer = ok)); return s3.send(r); } });
+	await until(() => !!answer);
+	api.cancelUploads(v.host, v.p.id);
+	assert.equal(await run, 0);
+	answer();
+	await until(() => s3.count("abort") === 2);
+	assert.equal(s3.count("part"), 0);
+
+	const down = fakeS3({ on: (k) => (k === "part" ? { status: 503, text: "" } : k === "abort" ? denied : undefined) });
+	let slept = false;
+	const run2 = v.upload([bigFile("b.mp4", 20 * MB)], { send: down.send, wait: () => { slept = true; return new Promise(() => {}); } });
+	await until(() => slept);
+	api.cancelUploads(v.host, v.p.id);
+	assert.equal(await run2, 0);
+	assert.equal(why(v), api.CANCELLED);
+	await until(() => down.count("abort") >= 1);
+	assert.equal(v.note(), undefined);
+});
+
+test("a small file cancelled in the air is not in the note", async () => {
+	const v = await setup();
+	let go!: () => void;
+	const run = v.upload([file("a.pdf")], { send: () => new Promise((ok) => (go = () => ok({ status: 200, text: "" }))) });
+	await until(() => !!go);
+	api.cancelUploads(v.host, v.p.id);
+	assert.equal(await run, 0);
+	go();
+	await tick();
+	assert.equal(v.note(), undefined);
+});
+
+test("the plugin unloads: uploads stop; one already put together waits for 다시 적기", async () => {
+	const v = await setup();
+	const s3 = fakeS3({ hold: true });
+	const run = v.upload([bigFile("a.mp4", 80 * MB)], { send: s3.send });
+	await until(() => s3.held.length === 3);
+	api.stopUploads(v.host.app);
+	assert.equal(await run, 0);
+	await until(() => s3.count("abort") === 1);
+	assert.equal(v.note(), undefined);
+	const w = await setup();
+	const last = fakeS3({ on: (k) => { if (k === "complete") api.stopUploads(w.host.app); } });
+	assert.equal(await w.upload([bigFile("b.mp4", 20 * MB)], { send: last.send }), 0);
+	assert.equal(w.note(), undefined);
+	assert.deepEqual(w.state().pending.map((m: Material) => m.name), ["b.mp4"]);
+});
+
+test("the local file changes or cannot be read on the way: abort, plain reason", async () => {
+	const v = await setup();
+	for (const read of [async () => new ArrayBuffer(3), async () => { throw new Error("NotReadableError /Users/x"); }]) {
+		const s3 = fakeS3();
+		assert.equal(await v.upload([{ name: "a.mp4", size: 20 * MB, slice: () => ({ arrayBuffer: read }) }], { send: s3.send }), 0);
+		assert.deepEqual(s3.log, ["create", "abort"]);
+		assert.match(why(v), /파일을 읽지 못했어요/);
+	}
+});
+
+test("a big file is up but the note fails: 다시 적기 writes it without a new upload", async () => {
+	const v = await setup();
+	const s3 = fakeS3();
+	v.hooks.beforeWrite = () => { throw new Error("disk"); };
+	assert.equal(await v.upload([bigFile("a.mp4", 20 * MB)], { send: s3.send }), 0);
+	assert.doesNotMatch(JSON.stringify([...v.local]), /up-1|X-Amz|https:/);
+	const sent = s3.log.length;
+	v.hooks.beforeWrite = undefined;
+	assert.equal(await api.retryPending(v.host, v.p, { ...v.deps, send: s3.send }), true);
+	assert.equal(s3.log.length, sent);
+	assert.match(v.note()!, /a\.mp4\].* · 20\.0MB/);
 });

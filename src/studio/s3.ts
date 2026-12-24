@@ -25,7 +25,18 @@ export interface S3Object {
 	modified: string;
 }
 
-export type Send = (req: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer }) => Promise<{ status: number; text: string }>;
+export type Send = (req: { url: string; method: string; headers: Record<string, string>; body?: ArrayBuffer }) => Promise<SendResult>;
+export interface SendResult {
+	status: number;
+	text: string;
+	/** Names as the platform gives them (any case): read with `headerOf`. */
+	headers?: Record<string, string>;
+}
+
+export function headerOf(headers: Record<string, string> | undefined, name: string): string {
+	const k = Object.keys(headers ?? {}).find((x) => x.toLowerCase() === name.toLowerCase());
+	return k ? String(headers![k]) : "";
+}
 
 const enc = new TextEncoder();
 
@@ -196,18 +207,30 @@ export class S3HttpError extends Error {
 	}
 }
 
-async function privateCall(c: S3Config, send: Send, method: "PUT" | "HEAD", key: string, body?: ArrayBuffer, contentType?: string): Promise<void> {
+/** One signed request about a private object. Throws `S3HttpError` for anything but 2xx. */
+export async function privateCall(c: S3Config, send: Send, method: "PUT" | "HEAD" | "POST" | "DELETE", key: string, o: { query?: Record<string, string>; body?: ArrayBuffer; contentType?: string } = {}): Promise<SendResult> {
 	if (!isPrivateKey(key)) throw new Error("비공개 폴더의 파일이 아니에요.");
-	const s = await sign(c, { method, key, headers: contentType ? { "content-type": contentType } : {}, body });
-	const r = await send({ url: s.url, method, headers: s.headers, body });
+	const s = await sign(c, { method, key, query: o.query, headers: o.contentType ? { "content-type": o.contentType } : {}, body: o.body });
+	const r = await send({ url: s.url, method, headers: s.headers, body: o.body });
 	if (r.status < 200 || r.status >= 300) throw new S3HttpError(r.status, /<Code>([^<]+)<\/Code>/.exec(r.text)?.[1] ?? "");
+	return r;
 }
 
 /** Upload one private object. Unlike `putObject` there is no public address to give back. */
-export const putPrivate = (c: S3Config, send: Send, key: string, body: ArrayBuffer, contentType: string): Promise<void> => privateCall(c, send, "PUT", key, body, contentType);
+export async function putPrivate(c: S3Config, send: Send, key: string, body: ArrayBuffer, contentType: string): Promise<void> {
+	await privateCall(c, send, "PUT", key, { body, contentType });
+}
 
 /** Can this device read the private object? Throws `S3HttpError` when it can't. */
-export const headPrivate = (c: S3Config, send: Send, key: string): Promise<void> => privateCall(c, send, "HEAD", key);
+export async function headPrivate(c: S3Config, send: Send, key: string): Promise<void> {
+	await privateCall(c, send, "HEAD", key);
+}
+
+/** Bytes S3 has for the object; null when the answer does not say. */
+export async function privateSize(c: S3Config, send: Send, key: string): Promise<number | null> {
+	const n = headerOf((await privateCall(c, send, "HEAD", key)).headers, "content-length");
+	return /^\d+$/.test(n) ? Number(n) : null;
+}
 
 export async function deleteObject(c: S3Config, send: Send, key: string): Promise<void> {
 	const s = await sign(c, { method: "DELETE", key });
