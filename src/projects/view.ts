@@ -424,6 +424,9 @@ export class ProjectFoldersView extends ItemView {
 		await this.refresh();
 		const matches = this.data?.projects.filter(p => p.id === idOrPath || p.path === idOrPath) ?? [];
 		if (matches.length !== 1 || !matches[0].id) { new Notice("프로젝트를 하나로 찾지 못했어요. 등록부와 허브 id를 확인해 주세요."); return false; }
+		// The 건 화면 and the 업무함 list are drawn before a project: leave them first.
+		this.requestId = null;
+		if (this.mode === "inbox") this.mode = this.boardMode;
 		this.selectedId = matches[0].id;
 		this.milestoneStates.set(matches[0].path, { open: true });
 		await this.refresh(); this.contentEl.scrollTop = 0;
