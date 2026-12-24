@@ -2,7 +2,7 @@
  * 콘텐츠 스튜디오 connections.
  *
  *   data.json (synced with the vault)   bucket · region · prefix — not secret
- *   this device's local storage          AWS access key · secret · webhook addresses · LinkedIn x-studio-key
+ *   this device's local storage          AWS access key · secret · webhook addresses · LinkedIn x-studio-key · YouTube key
  *
  * Secrets never go into the vault: it syncs through Google Drive and will be shipped as a product.
  * Publish results are read from `studio/results/{id}.json` in the same bucket (not under the prefix).
@@ -22,6 +22,8 @@ export interface StudioSecrets {
 	studioKey: string;
 	/** Threads intake URL. Empty = do not send. Never a hard-coded endpoint. */
 	threadsIntake: string;
+	/** YouTube Data API key: 「요즘 주제 찾기」 reads view counts. Empty = YouTube is left out of the score. */
+	youtubeKey: string;
 	webhook: Record<SendKey, string>;
 }
 
@@ -29,7 +31,7 @@ const KEY = "mylogs-studio-secrets";
 
 export function loadSecrets(app: App): StudioSecrets {
 	const raw = (app.loadLocalStorage(KEY) ?? {}) as Partial<StudioSecrets>;
-	return { s3KeyId: raw.s3KeyId ?? "", s3Secret: raw.s3Secret ?? "", studioKey: raw.studioKey ?? "", threadsIntake: raw.threadsIntake ?? "", webhook: { li: "", th: "", ig: "", ...(raw.webhook ?? {}) } };
+	return { s3KeyId: raw.s3KeyId ?? "", s3Secret: raw.s3Secret ?? "", studioKey: raw.studioKey ?? "", threadsIntake: raw.threadsIntake ?? "", youtubeKey: raw.youtubeKey ?? "", webhook: { li: "", th: "", ig: "", ...(raw.webhook ?? {}) } };
 }
 
 export function saveSecrets(app: App, s: StudioSecrets): void {
@@ -95,6 +97,7 @@ export function renderStudioSettings(el: HTMLElement, plugin: MyLogsPlugin): voi
 	text("링크드인 키 (x-studio-key)", "값이 있으면 링크드인·스레드·인스타그램 예약·취소 POST에 헤더 x-studio-key 로 붙여요. 비우면 헤더를 안 보내요. 이 기기에만 저장", () => sec.studioKey, (v) => ((sec.studioKey = v), saveSec()), true);
 	text("스레드 접수 주소", "스레드 「예약 보내기」·「예약 취소」가 POST 할 곳. 비어 있으면 보내지 않아요. 링크드인과 같은 x-studio-key 를 붙여요.", () => sec.threadsIntake, (v) => ((sec.threadsIntake = v), saveSec()), true, "https://….execute-api.….amazonaws.com/…");
 	text("인스타그램 웹훅", "API Gateway → Lambda", () => sec.webhook.ig, (v) => ((sec.webhook.ig = v), saveSec()), true, "https://….execute-api.….amazonaws.com/…");
+	text("유튜브 조회수 키", "「요즘 주제 찾기」 점수에 이번 주 한국 유튜브 조회수를 넣어요. Google Cloud에서 YouTube Data API v3를 켜고 만든 API 키 (무료, 하루 약 12번). 비우면 유튜브 없이 계산해요. 이 기기에만 저장", () => sec.youtubeKey, (v) => ((sec.youtubeKey = v), saveSec()), true);
 }
 
 /** Wake Up Jake 스튜디오 (유튜브) settings (vault paths, the 발행 요일 hint, plan lengths, Higgsfield CLI). */

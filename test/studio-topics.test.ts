@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DAYS, feeds, isTalkedAbout, mergeItems, parseBing, parseGeek, parseGoogle, parseHn, parseSuggest, promptTopics, rankTopics, scoreReason, scoreTopic, topicMaterial, type TopicItem, topicsReply } from "../src/studio/topics.ts";
+import { DAYS, feeds, isTalkedAbout, mergeItems, parseBing, parseGeek, parseGoogle, parseHn, parseSuggest, parseVideoIds, parseVideos, promptTopics, rankTopics, relatedVideos, scoreReason, scoreTopic, topicMaterial, type TopicItem, topicsReply, viewsText, youtubeSearchUrl } from "../src/studio/topics.ts";
 
 const NOW = Date.UTC(2026, 0, 14, 12);
 const H = 3_600_000;
@@ -43,7 +43,7 @@ test("AI 답: 없는 번호와 겹친 번호를 버리고, 근거가 없는 묶�
 });
 
 test("점수: 여러 곳 · 큰 반응 · 최근일수록 높고, 0~100 안에 있다", () => {
-	const g = (items: TopicItem[]) => ({ story: "s", what: "", keyword: "k", topics: ["t"], items });
+	const g = (items: TopicItem[]) => ({ story: "s", what: "", keyword: "k", marks: [], topics: ["t"], items });
 	const sc = (items: TopicItem[], s: string[] = []) => scoreTopic(g(items), s, NOW).total;
 	const two = [item({}), item({ outlets: ["나"] })];
 	assert.ok(sc([...two, item({ outlets: ["다"] })]) > sc(two));
@@ -55,15 +55,32 @@ test("점수: 여러 곳 · 큰 반응 · 최근일수록 높고, 0~100 안에 �
 });
 
 test("참고 자료: 본문이 열리는 링크를 먼저, 요약과 함께 붙인다", () => {
-	const t = topicMaterial({ story: "s", what: "가나사가 도구를 냈다.", keyword: "", topics: ["t"], items: [item({ title: "중간 주소", direct: false, url: "https://g/1" }), item({ title: "원문", note: "짧은 요약" })] });
+	const t = topicMaterial({ story: "s", what: "가나사가 도구를 냈다.", keyword: "", marks: [], topics: ["t"], items: [item({ title: "중간 주소", direct: false, url: "https://g/1" }), item({ title: "원문", note: "짧은 요약" })] });
 	assert.ok(t.indexOf("원문") < t.indexOf("중간 주소"));
 	assert.match(t, /요약: 짧은 요약/);
 	assert.match(t, /^계기가 된 일 \(\d+\/\d+\): 가나사가 도구를 냈다\./);
 });
 
 test("점수 이유: 네 항목을 더하면 총점이고, 큰 이유만 한 줄로 말한다", () => {
-	const s = scoreTopic({ story: "s", what: "", keyword: "k", topics: ["t"], items: [item({}), item({ outlets: ["나"], at: NOW - 6 * 24 * H })] }, ["x"], NOW);
+	const s = scoreTopic({ story: "s", what: "", keyword: "k", marks: [], topics: ["t"], items: [item({}), item({ outlets: ["나"], at: NOW - 6 * 24 * H })] }, ["x"], NOW);
 	assert.equal(s.parts.spread + s.parts.reaction + s.parts.recent + s.parts.search, s.total);
 	assert.match(scoreReason(s), /^2곳에서 다룸/);
 	assert.doesNotMatch(scoreReason(s), /반응/);
+});
+
+test("유튜브: 그 일을 가리키는 제목의 조회수만 더하고, 쓰지 않으면 전 방식으로 계산한다", () => {
+	assert.deepEqual(parseVideoIds(JSON.stringify({ items: [{ id: { videoId: "a1" } }, { id: { videoId: "x&y" } }, {}] })), ["a1"]);
+	const v = (id: string, title: string, viewCount?: string) => ({ id, snippet: { title, channelTitle: "채널" }, statistics: { viewCount } });
+	const got = relatedVideos(parseVideos(JSON.stringify({ items: [v("c3", "환불약속 숨은 조회수"), v("a1", "상담 AI의 환불 약속", "1234567"), v("b2", "아침 뉴스 전체", "900000")] })), ["환불 약속"]);
+	assert.deepEqual(got.map((x) => [x.url.slice(-2), x.views]), [["a1", 1234567], ["c3", 0]]);
+	const g = { story: "s", what: "", keyword: "k", marks: ["환불 약속"], topics: ["t"], items: [item({ reaction: 3000 })] };
+	assert.deepEqual([scoreTopic(g, [], NOW, got).parts.youtube, scoreTopic(g, [], NOW, got).parts.reaction], [20, 10]);
+	assert.deepEqual([scoreTopic(g, [], NOW).parts.youtube, scoreTopic(g, [], NOW).parts.reaction], [0, 30]);
+	assert.doesNotMatch(youtubeSearchUrl("환불 약속", NOW), /key=/);
+	assert.deepEqual([1364500, 61196, 723].map(viewsText), ["136만", "6.1만", "723"]);
+});
+
+test("영상 낱말: 어느 AI 영상에나 맞는 말은 버린다", () => {
+	const g = topicsReply({ groups: [{ story: "이야기", topics: ["x"], marks: ["AI", "오픈 AI", "결혼식", "딸"], ids: [1] }] }, [item({})]);
+	assert.deepEqual(g[0].marks, ["결혼식"]);
 });

@@ -23,7 +23,7 @@ import { DraftScreen, renderFound } from "./draft-view.ts";
 import { aiNewsletter } from "./draft-ai.ts";
 import { draftsOfWeek, isoWeekKey, linkHits, mondayOfIso, addDaysIso, weekdaysOf, KIND_GUIDE, MAP_TRACKS, type MapKind, type StudioDraft } from "./draft.ts";
 import { createMapDraft, newsletterEdited, newsletterOf, saveNewsletter, studioMaps } from "./draft-store.ts";
-import { DAYS, itemDay, type RankedTopic, scoreReason, topicDays, topicLinks, topicMaterial } from "./topics.ts";
+import { DAYS, itemDay, type RankedTopic, reactionMax, scoreReason, topicDays, topicLinks, topicMaterial, viewsText } from "./topics.ts";
 import { findTopics, type TopicResult } from "./topics-net.ts";
 import { chooseFiles, dropZone, pickMedia, thumb, uploadFiles } from "./media.ts";
 import {
@@ -552,7 +552,8 @@ export class StudioView extends ItemView {
 		box.createEl("h3", { text: `왜 ${s.total}점인가` });
 		const rows: [string, number, number, string][] = [
 			["퍼짐", s.parts.spread, 40, `언론과 커뮤니티 ${s.outlets}곳`],
-			["반응", s.parts.reaction, 30, s.reaction ? `Hacker News 추천과 댓글 ${s.reaction.toLocaleString()}` : "Hacker News에는 안 나옴"],
+			...(s.videos ? ([["유튜브", s.parts.youtube, 20, s.videos.length ? `이번 주 한국 영상 ${s.videos.length}개, 조회수 ${viewsText(s.views)}회` : "이번 주 관련 영상을 찾지 못함"]] as [string, number, number, string][]) : []),
+			["해외 반응", s.parts.reaction, reactionMax(s), s.reaction ? `Hacker News 추천과 댓글 ${s.reaction.toLocaleString()}` : "Hacker News에는 안 나옴"],
 			["최신", s.parts.recent, 20, `${s.count}건 중 ${s.fresh}건이 최근 이틀`],
 			["검색", s.parts.search, 10, s.searches.length ? [...new Set(s.searches)].slice(0, 3).join(", ") : "연관 검색어 없음"],
 		];
@@ -565,6 +566,8 @@ export class StudioView extends ItemView {
 		box.createEl("h3", { text: "근거가 된 글" });
 		const links = box.createDiv({ cls: "dm-links" });
 		for (const i of topicLinks(t, 5).sort((a, b) => a.at - b.at)) links.createEl("a", { text: `${itemDay(i)} ${i.title} (${i.outlets[0]})`, href: i.url, attr: { target: "_blank", rel: "noopener" } });
+		const best = s.videos?.[0];
+		if (best) links.createEl("a", { text: `유튜브 ${viewsText(best.views)}회 ${best.title} (${best.channel})`, href: best.url, attr: { target: "_blank", rel: "noopener" } });
 		if (t.items.length > 5) box.createDiv({ cls: "st-tiny st-faint", text: `이 밖에 ${t.items.length - 5}건이 더 있어요` });
 	}
 
