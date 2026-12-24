@@ -1,5 +1,6 @@
 /** Read-only workspace projections. The hub and existing links remain the source of truth. */
 import { type Goal, findSectionText, parseFrontmatterText, parseSections } from "../pinboard/model.ts";
+import type { MaterialLine } from "./materials.ts";
 import type { Project } from "./model.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
 
@@ -31,7 +32,17 @@ export function nextAction(text: string): string {
 	const m = /^\s*[-*+]\s+\[ \]\s+(\S.*)$/m.exec(sec);
 	return m ? m[1].replace(/\s*\([\w-]+::[^)]*\)/g, "").replace(/\*\*/g, "").trim() : "";
 }
-export interface WorkspaceFile { path: string; label: string }
+export interface WorkspaceFile {
+	path: string;
+	label: string;
+	/** Not a vault file: a 참고자료 on S3, filed here by its note (`./materials-places.ts`). */
+	material?: MaterialLine;
+}
+/** Filed 참고자료 beside the files of `99 작업실`. A folder only they are in shows too; nothing is made in the vault. */
+export function withMaterials(files: WorkspaceFile[], filed: MaterialLine[]): WorkspaceFile[] {
+	const more = filed.map((m) => ({ path: m.key, label: `${m.folder}/${m.name.replace(/\//g, "∕")}`, material: m }));
+	return [...files, ...more].sort((a, b) => a.label.localeCompare(b.label, "ko"));
+}
 export function workspaceFiles(paths: string[], folder: string, relative: string): WorkspaceFile[] {
 	const prefix = `${folder}/${relative}/`;
 	return paths.filter(p => p.startsWith(prefix) && !p.slice(prefix.length).split("/").some(s => s.startsWith(".")))

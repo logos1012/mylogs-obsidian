@@ -13,7 +13,7 @@ import { renderMilestones, type MilestoneLinks, type MilestoneUIState } from "./
 import { saveMilestone, saveMilestoneLink } from "./milestone-actions.ts";
 import { renderWorkspace } from "./workspace-ui.ts";
 import { projectOwner } from "./materials-owner.ts";
-import { renderMaterials } from "./materials-ui.ts";
+import { materialsInTree, renderMaterials } from "./materials-ui.ts";
 import { expandedFolders, nextAction, projectGoalLinks, toggleExpandedFolder } from "./workspace.ts";
 import { connectProject, readGoals } from "../pinboard/create-actions.ts";
 import type { FlywheelElement } from "../flywheel/model.ts";
@@ -479,6 +479,7 @@ export class ProjectFoldersView extends ItemView {
 			wheel: e => navigate(() => { void openFlywheelElement(this.plugin, e.id); }),
 			work: el => this.renderWork(el, p, d),
 			materials: el => renderMaterials(el, this.plugin, projectOwner(p), this.workspaceComponent!),
+			filed: materialsInTree(this.plugin, projectOwner(p), this.workspaceComponent),
 			milestones: el => { let ms = this.milestoneStates.get(p.path); if (!ms) { ms = { open: true }; this.milestoneStates.set(p.path, ms); } renderMilestones(el, p, ms, (change, expected) => saveMilestone(this.plugin, p, expected, change, todayIso()), () => this.refresh(), m => choose({kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}), (el,m) => scheduleSource(el,this.plugin,{kind:"milestone",projectPath:p.path,projectId:p.id,line:m.line,title:m.text,source:p.milestoneSource??"",date:m.due}), this.milestoneLinks(p, d, choose)); },
 			// Hubs without an `id` would all share "" — fall back to the hub path.
 			expanded: expandedFolders(this.plugin.settings.projectFolderExpanded, p.id || p.path),

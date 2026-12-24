@@ -10,13 +10,18 @@
  * built-in tool is denied, Codex runs in its read-only sandbox. Writes go through the MyLogs tools
  * (`./tools.ts`) — in-process for Claude, over `./mcp-http.ts` for Codex — so each one is recorded
  * and can be undone.
+ *
+ * `plain` runs are different: one question about an untrusted document, one answer, and nothing else. No tools
+ * at all, none of the user's or the vault's settings and instructions, no saved session, an empty folder to run in.
  */
 
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { Codex } from "@openai/codex-sdk";
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import type { ZodRawShape } from "zod";
 
 export type EngineId = "claude" | "codex";
@@ -49,6 +54,8 @@ export interface RunOptions {
 	tools: ToolBridge;
 	/** Also allow web search / fetch (글 증폭 「근거 찾아 줘」 only). */
 	allowWeb?: boolean;
+	/** No tools, no settings, no session (see the top). `tools`, `resume`, `vaultPath` and `allowWeb` are not used. */
+	plain?: { image?: { data: ArrayBuffer; mime: string; ext: string } };
 }
 
 const READ_TOOLS = ["Read", "Glob", "Grep"];
@@ -84,7 +91,8 @@ export async function* runLumi(prompt: string, o: RunOptions): AsyncGenerator<Lu
 		return;
 	}
 	try {
-		if (o.engine === "claude") yield* runClaude(prompt, exe, o);
+		if (o.plain) yield* o.engine === "claude" ? plainClaude(prompt, exe, o) : plainCodex(prompt, exe, o);
+		else if (o.engine === "claude") yield* runClaude(prompt, exe, o);
 		else yield* runCodex(prompt, exe, o);
 	} catch (err) {
 		if (o.signal.aborted) {
@@ -203,15 +211,156 @@ async function* codexTurn(prompt: string, exe: string, o: RunOptions, url: strin
 	yield { type: "done", sessionId: thread.id };
 }
 
-/** Codex models offered to this user (`~/.codex/models_cache.json`, visible ones by priority). */
-export function listCodexModels(): { id: string; label: string }[] {
+// ───────────────────────── plain: a question about a document that is not trusted ─────────────────────────
+
+const TOOL_USED = "답만 받아야 하는데 도구를 쓰려고 해서 멈췄어요.";
+
+async function* plainClaude(prompt: string, exe: string, o: RunOptions): AsyncGenerator<LumiEvent> {
+	const abort = new AbortController();
+	o.signal.addEventListener("abort", () => abort.abort(), { once: true });
+	if (o.signal.aborted) abort.abort();
+	const cwd = mkdtempSync(join(tmpdir(), "mylogs-ai-"));
+	const image = o.plain?.image;
+	type Media = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+	// Text and picture go in through stdin, never as an argument or a file.
+	async function* ask() {
+		yield {
+			type: "user" as const,
+			session_id: "",
+			parent_tool_use_id: null,
+			message: { role: "user" as const, content: [{ type: "text" as const, text: prompt }, ...(image ? [{ type: "image" as const, source: { type: "base64" as const, media_type: image.mime as Media, data: Buffer.from(image.data).toString("base64") } }] : [])] },
+		};
+	}
 	try {
-		const raw = JSON.parse(readFileSync(join(homedir(), ".codex", "models_cache.json"), "utf8")) as { models?: { slug?: string; display_name?: string; visibility?: string; priority?: number }[] };
-		return (raw.models ?? [])
-			.filter((m) => m.slug && m.visibility !== "hide")
-			.sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
-			.map((m) => ({ id: m.slug!, label: m.display_name ?? m.slug! }));
+		const q = query({
+			prompt: ask(),
+			options: {
+				pathToClaudeCodeExecutable: exe,
+				cwd,
+				env: { ...envFor(exe), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+				model: o.model || undefined,
+				systemPrompt: o.instructions,
+				tools: [],
+				mcpServers: {},
+				strictMcpConfig: true,
+				settingSources: [],
+				settings: { disableAllHooks: true },
+				skills: [],
+				plugins: [],
+				persistSession: false,
+				maxTurns: 1,
+				thinking: { type: "disabled" },
+				permissionMode: "dontAsk",
+				canUseTool: async () => ({ behavior: "deny", message: "도구는 쓸 수 없어요." }),
+				abortController: abort,
+			},
+		});
+		for await (const m of q) {
+			if (m.type === "system" && m.subtype === "init" && (m.tools.length || m.mcp_servers.length)) throw new Error(TOOL_USED);
+			if (m.type === "assistant" && (m.message.content as { type: string }[]).some((b) => b.type === "tool_use")) throw new Error(TOOL_USED);
+			if (m.type !== "result") continue;
+			if (m.subtype === "success" && !m.is_error) yield { type: "text", text: m.result };
+			else yield { type: "error", message: "답을 끝까지 만들지 못했어요. 다시 물어봐 주세요." };
+		}
+	} finally {
+		abort.abort();
+		rmSync(cwd, { recursive: true, force: true });
+	}
+	yield { type: "done", sessionId: null };
+}
+
+/** Everything of Codex that is, or brings, a tool. */
+const CODEX_OFF = ["shell_tool", "unified_exec", "apps", "plugins", "remote_plugin", "hooks", "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation", "view_image", "multi_agent", "goals", "memories", "sleep_tool", "skill_search", "skill_mcp_dependency_install", "tool_suggest", "code_mode_host", "workspace_dependencies"];
+
+type CodexModel = Record<string, unknown> & { slug: string };
+/** The fast, cheap model of this user's list; else the one from settings; else the first. */
+export function lightCodexModel(models: CodexModel[], preferred: string): CodexModel | null {
+	const shown = models.filter((m) => m.visibility !== "hide").sort((a, b) => Number(a.priority ?? 99) - Number(b.priority ?? 99));
+	return shown.find((m) => /\b(fast|affordable|small)\b/i.test(String(m.description ?? "")) || /-(mini|nano|luna)\b/.test(m.slug)) ?? shown.find((m) => m.slug === preferred) ?? shown[0] ?? null;
+}
+
+/**
+ * Codex gives tools by model, whatever the settings say (`apply_patch`, sub-agents, a script runner). So it gets
+ * a model list of its own: this one model, with every tool taken off. Without that list it does not run.
+ */
+export const toolless = (m: CodexModel): CodexModel => ({ ...m, shell_type: "disabled", apply_patch_tool_type: null, experimental_supported_tools: [], tool_mode: "direct", multi_agent_version: null, supports_search_tool: false });
+
+export function plainCodexArgs(dir: string, model: string, image: string | null): string[] {
+	const set = (k: string, v: string | number | boolean) => ["--config", `${k}=${JSON.stringify(v)}`];
+	return [
+		"exec",
+		"--experimental-json",
+		"--ignore-user-config",
+		"--ignore-rules",
+		"--ephemeral",
+		"--skip-git-repo-check",
+		...["--sandbox", "read-only"],
+		...["--cd", dir],
+		...["--model", model],
+		...CODEX_OFF.flatMap((f) => ["--disable", f]),
+		...set("approval_policy", "never"),
+		...set("web_search", "disabled"),
+		...set("model_reasoning_effort", "low"),
+		...set("model_catalog_json", join(dir, "models.json")),
+		...set("model_instructions_file", join(dir, "instructions.txt")),
+		...set("project_doc_max_bytes", 0),
+		...set("tools.experimental_request_user_input.enabled", false),
+		...set("skills.include_instructions", false),
+		...set("skills.bundled.enabled", false),
+		...["environment_context", "permissions_instructions", "apps_instructions", "collaboration_mode_instructions"].flatMap((k) => set(`include_${k}`, false)),
+		...(image ? ["--image", image] : []),
+	];
+}
+
+/** Started here and not through the SDK, which has no way to leave out the user's config or the session file. */
+async function* plainCodex(prompt: string, exe: string, o: RunOptions): AsyncGenerator<LumiEvent> {
+	const model = lightCodexModel(codexModels() as CodexModel[], o.model);
+	if (!model) throw new Error("Codex 모델 목록이 없어요. Codex를 한 번 열어 주세요.");
+	const dir = mkdtempSync(join(tmpdir(), "mylogs-ai-"));
+	let child: ReturnType<typeof spawn> | null = null;
+	try {
+		const file = (name: string, data: string | Uint8Array) => writeFileSync(join(dir, name), data, { mode: 0o600 });
+		file("models.json", JSON.stringify({ models: [toolless(model)] }));
+		file("instructions.txt", o.instructions);
+		const image = o.plain?.image;
+		if (image) file(`image.${image.ext}`, new Uint8Array(image.data));
+		child = spawn(exe, plainCodexArgs(dir, model.slug, image ? join(dir, `image.${image.ext}`) : null), { cwd: dir, env: envFor(exe), signal: o.signal, stdio: ["pipe", "pipe", "ignore"] });
+		const ended = new Promise<void>((resolve, reject) => {
+			child!.once("error", reject);
+			child!.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`Codex가 답하지 못했어요 (${code ?? "멈춤"}).`))));
+		});
+		ended.catch(() => undefined);
+		child.stdin!.on("error", () => undefined);
+		child.stdin!.end(prompt);
+		for await (const line of createInterface({ input: child.stdout!, crlfDelay: Infinity })) {
+			if (!line.startsWith("{")) continue;
+			const e = JSON.parse(line) as { type: string; item?: { type: string; text?: string } };
+			if (e.item && !["agent_message", "reasoning", "error"].includes(e.item.type)) throw new Error(TOOL_USED);
+			if (e.type === "item.completed" && e.item?.type === "agent_message") yield { type: "text", text: e.item.text ?? "" };
+			else if (e.type === "turn.failed") throw new Error("Codex가 답하지 못했어요.");
+		}
+		await ended;
+	} finally {
+		child?.kill();
+		rmSync(dir, { recursive: true, force: true });
+	}
+	yield { type: "done", sessionId: null };
+}
+
+/** Raw entries of `~/.codex/models_cache.json`. */
+function codexModels(): { slug?: string; display_name?: string; visibility?: string; priority?: number }[] {
+	try {
+		const raw = JSON.parse(readFileSync(join(homedir(), ".codex", "models_cache.json"), "utf8")) as { models?: { slug?: string }[] };
+		return (raw.models ?? []).filter((m) => m.slug);
 	} catch {
 		return [];
 	}
+}
+
+/** Codex models offered to this user (`~/.codex/models_cache.json`, visible ones by priority). */
+export function listCodexModels(): { id: string; label: string }[] {
+	return codexModels()
+		.filter((m) => m.visibility !== "hide")
+		.sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
+		.map((m) => ({ id: m.slug!, label: m.display_name ?? m.slug! }));
 }

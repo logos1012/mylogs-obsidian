@@ -17,6 +17,7 @@ import { inboxRoots } from "./store.ts";
 
 const NAME = "참고자료";
 type Req = Pick<WorkRequest, "id" | "path" | "folder">;
+type Shown = Req & Pick<WorkRequest, "side" | "title">;
 
 const dirOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -98,10 +99,14 @@ async function freshRequest(host: ProjectsHost, r: Req): Promise<Req> {
 }
 
 /** 끝난 건 takes files like the other file boxes on its screen do. */
-export function requestOwner(r: Req): MaterialsOwner {
+export function requestOwner(r: Shown): MaterialsOwner {
 	return {
 		key: `request:${r.id}`,
 		readOnly: false,
+		side: r.side,
+		places: false,
+		about: { name: r.title, line: "" },
+		workDir: "",
 		dir: () => requestDir(r.id),
 		newNote: (today) => newMaterialsNote(r.id, today, "request"),
 		notePath: (host) => noteOf(host, r),

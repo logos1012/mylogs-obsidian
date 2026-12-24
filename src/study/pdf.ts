@@ -13,13 +13,15 @@ interface PdfTextItem {
 	width?: number;
 }
 
-export async function readPdf(name: string, data: ArrayBuffer): Promise<ImportResult> {
+/** `maxPages`: only the first pages. */
+export async function readPdf(name: string, data: ArrayBuffer, maxPages = Infinity): Promise<ImportResult> {
 	const pdfjs = await loadPdfJs();
 	const doc = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
 	const blocks: RawInput[] = [];
 	let chars = 0;
 	const notes: string[] = [];
-	for (let p = 1; p <= doc.numPages; p++) {
+	const pages = Math.min(doc.numPages, maxPages);
+	for (let p = 1; p <= pages; p++) {
 		const page = await doc.getPage(p);
 		const tc = await page.getTextContent();
 		const items: PdfItem[] = (tc.items as PdfTextItem[]).filter((i) => typeof i.str === "string").map((i) => ({ str: i.str!, x: i.transform?.[4] ?? 0, y: i.transform?.[5] ?? 0, width: i.width ?? 0 }));
@@ -27,7 +29,7 @@ export async function readPdf(name: string, data: ArrayBuffer): Promise<ImportRe
 		chars += b.reduce((n, x) => n + x.text.length, 0);
 		blocks.push(...b);
 	}
-	const scanned = chars < doc.numPages * 40;
+	const scanned = chars < pages * 40;
 	if (scanned) notes.push("글자를 거의 읽지 못했어요. 스캔한 PDF일 수 있어요. 원본을 같이 보세요.");
 	return { kind: "pdf", title: baseName(name), blocks, check: scanned, notes };
 }

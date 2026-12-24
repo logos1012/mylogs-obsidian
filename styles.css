@@ -14472,3 +14472,20 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .mylogs-projects .wi-studio-mark svg { width: 12px; height: 12px; }
 .mylogs-projects .wi-studio-time { flex-basis: 100%; color: var(--text-faint); font-size: 11px; }
 .mylogs-projects .wi-pw-studio { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 6px 0 12px; }
+
+/* ── 참고자료 AI 정리 (2026-12-24) ── */
+.mylogs-projects .pf-mat-hint { padding: 6px 0; font-size: 12px; line-height: 1.5; }
+.mylogs-projects .pf-workspace .pf-mat-ask { margin-top: 8px; }
+.mylogs-projects .pf-mat-done { position: relative; margin-bottom: 8px; padding: 10px 40px 4px 12px; border-radius: 8px; background: var(--pf-accent-soft); }
+.mylogs-projects .pf-mat-done > .pf-icon-btn { position: absolute; top: 4px; right: 4px; }
+.mylogs-projects .pf-mat-done .pf-mat-name { color: var(--pf-ink); }
+.mylogs-projects .pf-mat-done-text { font-size: 12px; line-height: 1.5; color: var(--pf-ink-2); overflow-wrap: anywhere; }
+.mylogs-projects .pf-mat-done-acts { display: flex; gap: 14px; }
+.mylogs-projects .pf-workspace .pf-mat-text-btn { min-height: 32px; height: auto; padding: 4px 0; border: 0; background: transparent; box-shadow: none; color: var(--pf-accent); font-size: 12px; cursor: pointer; }
+.mylogs-projects .pf-workspace .pf-mat-text-btn:hover { text-decoration: underline; }
+.is-mobile .mylogs-projects .pf-workspace .pf-mat-text-btn { min-height: 44px; }
+.mylogs-projects .pf-mat-filed .pf-workspace-link { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 6px; height: auto; white-space: normal; }
+.mylogs-projects .pf-mat-filed .pf-mat-name { white-space: normal; overflow-wrap: anywhere; font-size: inherit; }
+.mylogs-projects .pf-mat-cloud { flex: none; display: inline-flex; color: var(--pf-muted); }
+.mylogs-projects .pf-mat-cloud svg { width: 14px; height: 14px; }
+.mylogs-projects .pf-workspace-files .pf-tree-folder.is-drop { outline: 2px dashed var(--pf-accent); outline-offset: -1px; border-radius: 6px; background: var(--pf-accent-soft); }
