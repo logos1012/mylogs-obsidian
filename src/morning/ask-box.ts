@@ -8,7 +8,8 @@
  */
 
 import { setIcon } from "obsidian";
-import { answerBlocks, answerSpoken, type Ask, ASK_SYSTEM, askPrompt, MAX_QUESTION } from "./ask.ts";
+import { answerBlocks, answerSpoken, type Ask, askPrompt, askSystem, MAX_QUESTION, type WebSource } from "./ask.ts";
+import { type AskState, type Hit, runAsk } from "./ask-run.ts";
 import { speak } from "./brief.ts";
 import { T } from "./strings.ts";
 
@@ -19,6 +20,17 @@ export interface AskHost {
 	keepAsk(x: Ask): void;
 	/** Runs the engine of the settings without tools. `on` gets the whole answer so far. */
 	ask(system: string, prompt: string, on: (text: string) => void, signal: AbortSignal): Promise<void>;
+	/** The web may be looked up for an answer (the setting is on, and this is a computer). */
+	webOn(): boolean;
+	search(query: string): Promise<Hit[]>;
+	readPage(url: string): Promise<string>;
+	/** Open the note of the day's questions of this article's paper. */
+	openNote(key: string): void;
+	/** The wikis an answer can be sent to, and the one chosen last. */
+	wikis(): string[];
+	lastWiki(): string;
+	/** Puts the answer into `raw/` of a wiki and marks it. Gives back the path. */
+	toWiki(x: Ask, wiki: string): Promise<string>;
 	/** For a screen reader. */
 	say(text: string): void;
 	speakOn(): boolean;
@@ -30,14 +42,20 @@ export interface Subject {
 	source: string;
 	article: string;
 	asks: string[];
+	/** The article on the web, "" when the note has no link. */
+	link: string;
 }
 
 interface Run {
 	key: string;
 	q: string;
 	text: string;
+	state: AskState;
 	stop: AbortController;
 }
+
+const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+const waitWord = (s: AskState) => (s.now === "search" ? T.askSearching(s.what) : s.now === "read" ? T.askReading(s.what) : T.askWait);
 
 const synth = (): SpeechSynthesis | null => (typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null);
 /** A Korean voice that is on this device. */
@@ -50,6 +68,9 @@ export class AskDesk {
 	private box: { el: HTMLElement; of: Subject } | null = null;
 	private talking = false;
 	private closed = false;
+	/** 「위키에 넣기」: the answer a wiki is being chosen for. */
+	private wikiFor: Ask | null = null;
+	private wikiBusy = false;
 	private readonly host: AskHost;
 
 	constructor(host: AskHost) {
@@ -72,24 +93,52 @@ export class AskDesk {
 		const q = question.trim().slice(0, MAX_QUESTION);
 		if (!q || this.run || this.closed || !this.host.canAsk()) return;
 		this.hush();
-		const run: Run = { key: of.key, q, text: "", stop: new AbortController() };
+		const run: Run = { key: of.key, q, text: "", state: { now: "think" }, stop: new AbortController() };
 		this.run = run;
 		this.error = null;
 		this.drafts.delete(of.key);
 		this.redraw(true);
 		let why = "";
+		let web: WebSource[] = [];
+		let noWeb = false;
+		const host = this.host;
+		const webOn = host.webOn();
+		const past = host.asks(of.key);
 		try {
-			await this.host.ask(ASK_SYSTEM, askPrompt({ source: of.source, article: of.article, past: this.host.asks(of.key), question: q }), (text) => {
-				run.text = text;
-				this.paintRun();
-			}, run.stop.signal);
+			const got = await runAsk({
+				web: webOn,
+				prompt: (found, note) => askPrompt({ source: of.source, article: of.article, past, question: q, web: found, note }),
+				tools: {
+					llm: async (prompt, on, signal) => {
+						let all = "";
+						await host.ask(askSystem(webOn), prompt, (t) => on((all = t)), signal);
+						return all;
+					},
+					search: (query) => host.search(query),
+					read: (url) => host.readPage(url),
+				},
+				on: (text) => {
+					run.text = text;
+					this.paintRun();
+				},
+				state: (s) => {
+					run.state = s;
+					// a new pass starts: what the last one wrote was a wish to search, not an answer
+					if (s.now !== "think") run.text = "";
+					this.paintRun();
+				},
+				signal: run.stop.signal,
+			});
+			run.text = got.text;
+			web = got.web;
+			noWeb = got.noWeb;
 		} catch (e) {
 			why = e instanceof Error && e.message ? e.message : T.askFailed;
 		}
 		if (this.run !== run) return;
 		this.run = null;
 		const cut = run.stop.signal.aborted;
-		if (run.text.trim()) this.host.keepAsk({ key: of.key, q, a: run.text.trim(), ...(cut || why ? { cut: true } : {}) });
+		if (run.text.trim()) this.host.keepAsk({ key: of.key, q, a: run.text.trim(), ...(cut || why ? { cut: true } : {}), at: hhmm(new Date()), ...(of.link ? { link: of.link } : {}), ...(web.length ? { web } : {}), ...(noWeb ? { noWeb: true } : {}) });
 		else if (!cut) this.error = { key: of.key, q, why: why || T.askEmpty };
 		else this.drafts.set(of.key, q);
 		if (this.closed) return;
@@ -169,6 +218,71 @@ export class AskDesk {
 		if (log) log.scrollTop = log.scrollHeight;
 	}
 
+	private link(el: HTMLElement, text: string, url: string): void {
+		const a = el.createEl("a", { text, href: url, attr: { target: "_blank", rel: "noopener noreferrer" } });
+		a.addEventListener("click", (e) => {
+			e.preventDefault();
+			window.open(url, "_blank", "noopener");
+		});
+	}
+	/** Under a kept answer: where the web part comes from, and 「위키에 넣기」. */
+	private under(a: HTMLElement, x: Ask): void {
+		if (x.web?.length) {
+			a.createDiv({ cls: "mlmo-from is-web", text: T.askSources });
+			const ul = a.createEl("ul", { cls: "mlmo-src" });
+			for (const w of x.web) {
+				const li = ul.createEl("li");
+				li.createSpan({ text: `[${w.n}] ` });
+				this.link(li, w.title || w.url, w.url);
+			}
+		}
+		if (x.noWeb) a.createEl("p", { cls: "mlmo-muted", text: T.askNoWeb });
+		if (x.cut) return;
+		const row = a.createDiv({ cls: "mlmo-wiki" });
+		if (x.wiki) {
+			row.createSpan({ cls: "mlmo-muted", text: T.toWikiDone(x.wiki.split("/raw/")[0].split("/").pop() ?? "") });
+			return;
+		}
+		if (this.wikiFor !== x) {
+			const b = row.createEl("button", { cls: "mlmo-pick mlmo-towiki", text: T.toWiki, attr: { type: "button" } });
+			b.addEventListener("click", () => {
+				this.wikiFor = x;
+				this.fill();
+				this.box?.el.querySelector<HTMLElement>(".mlmo-wiki select")?.focus();
+			});
+			return;
+		}
+		const wikis = this.host.wikis();
+		if (!wikis.length) {
+			row.createSpan({ cls: "mlmo-muted", text: T.toWikiNone });
+			return;
+		}
+		const pick = row.createEl("select", { attr: { "aria-label": T.toWikiPick } });
+		for (const w of wikis) pick.createEl("option", { text: w, value: w });
+		if (wikis.includes(this.host.lastWiki())) pick.value = this.host.lastWiki();
+		const go = row.createEl("button", { cls: "mlmo-pick mlmo-wikigo", text: T.toWikiGo, attr: { type: "button" } });
+		const no = row.createEl("button", { cls: "mlmo-pick is-plain", text: T.cancel, attr: { type: "button" } });
+		go.disabled = pick.disabled = this.wikiBusy;
+		no.addEventListener("click", () => {
+			this.wikiFor = null;
+			this.fill();
+		});
+		go.addEventListener("click", () => {
+			if (this.wikiBusy) return;
+			this.wikiBusy = true;
+			go.disabled = true;
+			const wiki = pick.value;
+			void this.host.toWiki(x, wiki).then(
+				() => this.host.say(T.toWikiDone(wiki)),
+				(e) => this.host.say(e instanceof Error && e.message ? e.message : T.toWikiFailed),
+			).finally(() => {
+				this.wikiBusy = false;
+				this.wikiFor = null;
+				if (!this.closed && this.box?.el.isConnected) this.fill();
+			});
+		});
+	}
+
 	private answer(el: HTMLElement, text: string): void {
 		el.empty();
 		let from = "";
@@ -177,7 +291,7 @@ export class AskDesk {
 			if (b.from !== from) {
 				from = b.from;
 				ul = null;
-				if (from) el.createDiv({ cls: `mlmo-from is-${from}`, text: from === "note" ? T.fromNote : T.fromOwn });
+				if (from) el.createDiv({ cls: `mlmo-from is-${from}`, text: from === "note" ? T.fromNote : from === "web" ? T.fromWeb : T.fromOwn });
 			}
 			if (b.kind === "li") (ul ??= el.createEl("ul")).createEl("li", { text: b.text });
 			else {
@@ -191,7 +305,11 @@ export class AskDesk {
 		if (!el || !this.run) return;
 		const log = el.closest(".mlmo-ask-log")!;
 		const low = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-		this.answer(el, this.run.text);
+		if (this.run.text) this.answer(el, this.run.text);
+		else {
+			el.empty();
+			el.createEl("p", { cls: "mlmo-muted mlmo-wait", text: waitWord(this.run.state) });
+		}
 		if (low) this.toEnd();
 	}
 
@@ -206,9 +324,15 @@ export class AskDesk {
 
 		const head = el.createDiv({ cls: "mlmo-ask-h" });
 		head.createEl("h2", { text: T.ask });
+		const tools = head.createDiv({ cls: "mlmo-ask-tools" });
+		if (past.some((x) => !x.cut)) {
+			const b = tools.createEl("button", { cls: "mlmo-ic mlmo-asknote", attr: { type: "button", "aria-label": T.askNote, title: T.askNoteTip } });
+			setIcon(b, "file-text");
+			b.addEventListener("click", () => host.openNote(of.key));
+		}
 		if (host.canAsk() && localVoice()) {
 			const on = host.speakOn();
-			const b = head.createEl("button", { cls: "mlmo-ic mlmo-speak", attr: { type: "button", "aria-pressed": String(on), "aria-label": T.speak, title: on ? T.speakOff : T.speakOn } });
+			const b = tools.createEl("button", { cls: "mlmo-ic mlmo-speak", attr: { type: "button", "aria-pressed": String(on), "aria-label": T.speak, title: on ? T.speakOff : T.speakOn } });
 			setIcon(b, on ? "ear" : "ear-off");
 			b.addEventListener("click", () => {
 				host.setSpeak(!on);
@@ -228,12 +352,13 @@ export class AskDesk {
 				const a = turn(x.q);
 				this.answer(a, x.a);
 				if (x.cut) a.createEl("p", { cls: "mlmo-muted", text: T.askCut });
+				this.under(a, x);
 			}
 			if (mine) {
 				const a = turn(mine.q);
 				a.addClass("is-now");
 				if (mine.text) this.answer(a, mine.text);
-				else a.createEl("p", { cls: "mlmo-muted mlmo-wait", text: T.askWait });
+				else a.createEl("p", { cls: "mlmo-muted mlmo-wait", text: waitWord(mine.state) });
 			}
 			if (error) {
 				const a = turn(error.q);

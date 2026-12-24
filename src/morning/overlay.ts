@@ -14,6 +14,7 @@ import { MorningMusic } from "./audio.ts";
 import { dateWord, type Morning, mustPicks, type NewsRead, todaySentences } from "./brief.ts";
 import { byTime, type Due, type GoalLine, type Line } from "./collect.ts";
 import { type Ask, type AskDay, asksOf } from "./ask.ts";
+import type { Hit } from "./ask-run.ts";
 import { MorningMedia, veilFor } from "./media.ts";
 import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, seenSteps, type SkipWhy, START_ROOM, type StepId, type StepSetting, totalMinutes } from "./model.ts";
 import { NewsDesk } from "./news-view.ts";
@@ -39,6 +40,15 @@ export interface MorningHost {
 	/** The questions of a day, kept with their answers. */
 	asks(): AskDay;
 	keepAsk(date: string, x: Ask): void;
+	/** 「물어보기」 may look things up on the web, and how. */
+	webOn(): boolean;
+	search(query: string): Promise<Hit[]>;
+	readPage(url: string): Promise<string>;
+	/** Open the note of a day's questions (`key` says which paper). */
+	openAskNote(date: string, key: string): Promise<void>;
+	wikis(): string[];
+	lastWiki(): string;
+	toWiki(date: string, x: Ask, wiki: string): Promise<string>;
 	/** The screen is gone. */
 	closed(): void;
 }
@@ -122,6 +132,17 @@ export class MorningOverlay {
 			asks: (key) => asksOf(host.asks(), date, key),
 			keepAsk: (x) => host.keepAsk(date, x),
 			ask: (system, prompt, on, signal) => host.ask(system, prompt, on, signal),
+			webOn: () => host.webOn(),
+			search: (q) => host.search(q),
+			readPage: (url) => host.readPage(url),
+			openNote: (key) => {
+				// the note opens behind this screen: the screen steps aside, and comes back where it was
+				this.close();
+				void host.openAskNote(date, key);
+			},
+			wikis: () => host.wikis(),
+			lastWiki: () => host.lastWiki(),
+			toWiki: (x, wiki) => host.toWiki(date, x, wiki),
 			say: (text) => this.say(text),
 			speakOn: () => this.readAloud,
 			setSpeak: (on) => {
