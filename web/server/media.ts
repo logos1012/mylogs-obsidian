@@ -43,8 +43,7 @@ export class Media {
 
 	private async credentials(): Promise<Keys> {
 		if (this.keys && this.keys.until > Date.now() + 60_000) return this.keys;
-		const { stdout } = await run("aws", ["configure", "export-credentials", "--format", "process"], { timeout: 20_000 });
-		const v = JSON.parse(stdout) as { AccessKeyId: string; SecretAccessKey: string; SessionToken?: string; Expiration?: string };
+		const v = await awsKeys();
 		// this signer has no place for a session token; the profile of the mini has a plain key
 		if (v.SessionToken) throw new Error("the AWS profile gives temporary keys");
 		return (this.keys = { accessKeyId: v.AccessKeyId, secretAccessKey: v.SecretAccessKey, sessionToken: "", until: Date.now() + 3600_000 });
@@ -113,6 +112,20 @@ export class Media {
 	}
 }
 export class Missing extends Error {}
+
+/** `aws configure export-credentials` is only in version 2; version 1 (the mini's) gives the profile's values one by one. */
+async function awsKeys(): Promise<{ AccessKeyId: string; SecretAccessKey: string; SessionToken?: string }> {
+	const aws = async (...args: string[]) => (await run("aws", ["configure", ...args], { timeout: 20_000 })).stdout.trim();
+	try {
+		return JSON.parse(await aws("export-credentials", "--format", "process"));
+	} catch {
+		const get = (k: string) => aws("get", k).catch(() => "");
+		const [AccessKeyId, SecretAccessKey, SessionToken] = await Promise.all([get("aws_access_key_id"), get("aws_secret_access_key"), get("aws_session_token")]);
+		// said without the words of the command, which may carry a key
+		if (!AccessKeyId || !SecretAccessKey) throw new Error("no AWS profile");
+		return { AccessKeyId, SecretAccessKey, SessionToken };
+	}
+}
 
 /** As wide as a phone shows it (`sips` of macOS). As it is when it is small already, or when that fails. */
 async function smaller(body: Buffer, type: string, dir: string, name: string): Promise<{ body: Buffer; type: string }> {

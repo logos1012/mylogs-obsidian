@@ -75,7 +75,7 @@ P
 status() {
 	if loaded; then echo "서버: 켜짐 ($(launchctl print $ME/$LABEL | awk '/^\tstate =/{print $3}'))"; else echo "서버: 꺼짐"; fi
 	if ours; then echo "주소: 열림 ($HTTPS → $PORT)"; else echo "주소: 닫힘"; fi
-	curl -s -o /dev/null -m 5 -w '신원 없는 요청: %{http_code} (403이 정상)\n' http://127.0.0.1:$PORT/ || true
+	loaded && curl -s -o /dev/null -m 5 -w '신원 없는 요청: %{http_code} (403이 정상)\n' http://127.0.0.1:$PORT/ || true
 }
 remove() {
 	stop >/dev/null
