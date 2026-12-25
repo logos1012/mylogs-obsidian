@@ -294,11 +294,13 @@ const FILES: Record<string, string> = {
 	"/app.css": "app.css",
 	"/sw.js": "sw.js",
 	"/manifest.webmanifest": "manifest.webmanifest",
+	"/favicon.ico": "favicon.ico",
+	"/favicon.svg": "favicon.svg",
 	"/icon-180.png": "icon-180.png",
 	"/icon-192.png": "icon-192.png",
 	"/icon-512.png": "icon-512.png",
 };
-const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png" };
+const TYPES: Record<string, string> = { ico: "image/x-icon", svg: "image/svg+xml", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png" };
 
 function send(res: ServerResponse, req: IncomingMessage, status: number, body: Buffer | string, head: Record<string, string>): void {
 	let out = typeof body === "string" ? Buffer.from(body) : body;
