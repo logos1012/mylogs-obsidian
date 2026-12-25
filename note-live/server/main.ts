@@ -10,8 +10,8 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { refuse, SAFE_HEADERS, type Who } from "../../web/server/auth.ts";
-import type { State } from "../shared/api.ts";
-import { isEmpty, viewOf } from "../shared/outline.ts";
+import type { Card, State } from "../shared/api.ts";
+import { bodyOf, count, isEmpty, NO_TITLE, readNote, viewOf } from "../shared/outline.ts";
 import { Changed, Folder, revOf } from "./folder.ts";
 import { before, loadVersions, saveVersions, saw } from "./history.ts";
 import { type Hide, Studio } from "./picture.ts";
@@ -68,6 +68,7 @@ const studio = new Studio({
 	claude: config.claude ?? join(homedir(), ".local/bin/claude"),
 	font: join(here, "public/nanum-pen.woff2"),
 	hide: config.hide,
+	past: () => [...versions.past, ...versions.undone],
 	changed: () => {
 		for (const l of lines) l.write("event: picture\ndata: 1\n\n");
 	},
@@ -126,6 +127,40 @@ const seen = async (extra: object = {}): Promise<object> => {
 	return { ...state(), ...extra };
 };
 
+/** What a card says of its note; a kept file is read again only when it changed. */
+type Said = { text: string; title: string; branches: string[]; count: number };
+const cards = new Map<string, { at: number; said: Said }>();
+function saidIn(text: string): Said {
+	const n = readNote(text);
+	return { text, title: n.title === NO_TITLE ? "" : n.title, branches: n.items.slice(0, 6).map((i) => i.text), count: count(n.items) };
+}
+async function home(): Promise<Card[]> {
+	const find = await studio.finder();
+	const card = (name: string, day: string, s: Said): Card => ({ name, day, title: s.title, branches: s.branches, count: s.count, picture: s.count ? (find(s.text)[0] ?? null) : null });
+	const now = watch.text ?? "";
+	const out = [card("", /^\s*updated:\s*(\d{4}-\d{2}-\d{2})/m.exec(now)?.[1] ?? "", saidIn(now))];
+	const kept = await folder.list();
+	for (const name of cards.keys()) if (!kept.some((k) => k.name === name)) cards.delete(name);
+	const read = await Promise.all(
+		kept.map(async (k) => {
+			const had = cards.get(k.name);
+			if (had?.at === k.at) return { k, said: had.said };
+			const text = await folder.readKept(k.name).catch(() => null);
+			if (text === null) return null;
+			const said = saidIn(text);
+			cards.set(k.name, { at: k.at, said });
+			return { k, said };
+		}),
+	);
+	for (const r of read) {
+		// the running note, kept just as it is, is not shown twice
+		if (!r || bodyOf(r.said.text) === bodyOf(now)) continue;
+		const m = /^(\d{4}-\d{2}-\d{2}) (.*)$/.exec(r.k.title);
+		out.push({ ...card(r.k.name, m?.[1] ?? "", r.said), title: r.said.title || (m?.[2] ?? r.k.title) });
+	}
+	return out;
+}
+
 const posts: Record<string, (b: Record<string, unknown>) => Promise<object>> = {
 	"/api/write": async (b) => {
 		const text = word(b.text, MOST);
@@ -156,11 +191,13 @@ const posts: Record<string, (b: Record<string, unknown>) => Promise<object>> = {
 	},
 	"/api/picture": async (b) => {
 		await watch.look();
-		if (watch.text === null || word(b.base, 64) !== revOf(watch.text)) throw new Changed(watch.text);
-		const now = await studio.state(watch.text);
+		// a kept note does not change under the hand; the running one may have
+		const text = b.name ? await folder.readKept(await known(b.name)) : watch.text;
+		if (text === null || (!b.name && word(b.base, 64) !== revOf(text))) throw new Changed(text);
+		const now = await studio.state(text);
 		const how = b.how === "code" ? "code" : "higgsfield";
 		if (!(how === "code" ? now.code : now.ready)) throw new Answer(503, { error: "login" });
-		if (!studio.start(watch.text, how)) throw new Answer(400, { error: "busy, empty or too long" });
+		if (!studio.start(text, how)) throw new Answer(400, { error: "busy, empty or too long" });
 		return seen();
 	},
 	"/api/new": async (b) => seen(await folder.fresh(word(b.title, 200))),
@@ -187,7 +224,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 	}
 	if (path === "/api/events" && req.method === "GET") return events(req, res);
 	if (path === "/api/state") return json(res, 200, await seen());
-	if (path === "/api/picture") return json(res, 200, await studio.state(watch.text));
+	if (path === "/api/home") return json(res, 200, { cards: await home() });
+	if (path === "/api/picture") return json(res, 200, await studio.state(url.searchParams.get("name") ? await folder.readKept(await known(url.searchParams.get("name"))) : watch.text));
 	if (path.startsWith("/picture/")) {
 		const bytes = await studio.read(path.slice(9));
 		if (!bytes) throw new Answer(404, { error: "none" });

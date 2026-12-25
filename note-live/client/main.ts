@@ -4,6 +4,7 @@ import type { State } from "../shared/api.ts";
 import { follow, type Node, sayCounts } from "../shared/diff.ts";
 import { bodyOf, isEmpty, type Note, NO_TITLE, readNote, type View } from "../shared/outline.ts";
 import { el } from "./dom.ts";
+import { HomeView } from "./home-view.ts";
 import { MapView } from "./map-view.ts";
 import { OutlineView } from "./outline-view.ts";
 import { PictureView } from "./picture-view.ts";
@@ -20,6 +21,8 @@ let drawn = false;
 let ids = 0;
 /** A kept note that is looked at; the running one goes on underneath. */
 let kept: { name: string; text: string } | null = null;
+/** The first screen is shown. Where we are stands in the address, so that going back works as everywhere. */
+let atHome = true;
 const folded = new Set<number>();
 
 const status = el("span", "nl-status", "여는 중", { role: "status" });
@@ -38,7 +41,7 @@ const icon = (label: string, path: string, go: () => void) => {
 	return b;
 };
 const undo = icon("되돌리기", "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11", () => void back());
-const list = icon("목록", "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", () => void openList());
+const house = icon("홈", "M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5M10 20v-5.5h4V20", () => goTo(""));
 const more = icon("더 보기", "M5 12h.01M12 12h.01M19 12h.01", () => openMenu());
 const fit = el("button", "nl-fit", "맞추기");
 const said = el("div", "nl-toast", "", { role: "status" });
@@ -47,17 +50,18 @@ const empty = el("div", "nl-empty");
 const stage = el("main", "nl-stage");
 const outline = new OutlineView(folded);
 const map = new MapView(folded, () => (fit.hidden = view !== "마인드맵" || !map.moved));
-const picture = new PictureView((how) => void post("/api/picture", { base: state?.rev ?? "", how }).catch(failed).then(() => picture.refresh()));
+const picture = new PictureView((how) => void post("/api/picture", kept ? { name: kept.name, how } : { base: state?.rev ?? "", how }).catch(failed).then(() => picture.refresh()));
+const home = new HomeView((name) => goTo(name ? `#${encodeURIComponent(name)}` : "#now"), () => void fresh());
 fit.hidden = true;
 fit.addEventListener("click", () => map.fit(true));
 
 const top = el("header", "nl-top");
 const row1 = el("div", "nl-row");
 const row2 = el("div", "nl-row");
-row1.append(title, status);
-row2.append(seg, undo, list, more);
+row1.append(house, title, status);
+row2.append(seg, undo, more);
 top.append(row1, row2, old);
-stage.append(outline.el, map.el, picture.el, empty, outline.chip, fit, said);
+stage.append(home.el, outline.el, map.el, picture.el, empty, outline.chip, fit, said);
 app.replaceChildren(top, stage);
 
 // ───────────────────────── 보여 주기 ─────────────────────────
@@ -85,12 +89,14 @@ function take(next: State): void {
 	state = next;
 	undo.disabled = !next.canUndo;
 	if (!same || first) document.dispatchEvent(new Event("nl-text"));
+	if (atHome && !same) void home.refresh();
 	if (kept) return;
 	if (same && !first) return;
 	// a block at the top and nothing after it: still being written
 	const gone = !bodyOf(next.text ?? "");
 	banner(gone && nodes.length ? "파일이 비어 있어요. 마지막 모습을 보여 드려요. 되돌리기를 누르면 돌아와요." : "");
 	if (gone && !first) return;
+	if (atHome) return draw(next.text ?? "", false);
 	draw(next.text ?? "", !first);
 }
 function banner(text: string, act?: { label: string; go: () => void }[]): void {
@@ -129,6 +135,16 @@ function draw(text: string, glow: boolean): void {
 	else if (turned && glow) toast(view === "마인드맵" ? "마인드맵으로 보여요" : "구조로 보여요");
 }
 function show(glow: boolean): void {
+	home.el.hidden = !atHome;
+	row2.hidden = house.hidden = atHome;
+	undo.hidden = more.hidden = !!kept;
+	title.textContent = atHome ? "생각 노트" : note.title;
+	if (atHome) {
+		old.hidden = true;
+		said.classList.remove("is-on");
+		for (const x of [outline.el, map.el, picture.el, empty, outline.chip, fit]) x.hidden = true;
+		return;
+	}
 	tabs.forEach((b) => b.setAttribute("aria-selected", String(b.textContent === (drawn ? "이미지" : view))));
 	const blank = !note.items.length && !note.said.length;
 	empty.hidden = !blank;
@@ -139,7 +155,7 @@ function show(glow: boolean): void {
 	outline.el.hidden = isMap || blank || isPic;
 	map.el.hidden = !isMap;
 	outline.chip.hidden = true;
-	if (isPic) void picture.refresh();
+	if (isPic) void picture.refresh(kept?.name ?? "");
 	else if (isMap) map.show(note.title === NO_TITLE ? "생각" : note.title, nodes, glow);
 	else outline.show(nodes, note.said, glow);
 	fit.hidden = !isMap || !map.moved;
@@ -224,10 +240,18 @@ const failed = (e: unknown) => toast(e instanceof Conflict ? "그 사이 글이 
 // ───────────────────────── 하기 ─────────────────────────
 
 function toPicture(): void {
-	// it is the running note that is drawn
-	if (kept) leave();
 	drawn = true;
 	show(false);
+}
+async function fresh(): Promise<void> {
+	try {
+		const r = await post<{ kept: string }>("/api/new", { title: "" });
+		take(r);
+		goTo("#now");
+		toast(r.kept ? "앞 노트를 보관하고 새로 시작했어요" : "새로 시작했어요");
+	} catch (e) {
+		failed(e);
+	}
 }
 async function turn(v: View): Promise<void> {
 	const was = drawn;
@@ -282,52 +306,21 @@ function openMenu(): void {
 			toast(isEmpty(state?.text ?? null) ? "보관할 내용이 없어요" : "보관하지 못했어요");
 		}
 	});
-	add("새 노트", "지금 노트는 보관하고 빈 노트로 시작해요", async () => {
-		try {
-			if (kept) leave();
-			const r = await post<{ kept: string }>("/api/new", { title: "" });
-			take(r);
-			toast(r.kept ? "앞 노트를 보관하고 새로 시작했어요" : "새로 시작했어요");
-		} catch (e) {
-			failed(e);
-		}
-	});
+	add("새 노트", "지금 노트는 보관하고 빈 노트로 시작해요", () => void fresh());
 	add("md 고치기", "글을 직접 고쳐요", edit);
 }
 
-async function openList(): Promise<void> {
-	const s = sheet("보관한 노트");
-	try {
-		const r = (await (await fetch("/api/list")).json()) as { notes: { name: string; title: string }[] };
-		if (!r.notes.length) s.box.append(el("p", "nl-none", "아직 없어요. 「보관」을 누르거나 Duet에게 「저장해줘」라고 말하면 여기에 쌓여요."));
-		for (const n of r.notes) {
-			const m = /^(\d{4}-\d{2}-\d{2}) (.*)$/.exec(n.title);
-			const b = el("button", "nl-do");
-			b.append(el("b", "", m?.[2] ?? n.title), el("small", "", m?.[1] ?? ""));
-			b.addEventListener("click", async () => {
-				s.close();
-				const k = (await (await fetch(`/api/kept?name=${encodeURIComponent(n.name)}`)).json().catch(() => null)) as { text: string } | null;
-				if (k?.text) look(n.name, k.text);
-			});
-			s.box.append(b);
-		}
-	} catch (e) {
-		s.close();
-		failed(e);
-	}
-}
 function look(name: string, text: string): void {
 	kept = { name, text };
 	nodes = [];
 	draw(text, false);
-	banner("보관한 노트를 보고 있어요.", [
-		{ label: "지금 노트로", go: leave },
+	banner("지난 노트예요. 보기만 할 수 있어요.", [
 		{
 			label: "이어서 쓰기",
 			go: () =>
 				void post("/api/open", { name }).then((r) => {
-					leave();
 					take(r);
+					goTo("#now");
 					toast("이 노트로 이어서 써요");
 				}, failed),
 		},
@@ -425,6 +418,45 @@ function edit(): void {
 	});
 }
 
+// ───────────────────────── 오가기 ─────────────────────────
+
+/** "" the first screen, #now the running note, #<file> a kept one. */
+function goTo(where: string): void {
+	if (location.hash === where || (!where && !location.hash)) return void arrive();
+	// from a note back home: the step that led there is taken back, not added to
+	if (!where && (history.state as { inside?: boolean } | null)?.inside) return history.back();
+	history.pushState({ inside: atHome || (history.state as { inside?: boolean } | null)?.inside }, "", where || location.pathname);
+	void arrive();
+}
+async function arrive(): Promise<void> {
+	const where = location.hash.slice(1);
+	drawn = false;
+	document.querySelector(".nl-veil")?.remove();
+	atHome = !where;
+	if (atHome || where === "now") {
+		if (kept) leave();
+		else show(false);
+		if (atHome) void home.refresh();
+		else if (state) banner("");
+		return;
+	}
+	let name = "";
+	try {
+		name = decodeURIComponent(where);
+	} catch {
+		// no such name, then
+	}
+	const r = await fetch(`/api/kept?name=${encodeURIComponent(name)}`).catch(() => null);
+	const k = r?.ok ? ((await r.json()) as { text: string | null }) : null;
+	if (location.hash.slice(1) !== where) return;
+	if (k?.text) return look(name, k.text);
+	toast(r ? "그 노트를 찾지 못했어요" : "맥 미니에 닿지 않아요. 잠시 뒤 다시 해 주세요.");
+	history.replaceState(null, "", location.pathname);
+	void arrive();
+}
+addEventListener("popstate", () => void arrive());
+
+void arrive();
 connect();
 void stayOn();
 if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);

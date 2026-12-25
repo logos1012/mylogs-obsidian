@@ -67,7 +67,10 @@ export class Studio {
 	private busy: How | "" = "";
 	private error = "";
 	private readonly changed: () => void;
-	constructor(o: { data: string; command: string; login?: string; claude?: string; font?: string; hide?: Hide; changed: () => void }) {
+	/** Bodies seen before (the history of the running note): tells which note an older sheet belongs to. */
+	private readonly past: () => readonly string[];
+	private titles: Record<string, string> | null = null;
+	constructor(o: { past?: () => readonly string[]; data: string; command: string; login?: string; claude?: string; font?: string; hide?: Hide; changed: () => void }) {
 		this.dir = join(o.data, "pictures");
 		this.command = o.command;
 		this.login = o.login ?? "";
@@ -75,13 +78,44 @@ export class Studio {
 		this.font = o.font ?? "";
 		this.hide = o.hide ?? {};
 		this.changed = o.changed;
+		this.past = o.past ?? (() => []);
+	}
+	/** The title a sheet's note had when it was drawn, by the id in the name of the sheet. */
+	private async titled(): Promise<Record<string, string>> {
+		this.titles ??= await readFile(join(this.dir, "titles.json"), "utf8")
+			.then((t) => JSON.parse(t) as Record<string, string>)
+			.catch(() => ({}));
+		const out = { ...this.titles };
+		for (const body of this.past()) out[idOf(body)] ??= readNote(body).title;
+		return out;
+	}
+	private async remember(id: string, title: string): Promise<void> {
+		// what the history still knows is written down with it, before it is forgotten there
+		const names = await this.names();
+		const all = await this.titled();
+		this.titles = Object.fromEntries(Object.entries({ ...all, [id]: title }).filter(([k]) => k === id || names.some((n) => n.slice(14, 30) === k)));
+		await mkdir(this.dir, { recursive: true, mode: 0o700 });
+		const file = join(this.dir, "titles.json");
+		await writeFile(`${file}.part`, JSON.stringify(this.titles), { mode: 0o600 });
+		await rename(`${file}.part`, file);
+	}
+	/** Which sheets are of the note with this text, the newest first. */
+	async finder(): Promise<(text: string) => string[]> {
+		const names = await this.names();
+		const titles = await this.titled();
+		return (text) => {
+			const id = idOf(text);
+			const title = readNote(text).title;
+			return names.filter((n) => n.slice(14, 30) === id || (title !== NO_TITLE && titles[n.slice(14, 30)] === title));
+		};
 	}
 	private names = async (): Promise<string[]> => (await readdir(this.dir).catch(() => [] as string[])).filter((n) => NAME.test(n)).sort().reverse();
 
 	async state(text: string | null): Promise<Pictures> {
 		const names = await this.names();
 		const now = text === null ? "" : idOf(text);
-		const pictures: Picture[] = names.map((name) => ({ how: name.endsWith("svg") ? "code" : "higgsfield", name, at: Number(name.slice(0, 13)), same: name.slice(14, 30) === now }));
+		const mine = new Set(text === null ? [] : (await this.finder())(text));
+		const pictures: Picture[] = names.map((name) => ({ how: name.endsWith("svg") ? "code" : "higgsfield", name, at: Number(name.slice(0, 13)), same: name.slice(14, 30) === now, mine: mine.has(name) }));
 		return { ready: existsSync(this.command) && (!this.login || existsSync(this.login)), code: !!this.claude && existsSync(this.claude), busy: this.busy, error: this.error, cost: COST, pictures };
 	}
 	async read(name: string): Promise<Buffer | null> {
@@ -100,7 +134,10 @@ export class Studio {
 		this.busy = how;
 		this.error = "";
 		this.changed();
-		void (how === "code" ? this.code(words, idOf(text)) : this.draw(words, idOf(text)))
+		const id = idOf(text);
+		void this.remember(id, readNote(text).title)
+			.catch(() => undefined)
+			.then(() => (how === "code" ? this.code(words, id) : this.draw(words, id)))
 			.catch((e: unknown) => {
 				this.error = e instanceof Failed ? e.why : "failed";
 				console.error(`picture ${this.error}`);
