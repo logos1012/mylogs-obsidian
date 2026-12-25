@@ -71,7 +71,7 @@ function events(req: IncomingMessage, res: ServerResponse): void {
 
 const HEADERS = { ...SAFE_HEADERS, "content-security-policy": SAFE_HEADERS["content-security-policy"].replace(/img-src [^;]*/, "img-src 'self' data:") };
 const FILES: Record<string, string> = Object.fromEntries(
-	["app.js", "app.css", "sw.js", "manifest.webmanifest", "favicon.ico", "icon-180.png", "icon-192.png", "icon-512.png", "nanum-pen.woff2"].map((f) => [`/${f}`, f]),
+	["app.js", "app.css", "sw.js", "manifest.webmanifest", "favicon.ico", "favicon-96.png", "icon-180.png", "icon-192.png", "icon-512.png", "nanum-pen.woff2"].map((f) => [`/${f}`, f]),
 );
 FILES["/"] = "index.html";
 const TYPES: Record<string, string> = { ico: "image/x-icon", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png", woff2: "font/woff2" };
