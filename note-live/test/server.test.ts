@@ -195,3 +195,22 @@ test("떼어 낼 수 있고, 저장소에 주인도 열쇠도 주소도 없다",
 	for (const f of walk(app).filter((f) => /\.(ts|mjs|sh|md|html|css|js|webmanifest)$|\/note$/.test(f))) assert.doesNotMatch(readFileSync(f, "utf8"), /[\w.]+@(?!example\.test)[\w-]+\.(com|net|kr)|AKIA[0-9A-Z]{12}|tail[0-9a-f]{6}\.ts\.net|sk-ant-[a-z0-9]/, f);
 	assert.ok(existsSync(join(dir, "dist/ctl.sh")) && existsSync(join(dir, "dist/note")));
 });
+
+test("홈: 지금 노트와 보관한 노트가 카드로, 똑같은 사본은 한 번만", async () => {
+	const cards = async () => ((await (await get("/api/home")).json()) as { cards: import("../shared/api.ts").Card[] }).cards;
+	writeFileSync(NOW, "---\nview: 구조\nupdated: 2026-01-05 07:10\n---\n# 홈 시험\n- 가\n  - 나\n- 다\n");
+	await until(async () => (await state()).text!.includes("홈 시험"));
+	const before = await cards();
+	assert.deepEqual({ ...before[0] }, { name: "", day: "2026-01-05", title: "홈 시험", branches: ["가", "다"], count: 3, picture: null });
+	await post("/api/keep", {});
+	assert.equal((await cards()).length, before.length);
+	const text = file();
+	assert.equal((await post("/api/new", { title: "" })).status, 200);
+	const next = await cards();
+	assert.equal(next.length, before.length + 1);
+	const old = next.find((c) => c.title === "홈 시험")!;
+	assert.ok(old.name.endsWith("홈 시험.md"));
+	assert.equal(readFileSync(join(folder, "보관", old.name), "utf8"), text);
+	assert.equal((await get(`/api/picture?name=${encodeURIComponent("없는.md")}`)).status, 404);
+	assert.equal((await get("/api/home", {})).status, 403);
+});

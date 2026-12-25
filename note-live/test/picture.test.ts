@@ -89,4 +89,8 @@ test("코드로 그리기: 틀리면 다시 시키고, 맞으면 보여 준다",
 	assert.equal(again.pictures.length, 2);
 	assert.deepEqual(again.pictures[1], r.pictures[0]);
 	assert.deepEqual((await s.state(`${text}- 더`)).pictures.map((p) => p.same), [false, false]);
+	// changed since: still this note's; another title: another note's
+	assert.deepEqual((await s.state(`${text}- 더`)).pictures.map((p) => p.mine), [true, true]);
+	assert.deepEqual((await s.state("# 딴 노트\n- 가\n")).pictures.map((p) => p.mine), [false, false]);
+	assert.equal((await s.finder())(text)[0], again.pictures[0].name);
 });
