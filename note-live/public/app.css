@@ -94,8 +94,7 @@ code { font: .72em ui-monospace, Menlo, monospace; background: rgba(44, 44, 48, 
 .nl-pic-sheets { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .nl-pic figure { width: 100%; max-width: 620px; margin: 0 0 8px; }
 .nl-pic figcaption { font-size: 18px; color: var(--soft); }
-.nl-pic img { display: block; width: 100%; border: 1.5px solid var(--line); border-radius: 4px; cursor: zoom-in; }
-.nl-pic img.is-old { opacity: .6; }
+.nl-pic img { display: block; width: 100%; min-height: 300px; border: 1.5px solid var(--line); border-radius: 4px; cursor: zoom-in; }
 .nl-pic-do { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .nl-pic figure.is-big { overflow-x: auto; }
 .nl-pic figure.is-big img { width: 210%; cursor: zoom-out; }
