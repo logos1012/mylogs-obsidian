@@ -1,6 +1,6 @@
 /**
- * 「이미지」: the running note drawn by Higgsfield as one hand-drawn sheet. Only when the button is pressed:
- * this is the one place where words of a note leave this Mac, and each sheet costs credits.
+ * 「이미지」: the running note as one hand-drawn sheet, drawn by Higgsfield (credits) or by Claude in code
+ * (sketch.ts). Only when a button is pressed: this is where words of a note leave this Mac.
  * The pictures stay in `data/pictures/`, outside the vault, and are served by this app only.
  */
 
@@ -9,8 +9,9 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Picture, Pictures } from "../shared/api.ts";
+import type { How, Picture, Pictures } from "../shared/api.ts";
 import { bodyOf, type Item, NO_TITLE, readNote } from "../shared/outline.ts";
+import { sheetOf, sketch } from "./sketch.ts";
 
 const MODEL = "nano_banana_3";
 const PARAMS = ["--aspect_ratio", "3:4", "--resolution", "2k", "--output_format", "jpg"];
@@ -54,21 +55,25 @@ export function resultOf(printed: string): string {
 }
 
 const idOf = (text: string) => createHash("sha256").update(bodyOf(text)).digest("hex").slice(0, 16);
-const NAME = /^\d{13}-[0-9a-f]{16}\.jpg$/;
+const NAME = /^\d{13}-[0-9a-f]{16}\.(jpg|svg)$/;
 
 export class Studio {
 	private readonly dir: string;
 	private readonly command: string;
 	/** The file that is there once someone logged in and chose who pays; "" = not looked at. */
 	private readonly login: string;
+	private readonly claude: string;
+	private readonly font: string;
 	private readonly hide: Hide;
-	private busy = false;
+	private busy: How | "" = "";
 	private error = "";
 	private readonly changed: () => void;
-	constructor(o: { data: string; command: string; login?: string; hide?: Hide; changed: () => void }) {
+	constructor(o: { data: string; command: string; login?: string; claude?: string; font?: string; hide?: Hide; changed: () => void }) {
 		this.dir = join(o.data, "pictures");
 		this.command = o.command;
 		this.login = o.login ?? "";
+		this.claude = o.claude ?? "";
+		this.font = o.font ?? "";
 		this.hide = o.hide ?? {};
 		this.changed = o.changed;
 	}
@@ -77,32 +82,48 @@ export class Studio {
 	async state(text: string | null): Promise<Pictures> {
 		const names = await this.names();
 		const now = text === null ? "" : idOf(text);
-		// the sheet of this very text, or else the newest one
-		const name = names.find((n) => n.slice(14, 30) === now) ?? names[0];
-		const picture: Picture | null = name ? { name, at: Number(name.slice(0, 13)), same: name.slice(14, 30) === now } : null;
-		return { ready: existsSync(this.command) && (!this.login || existsSync(this.login)), busy: this.busy, error: this.error, cost: COST, picture };
+		const pictures: Picture[] = (["jpg", "svg"] as const)
+			.flatMap((kind) => {
+				const mine = names.filter((n) => n.endsWith(kind));
+				// the sheet of this very text, or else the newest one
+				const name = mine.find((n) => n.slice(14, 30) === now) ?? mine[0];
+				return name ? [{ how: kind === "svg" ? ("code" as const) : ("higgsfield" as const), name, at: Number(name.slice(0, 13)), same: name.slice(14, 30) === now }] : [];
+			})
+			.sort((a, b) => Number(b.same) - Number(a.same) || b.at - a.at);
+		return { ready: existsSync(this.command) && (!this.login || existsSync(this.login)), code: !!this.claude && existsSync(this.claude), busy: this.busy, error: this.error, cost: COST, pictures };
 	}
-	read(name: string): Promise<Buffer> | null {
-		return NAME.test(name) ? readFile(join(this.dir, name)) : null;
+	async read(name: string): Promise<Buffer | null> {
+		if (!NAME.test(name)) return null;
+		const bytes = await readFile(join(this.dir, name)).catch(() => null);
+		if (!bytes || !name.endsWith(".svg")) return bytes;
+		const s = JSON.parse(bytes.toString("utf8")) as { inner: string; height: number };
+		// a picture may not fetch anything: the font goes in with it
+		return Buffer.from(sheetOf(s.inner, s.height, this.font ? (await readFile(this.font)).toString("base64") : ""));
 	}
 
 	/** Starts one sheet and comes back at once; false when one is being drawn or there is nothing to draw. */
-	start(text: string): boolean {
-		const words = wordsOf(text, this.hide);
+	start(text: string, how: How): boolean {
+		const words = wordsOf(text, how === "code" ? {} : this.hide);
 		if (this.busy || !words.trim() || words.length > MOST_WORDS) return false;
-		this.busy = true;
+		this.busy = how;
 		this.error = "";
 		this.changed();
-		void this.draw(words, idOf(text))
+		void (how === "code" ? this.code(words, idOf(text)) : this.draw(words, idOf(text)))
 			.catch((e: unknown) => {
 				this.error = e instanceof Failed ? e.why : "failed";
 				console.error(`picture ${this.error}`);
 			})
 			.finally(() => {
-				this.busy = false;
+				this.busy = "";
 				this.changed();
 			});
 		return true;
+	}
+	private async code(words: string, id: string): Promise<void> {
+		const s = await sketch(this.claude, join(this.dir, "../sketch"), words).catch((e: Error) => {
+			throw new Failed(["words", "claude-login"].includes(e.message) ? e.message : "failed");
+		});
+		await this.put(Buffer.from(JSON.stringify(s)), id, "svg");
 	}
 	private async draw(words: string, id: string): Promise<void> {
 		const printed = await new Promise<string>((ok, no) => {
@@ -117,12 +138,13 @@ export class Studio {
 		if (!url) throw new Failed("failed");
 		const r = await fetch(url, { signal: AbortSignal.timeout(60_000) });
 		if (!r.ok) throw new Failed("failed");
-		await this.put(Buffer.from(await r.arrayBuffer()), id);
-	}
-	private async put(bytes: Buffer, id: string): Promise<void> {
+		const bytes = Buffer.from(await r.arrayBuffer());
 		if (bytes.length < 1000 || bytes.length > 40_000_000 || bytes.readUInt16BE(0) !== 0xffd8) throw new Failed("failed");
+		await this.put(bytes, id, "jpg");
+	}
+	private async put(bytes: Buffer, id: string, kind: "jpg" | "svg"): Promise<void> {
 		await mkdir(this.dir, { recursive: true, mode: 0o700 });
-		const name = `${Date.now()}-${id}.jpg`;
+		const name = `${Date.now()}-${id}.${kind}`;
 		await writeFile(join(this.dir, `${name}.part`), bytes, { mode: 0o600 });
 		await rename(join(this.dir, `${name}.part`), join(this.dir, name));
 		for (const old of (await this.names()).slice(KEEP)) await unlink(join(this.dir, old)).catch(() => undefined);

@@ -23,6 +23,7 @@ interface Config extends Who {
 	data: string;
 	/** The Higgsfield command, and the words that are replaced before anything is sent to it. */
 	higgsfield?: string;
+	claude?: string;
 	hide?: Hide;
 }
 class Answer extends Error {
@@ -64,6 +65,8 @@ const studio = new Studio({
 	data: config.data,
 	command: config.higgsfield ?? join(here, "hf/node_modules/.bin/higgsfield"),
 	login: config.higgsfield ? "" : join(homedir(), ".config/higgsfield/config.json"),
+	claude: config.claude ?? join(homedir(), ".local/bin/claude"),
+	font: join(here, "public/nanum-pen.woff2"),
 	hide: config.hide,
 	changed: () => {
 		for (const l of lines) l.write("event: picture\ndata: 1\n\n");
@@ -153,8 +156,9 @@ const posts: Record<string, (b: Record<string, unknown>) => Promise<object>> = {
 		await watch.look();
 		if (watch.text === null || word(b.base, 64) !== revOf(watch.text)) throw new Changed(watch.text);
 		const now = await studio.state(watch.text);
-		if (!now.ready) throw new Answer(503, { error: "login" });
-		if (!studio.start(watch.text)) throw new Answer(400, { error: "busy, empty or too long" });
+		const how = b.how === "code" ? "code" : "higgsfield";
+		if (!(how === "code" ? now.code : now.ready)) throw new Answer(503, { error: "login" });
+		if (!studio.start(watch.text, how)) throw new Answer(400, { error: "busy, empty or too long" });
 		return seen();
 	},
 	"/api/new": async (b) => seen(await folder.fresh(word(b.title, 200))),
@@ -183,9 +187,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 	if (path === "/api/state") return json(res, 200, await seen());
 	if (path === "/api/picture") return json(res, 200, await studio.state(watch.text));
 	if (path.startsWith("/picture/")) {
-		const bytes = await studio.read(path.slice(9))?.catch(() => null);
+		const bytes = await studio.read(path.slice(9));
 		if (!bytes) throw new Answer(404, { error: "none" });
-		return send(res, 200, bytes, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" });
+		return send(res, 200, bytes, { "content-type": path.endsWith(".svg") ? "image/svg+xml" : "image/jpeg", "cache-control": "private, max-age=86400" });
 	}
 	if (path === "/api/list") return json(res, 200, { notes: await folder.list() });
 	if (path === "/api/kept") return json(res, 200, { text: await folder.readKept(await known(url.searchParams.get("name"))) });
