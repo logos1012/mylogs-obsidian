@@ -8,3 +8,19 @@ export interface State {
 	/** When the server saw this text (ms). */
 	at: number;
 }
+/** A sheet drawn from the note. */
+export interface Picture {
+	name: string;
+	at: number;
+	/** It was drawn from the words that are in the note now. */
+	same: boolean;
+}
+export interface Pictures {
+	/** The drawing command is there. */
+	ready: boolean;
+	busy: boolean;
+	error: "" | "login" | "credits" | "failed" | string;
+	/** Credits for one sheet. */
+	cost: number;
+	picture: Picture | null;
+}

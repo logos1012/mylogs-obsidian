@@ -1,6 +1,6 @@
 #!/bin/zsh
 # 「생각 노트」를 이 맥(맥 미니)에서 켜고 끄고 지운다. 노트가 든 볼트 폴더와 다른 것은 건드리지 않는다.
-#   ctl.sh install | start | stop | status | remove
+#   ctl.sh install | start | stop | status | picture | login | remove
 set -eu
 export PATH=/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -79,6 +79,23 @@ status() {
 	if ours; then echo "주소: 열림 ($HTTPS → $PORT)"; else echo "주소: 닫힘"; fi
 	loaded && curl -s -o /dev/null -m 5 -w '신원 없는 요청: %{http_code} (403이 정상)\n' http://127.0.0.1:$PORT/ || true
 }
+# 「이미지」 탭이 쓰는 힉스필드 명령을 이 폴더 안에만 넣는다. 로그인은 사람이 한다.
+picture() {
+	[[ -d $DIR ]] || { echo "먼저 install을 해 주세요."; exit 1 }
+	mkdir -p $DIR/hf
+	npm install --prefix $DIR/hf --no-fund --no-audit --loglevel=error @higgsfield/cli@1.1.26
+	echo "로그인: $DIR/ctl.sh login (이 맥의 화면에서)"
+}
+login() {
+	local hf=$DIR/hf/node_modules/.bin/higgsfield id
+	[[ -x $hf ]] || { echo "먼저 picture를 해 주세요."; exit 1 }
+	$hf auth login
+	# 크레딧을 쓸 자리가 하나뿐이면 그것으로, 여럿이면 사람이 고른다
+	if [[ ! -s $HOME/.config/higgsfield/config.json ]]; then
+		id=$($hf workspace list --no-color | grep -oE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}' | sort -u)
+		if [[ $(echo "$id" | wc -l) -eq 1 && -n $id ]]; then $hf workspace set $id; else echo "골라 주세요: $hf workspace list, 그다음 $hf workspace set <ID>"; fi
+	fi
+}
 remove() {
 	stop >/dev/null
 	if [[ -f $PLIST ]]; then unlink $PLIST; fi
@@ -87,4 +104,4 @@ remove() {
 	if [[ -d $DIR ]]; then mv $DIR "$HOME/.Trash/note-live $(date +%Y%m%d-%H%M%S)"; fi
 	echo "지웠어요. 폴더는 휴지통에 있어요. 볼트의 노트는 그대로예요."
 }
-case ${1:-} in install|start|stop|status|remove) $1;; *) echo "ctl.sh install | start | stop | status | remove"; exit 1;; esac
+case ${1:-} in install|start|stop|status|picture|login|remove) $1;; *) echo "ctl.sh install | start | stop | status | picture | login | remove"; exit 1;; esac
