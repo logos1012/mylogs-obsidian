@@ -136,6 +136,9 @@ function show(glow: boolean): void {
 	fit.hidden = !isMap || !map.moved;
 }
 
+// boxes are as large as their words: measure again once the handwriting is in
+void document.fonts?.load('20px "nl-pen"', "가a").then(() => show(false), () => undefined);
+
 // ───────────────────────── 잇기 ─────────────────────────
 
 let line: EventSource | null = null;

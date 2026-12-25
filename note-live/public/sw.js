@@ -1,6 +1,6 @@
 // Only the empty shell is kept, so that the app can say it cannot reach the mini. Nothing of the vault is kept here.
-const KEEP = "nl-shell-1";
-const SHELL = ["/", "/app.js", "/app.css"];
+const KEEP = "nl-shell-2";
+const SHELL = ["/", "/app.js", "/app.css", "/nanum-pen.woff2"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(KEEP).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((all) => Promise.all(all.filter((k) => k !== KEEP).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {

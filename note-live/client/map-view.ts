@@ -16,6 +16,14 @@ interface Spot {
 	w: number;
 	h: number;
 }
+/** A line as a hand draws it: gone over twice, neither time quite straight, and the same way every time. */
+function byHand(d: string, seed: number): string {
+	const off = (i: number, by: number) => (Math.sin(seed * 12.9 + i * 78.2) * by);
+	// straight parts get a slight bend
+	const bent = d.replace(/([\d.-]+) ([\d.-]+)L([\d.-]+) ([\d.-]+)/g, (_, a, b, x, y) => `${a} ${b}Q${((+a + +x) / 2 + off(9, 2.4)).toFixed(1)} ${((+b + +y) / 2).toFixed(1)} ${x} ${y}`);
+	let i = 0;
+	return bent + bent.replace(/-?[\d.]+/g, (v) => (+v + off(i++, 1.5)).toFixed(1));
+}
 export class MapView {
 	readonly el = el("div", "nl-map");
 	private readonly world = el("div", "nl-world");
@@ -163,8 +171,8 @@ export class MapView {
 					this.paths.set(l.to, p);
 				}
 				p.setAttribute("stroke", colors.get(l.branch) ?? COLORS[0]);
-				p.setAttribute("stroke-width", l.from === ROOT ? "3.5" : "2");
-				p.setAttribute("d", this.line(a, b, at.get(l.from)!, at.get(l.to)!, l.from === ROOT));
+				p.setAttribute("stroke-width", l.from === ROOT ? "1.9" : "1.45");
+				p.setAttribute("d", byHand(this.line(a, b, at.get(l.from)!, at.get(l.to)!, l.from === ROOT), l.to));
 			}
 			for (const [id, p] of [...this.paths]) {
 				if (seen.has(id)) continue;
