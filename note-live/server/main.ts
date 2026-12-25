@@ -71,10 +71,10 @@ function events(req: IncomingMessage, res: ServerResponse): void {
 
 const HEADERS = { ...SAFE_HEADERS, "content-security-policy": SAFE_HEADERS["content-security-policy"].replace(/img-src [^;]*/, "img-src 'self' data:") };
 const FILES: Record<string, string> = Object.fromEntries(
-	["app.js", "app.css", "sw.js", "manifest.webmanifest", "favicon.ico", "icon-180.png", "icon-192.png", "icon-512.png"].map((f) => [`/${f}`, f]),
+	["app.js", "app.css", "sw.js", "manifest.webmanifest", "favicon.ico", "icon-180.png", "icon-192.png", "icon-512.png", "nanum-pen.woff2"].map((f) => [`/${f}`, f]),
 );
 FILES["/"] = "index.html";
-const TYPES: Record<string, string> = { ico: "image/x-icon", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png" };
+const TYPES: Record<string, string> = { ico: "image/x-icon", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png", woff2: "font/woff2" };
 
 const MOST = 400_000;
 async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -163,7 +163,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 	if (path === "/api/kept") return json(res, 200, { text: await folder.readKept(await known(url.searchParams.get("name"))) });
 	if (!Object.hasOwn(FILES, path)) throw new Answer(404, { error: "none" });
 	const name = FILES[path];
-	send(res, 200, await readFile(join(here, "public", name)), { "content-type": TYPES[name.split(".").pop()!], "cache-control": "no-cache" });
+	send(res, 200, await readFile(join(here, "public", name)), { "content-type": TYPES[name.split(".").pop()!], "cache-control": name.endsWith(".woff2") ? "private, max-age=31536000, immutable" : "no-cache" });
 }
 
 const server = createServer((req, res) => {

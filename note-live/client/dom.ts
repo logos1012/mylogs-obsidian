@@ -16,5 +16,5 @@ export function words(into: HTMLElement, text: string): void {
 		else into.append(part);
 	}
 }
-/** One colour for each big branch, the same in both views. */
-export const COLORS = ["#f0bd62", "#e98f6a", "#a9c47f", "#7fb8c9", "#c9a0dc", "#e7a3b0", "#d6c08a", "#8fc7a8"];
+/** The pencil. Every branch is drawn with the same one; more entries here would give each big branch its own. */
+export const COLORS = ["#3c3c42"];
