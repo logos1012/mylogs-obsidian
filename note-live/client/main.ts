@@ -6,6 +6,7 @@ import { bodyOf, isEmpty, type Note, NO_TITLE, readNote, type View } from "../sh
 import { el } from "./dom.ts";
 import { MapView } from "./map-view.ts";
 import { OutlineView } from "./outline-view.ts";
+import { PictureView } from "./picture-view.ts";
 
 const DEAD_MS = 20_000;
 const app = document.body;
@@ -14,6 +15,8 @@ let state: State | null = null;
 let nodes: Node[] = [];
 let note: Note = readNote("");
 let view: View = "구조";
+/** 「이미지」 is looked at. Only this phone knows: the file keeps its own view. */
+let drawn = false;
 let ids = 0;
 /** A kept note that is looked at; the running one goes on underneath. */
 let kept: { name: string; text: string } | null = null;
@@ -22,9 +25,9 @@ const folded = new Set<number>();
 const status = el("span", "nl-status", "여는 중", { role: "status" });
 const title = el("h1", "nl-title");
 const seg = el("div", "nl-seg", "", { role: "tablist" });
-const tabs = (["구조", "마인드맵"] as const).map((v) => {
+const tabs = (["구조", "마인드맵", "이미지"] as const).map((v) => {
 	const b = el("button", "", v, { role: "tab" });
-	b.addEventListener("click", () => void turn(v));
+	b.addEventListener("click", () => void (v === "이미지" ? toPicture() : turn(v)));
 	seg.append(b);
 	return b;
 });
@@ -44,6 +47,7 @@ const empty = el("div", "nl-empty");
 const stage = el("main", "nl-stage");
 const outline = new OutlineView(folded);
 const map = new MapView(folded, () => (fit.hidden = view !== "마인드맵" || !map.moved));
+const picture = new PictureView(() => void post("/api/picture", { base: state?.rev ?? "" }).catch(failed).then(() => picture.refresh()));
 fit.hidden = true;
 fit.addEventListener("click", () => map.fit(true));
 
@@ -53,7 +57,7 @@ const row2 = el("div", "nl-row");
 row1.append(title, status);
 row2.append(seg, undo, list, more);
 top.append(row1, row2, old);
-stage.append(outline.el, map.el, empty, outline.chip, fit, said);
+stage.append(outline.el, map.el, picture.el, empty, outline.chip, fit, said);
 app.replaceChildren(top, stage);
 
 // ───────────────────────── 보여 주기 ─────────────────────────
@@ -115,6 +119,8 @@ function draw(text: string, glow: boolean): void {
 		void title.offsetWidth;
 		title.classList.add("is-new");
 	}
+	// someone asked for the other view: that is what is shown
+	if (turned && glow) drawn = false;
 	view = next.view;
 	const light = glow && !other;
 	show(light);
@@ -123,15 +129,18 @@ function draw(text: string, glow: boolean): void {
 	else if (turned && glow) toast(view === "마인드맵" ? "마인드맵으로 보여요" : "구조로 보여요");
 }
 function show(glow: boolean): void {
-	tabs.forEach((b) => b.setAttribute("aria-selected", String(b.textContent === view)));
+	tabs.forEach((b) => b.setAttribute("aria-selected", String(b.textContent === (drawn ? "이미지" : view))));
 	const blank = !note.items.length && !note.said.length;
 	empty.hidden = !blank;
 	if (blank) empty.replaceChildren(el("p", "", "말을 시작하면 여기에 정리돼요."), el("small", "", "Duet에게 「생각 노트 시작하자」라고 말해 보세요."));
-	const isMap = view === "마인드맵" && !blank;
-	outline.el.hidden = isMap || blank;
+	const isPic = drawn && !blank;
+	const isMap = view === "마인드맵" && !blank && !isPic;
+	picture.el.hidden = !isPic;
+	outline.el.hidden = isMap || blank || isPic;
 	map.el.hidden = !isMap;
 	outline.chip.hidden = true;
-	if (isMap) map.show(note.title === NO_TITLE ? "생각" : note.title, nodes, glow);
+	if (isPic) void picture.refresh();
+	else if (isMap) map.show(note.title === NO_TITLE ? "생각" : note.title, nodes, glow);
 	else outline.show(nodes, note.said, glow);
 	fit.hidden = !isMap || !map.moved;
 }
@@ -165,6 +174,7 @@ function connect(): void {
 		take(JSON.parse((e as MessageEvent<string>).data) as State);
 	});
 	es.addEventListener("beat", alive);
+	es.addEventListener("picture", () => void (drawn && picture.refresh()));
 	es.addEventListener("error", () => {
 		if (line !== es) return;
 		es.close();
@@ -213,8 +223,16 @@ const failed = (e: unknown) => toast(e instanceof Conflict ? "그 사이 글이 
 
 // ───────────────────────── 하기 ─────────────────────────
 
+function toPicture(): void {
+	// it is the running note that is drawn
+	if (kept) leave();
+	drawn = true;
+	show(false);
+}
 async function turn(v: View): Promise<void> {
-	if (v === view) return;
+	const was = drawn;
+	drawn = false;
+	if (v === view) return was ? show(false) : undefined;
 	view = v;
 	show(false);
 	if (kept) return;

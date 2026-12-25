@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { refuse, SAFE_HEADERS, type Who } from "../../web/server/auth.ts";
@@ -13,12 +14,16 @@ import type { State } from "../shared/api.ts";
 import { isEmpty, viewOf } from "../shared/outline.ts";
 import { Changed, Folder, revOf } from "./folder.ts";
 import { before, loadVersions, saveVersions, saw } from "./history.ts";
+import { type Hide, Studio } from "./picture.ts";
 import { Watch } from "./watch.ts";
 
 interface Config extends Who {
 	folder: string;
 	port: number;
 	data: string;
+	/** The Higgsfield command, and the words that are replaced before anything is sent to it. */
+	higgsfield?: string;
+	hide?: Hide;
 }
 class Answer extends Error {
 	readonly status: number;
@@ -55,6 +60,15 @@ function state(): State {
 	const was = before(versions, watch.text);
 	return { text: watch.text, rev: revOf(watch.text), canUndo: was !== null, canRedo: versions.undone.length > 0, at: watch.at };
 }
+const studio = new Studio({
+	data: config.data,
+	command: config.higgsfield ?? join(here, "hf/node_modules/.bin/higgsfield"),
+	login: config.higgsfield ? "" : join(homedir(), ".config/higgsfield/config.json"),
+	hide: config.hide,
+	changed: () => {
+		for (const l of lines) l.write("event: picture\ndata: 1\n\n");
+	},
+});
 await watch.start();
 // "beat" and not a comment: the page has to notice a line that went dead
 setInterval(() => {
@@ -135,6 +149,14 @@ const posts: Record<string, (b: Record<string, unknown>) => Promise<object>> = {
 		if (isEmpty(text)) throw new Answer(400, { error: "empty" });
 		return seen({ kept: await folder.keep(text) });
 	},
+	"/api/picture": async (b) => {
+		await watch.look();
+		if (watch.text === null || word(b.base, 64) !== revOf(watch.text)) throw new Changed(watch.text);
+		const now = await studio.state(watch.text);
+		if (!now.ready) throw new Answer(503, { error: "login" });
+		if (!studio.start(watch.text)) throw new Answer(400, { error: "busy, empty or too long" });
+		return seen();
+	},
 	"/api/new": async (b) => seen(await folder.fresh(word(b.title, 200))),
 	"/api/open": async (b) => seen(await folder.open(await known(b.name))),
 };
@@ -159,6 +181,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 	}
 	if (path === "/api/events" && req.method === "GET") return events(req, res);
 	if (path === "/api/state") return json(res, 200, await seen());
+	if (path === "/api/picture") return json(res, 200, await studio.state(watch.text));
+	if (path.startsWith("/picture/")) {
+		const bytes = await studio.read(path.slice(9))?.catch(() => null);
+		if (!bytes) throw new Answer(404, { error: "none" });
+		return send(res, 200, bytes, { "content-type": "image/jpeg", "cache-control": "private, max-age=86400" });
+	}
 	if (path === "/api/list") return json(res, 200, { notes: await folder.list() });
 	if (path === "/api/kept") return json(res, 200, { text: await folder.readKept(await known(url.searchParams.get("name"))) });
 	if (!Object.hasOwn(FILES, path)) throw new Answer(404, { error: "none" });
