@@ -1,13 +1,13 @@
 /**
  * 「이미지」: the running note as one hand-drawn sheet, drawn by Higgsfield (credits) or by Claude in code
  * (sketch.ts). Only when a button is pressed: this is where words of a note leave this Mac.
- * The pictures stay in `data/pictures/`, outside the vault, and are served by this app only.
+ * No sheet is ever deleted here. The pictures stay in `data/pictures/`, outside the vault, and are served by this app only.
  */
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { How, Picture, Pictures } from "../shared/api.ts";
 import { bodyOf, type Item, NO_TITLE, readNote } from "../shared/outline.ts";
@@ -17,7 +17,6 @@ const MODEL = "nano_banana_3";
 const PARAMS = ["--aspect_ratio", "3:4", "--resolution", "2k", "--output_format", "jpg"];
 /** What one sheet costs with these parameters (`higgsfield generate cost`). */
 const COST = 0.75;
-const KEEP = 20;
 const MOST_WORDS = 3000;
 const WAIT_MS = 5 * 60_000;
 
@@ -82,14 +81,7 @@ export class Studio {
 	async state(text: string | null): Promise<Pictures> {
 		const names = await this.names();
 		const now = text === null ? "" : idOf(text);
-		const pictures: Picture[] = (["jpg", "svg"] as const)
-			.flatMap((kind) => {
-				const mine = names.filter((n) => n.endsWith(kind));
-				// the sheet of this very text, or else the newest one
-				const name = mine.find((n) => n.slice(14, 30) === now) ?? mine[0];
-				return name ? [{ how: kind === "svg" ? ("code" as const) : ("higgsfield" as const), name, at: Number(name.slice(0, 13)), same: name.slice(14, 30) === now }] : [];
-			})
-			.sort((a, b) => Number(b.same) - Number(a.same) || b.at - a.at);
+		const pictures: Picture[] = names.map((name) => ({ how: name.endsWith("svg") ? "code" : "higgsfield", name, at: Number(name.slice(0, 13)), same: name.slice(14, 30) === now }));
 		return { ready: existsSync(this.command) && (!this.login || existsSync(this.login)), code: !!this.claude && existsSync(this.claude), busy: this.busy, error: this.error, cost: COST, pictures };
 	}
 	async read(name: string): Promise<Buffer | null> {
@@ -147,7 +139,6 @@ export class Studio {
 		const name = `${Date.now()}-${id}.${kind}`;
 		await writeFile(join(this.dir, `${name}.part`), bytes, { mode: 0o600 });
 		await rename(join(this.dir, `${name}.part`), join(this.dir, name));
-		for (const old of (await this.names()).slice(KEEP)) await unlink(join(this.dir, old)).catch(() => undefined);
 	}
 }
 class Failed extends Error {

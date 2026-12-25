@@ -83,4 +83,10 @@ test("코드로 그리기: 틀리면 다시 시키고, 맞으면 보여 준다",
 	assert.deepEqual([r.error, r.pictures.map((p) => p.how + p.same)], ["", ["codetrue"]]);
 	assert.match(readFileSync(join(dir, "said"), "utf8"), /Put these right/);
 	assert.match(String(await s.read(r.pictures[0].name)), /^<svg xmlns.*300ml/s);
+	// the sheets before stay, the newest on top
+	assert.equal(s.start(text, "code"), true);
+	const again = await done(s, text);
+	assert.equal(again.pictures.length, 2);
+	assert.deepEqual(again.pictures[1], r.pictures[0]);
+	assert.deepEqual((await s.state(`${text}- 더`)).pictures.map((p) => p.same), [false, false]);
 });

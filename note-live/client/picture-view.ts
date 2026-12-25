@@ -10,6 +10,8 @@ const WHY: Record<string, string> = {
 	words: "글자가 노트와 똑같지 않아서 보여 드리지 않았어요. 다시 눌러 주세요.",
 };
 
+const when = (at: number) => new Date(at).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 export class PictureView {
 	readonly el = el("div", "nl-pic");
 	private readonly sheets = el("div", "nl-pic-sheets");
@@ -18,6 +20,7 @@ export class PictureView {
 	private readonly hint = el("small", "nl-pic-hint");
 	private timer = 0;
 	private shown = "";
+	private newest = "";
 
 	constructor(go: (how: How) => void) {
 		const row = el("div", "nl-pic-do");
@@ -40,8 +43,8 @@ export class PictureView {
 	}
 	private sheet(p: Picture): HTMLElement {
 		const f = el("figure");
-		const img = el("img", p.same ? "" : "is-old", "", { alt: "노트를 그린 그림", src: `/picture/${p.name}` });
-		f.append(el("figcaption", "", `${p.how === "code" ? "코드로 그림" : "힉스필드로 그림"}${p.same ? "" : " · 이 뒤에 노트가 바뀌었어요"}`), img);
+		const img = el("img", p.same ? "" : "is-old", "", { alt: "노트를 그린 그림", src: `/picture/${p.name}`, loading: "lazy" });
+		f.append(el("figcaption", "", `${when(p.at)} · ${p.how === "code" ? "코드로 그림" : "힉스필드로 그림"}${p.same ? "" : " · 지금 노트와 달라요"}`), img);
 		img.addEventListener("click", () => f.classList.toggle("is-big"));
 		return f;
 	}
@@ -50,13 +53,17 @@ export class PictureView {
 		// in case the word that it is ready does not arrive
 		if (p.busy) this.timer = window.setTimeout(() => void this.refresh(), 5000);
 		const key = p.pictures.map((x) => x.name + x.same).join();
+		const newest = p.pictures[0]?.name ?? "";
+		// a new sheet is on top: go there
+		if (this.newest && newest !== this.newest) this.el.scrollTop = 0;
+		this.newest = newest;
 		if (key !== this.shown) this.sheets.replaceChildren(...p.pictures.map((x) => this.sheet(x)));
 		this.shown = key;
 		this.told.textContent = p.busy ? (p.busy === "code" ? "Claude가 그리고 있어요. 1~2분 걸려요." : "그리고 있어요. 1분쯤 걸려요.") : p.error ? (WHY[p.error] ?? "그리지 못했어요. 잠시 뒤 다시 눌러 주세요.") : p.pictures.length ? "" : "지금 노트를 손그림 한 장으로 정리해요.";
 		this.told.hidden = !this.told.textContent;
 		const has = (how: How) => p.pictures.some((x) => x.how === how);
 		this.buttons.higgsfield.textContent = p.busy === "higgsfield" ? "그리는 중…" : has("higgsfield") ? "다시 그리기" : "그림으로 만들기";
-		this.buttons.code.textContent = p.busy === "code" ? "그리는 중…" : p.pictures.length ? "코드로 다시 그리기" : "코드로 그리기";
+		this.buttons.code.textContent = p.busy === "code" ? "그리는 중…" : "코드로 그리기";
 		this.buttons.higgsfield.disabled = !!p.busy || !p.ready;
 		this.buttons.code.disabled = !!p.busy || !p.code;
 		this.hint.textContent = `${p.ready ? `그리기: 글이 힉스필드로 나가요 · ${p.cost}크레딧 · 숫자가 틀릴 수 있어요` : "그리기: 맥 미니에서 힉스필드에 로그인하면 켜져요"}\n코드로: Claude가 그려요 · 글자는 노트와 똑같아요`;

@@ -26,6 +26,6 @@ export interface Pictures {
 	error: string;
 	/** Credits for one sheet. */
 	cost: number;
-	/** One of each kind at most, the newest first. */
+	/** All that were ever drawn, the newest first. */
 	pictures: Picture[];
 }
