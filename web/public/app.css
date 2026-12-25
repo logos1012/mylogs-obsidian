@@ -1,0 +1,38 @@
+:root { --mw-h: 100dvh; --mw-top: 0px; --layer-modal: 50; --layer-popover: 30; color-scheme: dark; }
+* { -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #241a16; color: #f8efdf; overscroll-behavior: none; font-family: -apple-system, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+.svg-icon { width: 20px; height: 20px; flex: none; }
+
+/* the screen of the plugin, in a phone */
+.mlmo { inset: auto 0 auto 0 !important; top: var(--mw-top) !important; height: var(--mw-h) !important; }
+.mlmo button, .mlmo summary { touch-action: manipulation; }
+.mlmo button.mlmo-btn { min-height: 46px; }
+.mlmo button.mlmo-ic { min-width: 46px; min-height: 46px; }
+.mlmo-stage { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* smaller than 16px and Safari zooms in when a box is tapped */
+.mlmo input, .mlmo textarea, .mlmo select { font-size: 16px !important; }
+.mlmo input[type="text"] { min-height: 46px; }
+/* pictures of one article: slid, not cut off */
+.mlmo-thumbs { overflow-x: auto; max-width: 100%; scrollbar-width: none; padding: 2px; }
+.mlmo-thumbs > * { flex: none; }
+/* these open a screen or a note of Obsidian */
+.mlmo .mlmo-open, .mlmo .mlmo-asknote { display: none !important; }
+.mw-keys .mlmo-foot, .mw-keys .mlmo-prog { display: none; }
+.mw-keys .mlmo-top { min-height: 0; padding-bottom: 0; }
+@media (max-width: 560px) {
+	.mlmo-eng-tabs { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; margin-right: -20px; padding-right: 20px; }
+	.mlmo .mlmo-eng-tabs > button { flex: none; width: auto; max-width: none; white-space: nowrap; }
+	.mlmo-eng-tabs > button span { white-space: nowrap; }
+	.mlmo-foot button.mlmo-btn { min-height: 48px; }
+	.mlmo-foot:has(.mlmo-end) { flex-wrap: wrap; justify-content: center; }
+	.mlmo-foot:has(.mlmo-end) .is-gap { display: none; }
+	.mlmo-foot button.mlmo-end { flex: 1 1 100%; justify-content: center; }
+}
+
+.mw-page { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: calc(24px + env(safe-area-inset-top)) 28px calc(40px + env(safe-area-inset-bottom)); }
+.mw-page h1 { font-family: "AppleMyungjo", "Nanum Myeongjo", serif; font-size: 28px; line-height: 1.4; margin: 0 0 6px; }
+.mw-page p { font-size: 17px; line-height: 1.65; margin: 0; color: #e3d5bf; word-break: keep-all; }
+.mw-page button { all: unset; box-sizing: border-box; align-self: flex-start; margin-top: 18px; min-height: 52px; padding: 14px 26px; border-radius: 28px; background: #f0bd62; color: #2b1c0e; font-size: 17px; font-weight: 700; cursor: pointer; }
+#mw-notices { position: fixed; z-index: 90; top: calc(10px + env(safe-area-inset-top)); left: 14px; right: 14px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.mw-notice { pointer-events: auto; padding: 13px 16px; border-radius: 14px; background: #f8efdf; color: #2b1c0e; font-size: 15.5px; line-height: 1.5; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); word-break: keep-all; }
+#mw-off { position: fixed; z-index: 80; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); border-radius: 12px; padding: 9px 14px; background: #7a3b22; color: #fff4e4; font-size: 14px; text-align: center; }
