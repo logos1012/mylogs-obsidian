@@ -47,7 +47,7 @@ const empty = el("div", "nl-empty");
 const stage = el("main", "nl-stage");
 const outline = new OutlineView(folded);
 const map = new MapView(folded, () => (fit.hidden = view !== "마인드맵" || !map.moved));
-const picture = new PictureView(() => void post("/api/picture", { base: state?.rev ?? "" }).catch(failed).then(() => picture.refresh()));
+const picture = new PictureView((how) => void post("/api/picture", { base: state?.rev ?? "", how }).catch(failed).then(() => picture.refresh()));
 fit.hidden = true;
 fit.addEventListener("click", () => map.fit(true));
 

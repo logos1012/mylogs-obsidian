@@ -91,12 +91,16 @@ code { font: .72em ui-monospace, Menlo, monospace; background: rgba(44, 44, 48, 
 
 .nl-pic { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px 16px calc(28px + env(safe-area-inset-bottom)); }
 .nl-pic > * { flex: none; }
-.nl-pic img { width: 100%; max-width: 620px; border: 1.5px solid var(--line); border-radius: 4px; cursor: zoom-in; }
+.nl-pic-sheets { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.nl-pic figure { width: 100%; max-width: 620px; margin: 0 0 8px; }
+.nl-pic figcaption { font-size: 18px; color: var(--soft); }
+.nl-pic img { display: block; width: 100%; border: 1.5px solid var(--line); border-radius: 4px; cursor: zoom-in; }
 .nl-pic img.is-old { opacity: .6; }
-.nl-pic.is-big { align-items: flex-start; }
-.nl-pic.is-big img { width: 210%; max-width: none; cursor: zoom-out; }
+.nl-pic-do { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.nl-pic figure.is-big { overflow-x: auto; }
+.nl-pic figure.is-big img { width: 210%; cursor: zoom-out; }
 .nl-pic-told { margin: 4px 0; font-size: 22px; text-align: center; }
-.nl-pic-draw { min-height: 50px; padding: 0 26px; border: 1.5px solid var(--ink); border-radius: var(--hand); background: rgba(var(--mark), .55); font-size: 24px; }
+.nl-pic-draw { min-height: 50px; padding: 0 18px; border: 1.5px solid var(--ink); border-radius: var(--hand); background: rgba(var(--mark), .55); font-size: 22px; }
 .nl-pic-draw:disabled { opacity: .45; }
 .nl-pic-hint { font-size: 17px; color: var(--soft); text-align: center; white-space: pre-line; }
 

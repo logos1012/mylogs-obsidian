@@ -9,7 +9,9 @@ export interface State {
 	at: number;
 }
 /** A sheet drawn from the note. */
+export type How = "higgsfield" | "code";
 export interface Picture {
+	how: How;
 	name: string;
 	at: number;
 	/** It was drawn from the words that are in the note now. */
@@ -18,9 +20,12 @@ export interface Picture {
 export interface Pictures {
 	/** The drawing command is there. */
 	ready: boolean;
-	busy: boolean;
-	error: "" | "login" | "credits" | "failed" | string;
+	/** Claude is there to draw it in code. */
+	code: boolean;
+	busy: How | "";
+	error: string;
 	/** Credits for one sheet. */
 	cost: number;
-	picture: Picture | null;
+	/** One of each kind at most, the newest first. */
+	pictures: Picture[];
 }
