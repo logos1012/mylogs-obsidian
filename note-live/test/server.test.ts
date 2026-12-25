@@ -65,7 +65,7 @@ test("신원이 없거나 남이면 모든 길이 403, 다른 곳에서 온 쓰�
 	assert.equal((await post("/api/new", { title: "" }, { origin: "https://evil.example.test" })).status, 403);
 	assert.equal((await post("/api/new", { title: "" }, { "content-type": "text/plain" })).status, 403);
 	assert.match(file(), /# 처음/);
-	for (const path of ["/", "/app.js", "/app.css", "/sw.js", "/manifest.webmanifest", "/icon-180.png", "/favicon.ico"]) assert.equal((await get(path)).status, 200, path);
+	for (const path of ["/", "/app.js", "/app.css", "/sw.js", "/manifest.webmanifest", "/icon-180.png", "/favicon.ico", "/favicon-96.png?v=2"]) assert.equal((await get(path)).status, 200, path);
 });
 
 test("파일이 바뀌면 열린 줄로 바로 온다: 덮어쓰기, 바꿔 놓기, 잠깐 빈 파일", async () => {
