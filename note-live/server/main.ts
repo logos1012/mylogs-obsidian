@@ -91,6 +91,8 @@ const FILES: Record<string, string> = Object.fromEntries(
 	["app.js", "app.css", "sw.js", "manifest.webmanifest", "favicon.ico", "favicon-96.png", "icon-180.png", "icon-192.png", "icon-512.png", "nanum-pen.woff2"].map((f) => [`/${f}`, f]),
 );
 FILES["/"] = "index.html";
+// a phone keeps an icon by its address: when the picture changes, give it a new name here
+for (const [as, f] of [["pencil-96", "favicon-96"], ["pencil-192", "icon-192"], ["pencil-512", "icon-512"], ["apple-touch-icon", "icon-180"], ["apple-touch-icon-precomposed", "icon-180"]]) FILES[`/${as}.png`] = `${f}.png`;
 const TYPES: Record<string, string> = { ico: "image/x-icon", html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png", woff2: "font/woff2" };
 
 const MOST = 400_000;

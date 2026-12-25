@@ -101,7 +101,6 @@ code { font: .72em ui-monospace, Menlo, monospace; background: rgba(44, 44, 48, 
 .nl-pic-told { margin: 4px 0; font-size: 22px; text-align: center; }
 .nl-pic-draw { min-height: 50px; padding: 0 18px; border: 1.5px solid var(--ink); border-radius: var(--hand); background: rgba(var(--mark), .55); font-size: 22px; }
 .nl-pic-draw:disabled { opacity: .45; }
-.nl-pic-hint { font-size: 17px; color: var(--soft); text-align: center; white-space: pre-line; }
 
 .nl-fit, .nl-more { position: absolute; z-index: 3; bottom: calc(20px + env(safe-area-inset-bottom)); min-height: 44px; padding: 0 18px; border: 1.5px solid var(--ink); border-radius: var(--hand); background: #fffdf6; font-size: 21px; box-shadow: 2px 3px 0 rgba(31, 27, 22, .16); }
 .nl-fit { right: calc(16px + env(safe-area-inset-right)); }
