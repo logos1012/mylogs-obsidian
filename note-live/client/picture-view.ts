@@ -17,7 +17,6 @@ export class PictureView {
 	private readonly sheets = el("div", "nl-pic-sheets");
 	private readonly told = el("p", "nl-pic-told", "", { role: "status" });
 	private readonly buttons: Record<How, HTMLButtonElement> = { higgsfield: el("button", "nl-pic-draw"), code: el("button", "nl-pic-draw") };
-	private readonly hint = el("small", "nl-pic-hint");
 	private timer = 0;
 	private shown = "";
 	private newest = "";
@@ -31,7 +30,7 @@ export class PictureView {
 			});
 			row.append(this.buttons[how]);
 		}
-		this.el.append(this.told, row, this.hint, this.sheets);
+		this.el.append(this.told, row, this.sheets);
 	}
 	async refresh(): Promise<void> {
 		try {
@@ -66,6 +65,5 @@ export class PictureView {
 		this.buttons.code.textContent = p.busy === "code" ? "그리는 중…" : "코드로 그리기";
 		this.buttons.higgsfield.disabled = !!p.busy || !p.ready;
 		this.buttons.code.disabled = !!p.busy || !p.code;
-		this.hint.textContent = `${p.ready ? `그리기: 글이 힉스필드로 나가요 · ${p.cost}크레딧 · 숫자가 틀릴 수 있어요` : "그리기: 맥 미니에서 힉스필드에 로그인하면 켜져요"}\n코드로: Claude가 그려요 · 글자는 노트와 똑같아요`;
 	}
 }
