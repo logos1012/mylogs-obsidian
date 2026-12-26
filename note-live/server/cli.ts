@@ -9,7 +9,7 @@ import { loadVersions } from "./history.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(readFileSync(process.env.NOTE_LIVE_CONFIG ?? join(here, "config.json"), "utf8")) as { folder: string; data: string };
-const folder = new Folder(config.folder);
+const folder = new Folder(config.folder, config.data);
 const [what = "", ...rest] = process.argv.slice(2);
 const words = rest.join(" ").trim();
 const stop = (say: string): never => {
@@ -38,7 +38,7 @@ switch (what) {
 		console.log(`${viewOf(words)}(으)로 보여요.`);
 		break;
 	case "keep": {
-		const name = await folder.keep(await folder.now());
+		const name = await folder.keep();
 		console.log(name ? `보관했어요: ${name}` : "보관할 내용이 없어요.");
 		break;
 	}
