@@ -17,12 +17,15 @@ import { dateOf, type MorningDay, planOf } from "../../src/morning/model.ts";
 import { entryLines, readRecordLine } from "../../src/morning/do-model.ts";
 import { asideRead, asideSearch } from "../../src/morning/web-run.ts";
 import { addDays } from "../../src/parser.ts";
+import { REGISTRY_FILE } from "../../src/morning/listen-model.ts";
 import { cleanFolder } from "../../src/settings.ts";
 import { parseVisionBoard, visionPath } from "../../src/vision/model.ts";
 import type { Boot, Prefs, Save } from "../shared/api.ts";
 import { Ai, Busy, MOST_PROMPT } from "./ai.ts";
 import { refuse, SAFE_HEADERS, type Who } from "./auth.ts";
 import { Changed, cleanPath, Disk } from "./disk.ts";
+import { heardDays, withHeard } from "./heard.ts";
+import { INBOX_FILE, MOST_SAID, oneLine, saidList, withSaid } from "./inbox.ts";
 import { Media, mediaKey, Missing } from "./media.ts";
 import { Notes } from "./notes.ts";
 import { PluginSide } from "./plugin.ts";
@@ -102,6 +105,70 @@ async function settings() {
 	return s;
 }
 
+// ───────── 받은 표현 · 들은 교재 ─────────
+
+/** A change made again from what is there, when Obsidian or the sync wrote in between. */
+async function changeAgain(path: string, fn: (now: string | null) => string | null): Promise<void> {
+	for (let i = 0; ; i++) {
+		try {
+			await disk.change(path, fn);
+			return;
+		} catch (e) {
+			if (!(e instanceof Changed) || i >= 4) throw e;
+		}
+	}
+}
+async function inboxPath(): Promise<string> {
+	await settings();
+	return `${(await steps.englishFolder()) || `${flywheelRoot}/영어 공부`}/${INBOX_FILE}`;
+}
+async function listPath(): Promise<string> {
+	await settings();
+	const folder = await steps.englishFolder();
+	return folder ? `${folder}/${REGISTRY_FILE}` : "";
+}
+const heardNow = async (): Promise<Record<string, string>> => {
+	const path = await listPath();
+	return heardDays(path ? await disk.read(path) : null);
+};
+/** `say`: what the shortcut reads out. */
+const no = (error: string, say: string) => new Answer(400, { ok: false, error, say });
+
+async function takeSaid(raw: unknown): Promise<unknown> {
+	const said = typeof raw === "string" ? oneLine(raw) : "";
+	if (!said) throw no("empty", "적은 말이 없어요.");
+	if (said.length > MOST_SAID) throw no("long", `너무 길어요. ${MOST_SAID}자까지 받아요.`);
+	const path = await inboxPath();
+	let count = 0;
+	let already = false;
+	await changeAgain(path, (before) => {
+		const now = new Date();
+		const x = withSaid(before, said, dateOf(now), now.toTimeString().slice(0, 5));
+		({ count, already } = x);
+		return x.text;
+	});
+	return { ok: true, count, ...(already ? { already } : {}), say: `${already ? "이미 있어요." : "받았어요."} 지금 ${count}개 쌓였어요.` };
+}
+
+async function heard(b: Record<string, unknown>): Promise<unknown> {
+	const id = typeof b.id === "string" && /^[\w-]{11}$/.test(b.id) ? b.id : "";
+	if (!id) throw new Answer(400, { ok: false, error: "id" });
+	const day = b.date === undefined ? today() : b.date;
+	if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || new Date(`${day}T00:00:00Z`).toJSON()?.slice(0, 10) !== day) throw new Answer(400, { ok: false, error: "date" });
+	const path = await listPath();
+	let at: string | null = null;
+	let found = false;
+	if (path)
+		await changeAgain(path, (before) => {
+			const x = before === null ? null : withHeard(before, id, b.off === true ? null : day);
+			found = !!x;
+			at = x?.heard ?? null;
+			return x?.text ?? null;
+		});
+	if (!found) throw new Answer(404, { ok: false, error: "none" });
+	return { ok: true, heard: at };
+}
+
 // ───────── the routes ─────────
 
 async function boot(date: string): Promise<Boot> {
@@ -112,7 +179,7 @@ async function boot(date: string): Promise<Boot> {
 	const all = store.days(days);
 	delete all[date];
 	const asks = store.asks();
-	return { settings: { ...web, morning: store.apply(web.morning) }, days: all, today: day, asks: asks.date === date ? asks : { date, list: [] }, wikis, files, canAsk: true };
+	return { settings: { ...web, morning: store.apply(web.morning) }, days: all, today: day, asks: asks.date === date ? asks : { date, list: [] }, wikis, files, canAsk: true, heard: await heardNow() };
 }
 
 async function vision(link: string): Promise<{ body: Buffer; type: string }> {
@@ -173,10 +240,16 @@ type Handler = (req: IncomingMessage, q: URLSearchParams, res: ServerResponse) =
 const gets: Record<string, Handler> = {
 	"/api/boot": (_r, q) => boot(dayOf(q.get("date"))),
 	"/api/morning": (_r, q) => plugin.morning(dayOf(q.get("date"))),
-	"/api/files": async (_r, q) => (await settings(), { files: await steps.files(dayOf(q.get("date"))) }),
+	"/api/files": async (_r, q) => (await settings(), { files: await steps.files(dayOf(q.get("date"))), heard: await heardNow() }),
+	"/api/say": async () => {
+		const items = saidList(await disk.read(await inboxPath()));
+		return { ok: true, count: items.length, items };
+	},
 	"/api/books": (_r, q) => books(q.get("from") ?? "", text(q.get("title"), 200)),
 };
 const posts: Record<string, (b: Record<string, unknown>, res: ServerResponse) => Promise<unknown>> = {
+	"/api/say": (b) => takeSaid(b.text),
+	"/api/listen/heard": heard,
 	"/api/read": async (b) => {
 		await settings();
 		return { text: await steps.one(text(b.path, 600), dayOf(b.date)) };
@@ -318,13 +391,15 @@ function send(res: ServerResponse, req: IncomingMessage, status: number, body: B
 const json = (res: ServerResponse, req: IncomingMessage, status: number, v: unknown) => send(res, req, status, JSON.stringify(v ?? {}), { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
 
 const MOST_BODY = 4_000_000;
-async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** `plain`: a body sent as `text/plain` is the text itself. */
+async function body(req: IncomingMessage, plain = false): Promise<Record<string, unknown>> {
 	const parts: Buffer[] = [];
 	let n = 0;
 	for await (const p of req as AsyncIterable<Buffer>) {
 		if ((n += p.length) > MOST_BODY) throw new Answer(413, { error: "big" });
 		parts.push(p);
 	}
+	if (plain && /^text\/plain\b/.test(String(req.headers["content-type"] ?? ""))) return { text: Buffer.concat(parts).toString("utf8") };
 	try {
 		return obj(JSON.parse(Buffer.concat(parts).toString("utf8")));
 	} catch (e) {
@@ -335,7 +410,8 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
 	const url = new URL(req.url ?? "/", "http://x");
 	const path = url.pathname;
-	const why = refuse(req.method ?? "", req.headers, config);
+	const plain = path === "/api/say";
+	const why = refuse(req.method ?? "", req.headers, config, plain);
 	if (why) {
 		console.warn(`403 ${why}`);
 		return send(res, req, 403, "403\n", { "content-type": "text/plain", "cache-control": "no-store" });
@@ -343,7 +419,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 	if (req.method === "POST") {
 		const go = posts[path];
 		if (!go) throw new Answer(404, { error: "none" });
-		const out = await go(await body(req), res);
+		const out = await go(await body(req, plain), res);
 		if (!res.headersSent) json(res, req, 200, out);
 		return;
 	}

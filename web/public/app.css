@@ -29,6 +29,11 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 	.mlmo-foot button.mlmo-end { flex: 1 1 100%; justify-content: center; }
 }
 
+/* 「영어로 뭐라고 하지?」 on the first page */
+.mlmo form.mw-say { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-top: 22px; width: 100%; }
+.mlmo form.mw-say > input { width: 100%; min-width: 0; min-height: 46px; margin: 0; box-sizing: border-box; }
+.mlmo form.mw-say > .mw-say-word { grid-column: 1 / -1; margin: 0; min-height: 1.5em; font-size: 14.5px; }
+
 .mw-page { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: calc(24px + env(safe-area-inset-top)) 28px calc(40px + env(safe-area-inset-bottom)); }
 .mw-page h1 { font-family: "AppleMyungjo", "Nanum Myeongjo", serif; font-size: 28px; line-height: 1.4; margin: 0 0 6px; }
 .mw-page p { font-size: 17px; line-height: 1.65; margin: 0; color: #e3d5bf; word-break: keep-all; }
