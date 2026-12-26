@@ -54,8 +54,8 @@ export class Ai {
 		return this.run(s, askSystem(web), prompt, on, signal);
 	}
 
-	async check(s: MyLogsSettings, sentences: string[], use: string[], about: string, signal: AbortSignal): Promise<Checked[]> {
-		const t = (await this.run(s, CHECK_SYSTEM, checkPrompt(sentences, use, about), () => undefined, signal)).replace(/```(?:json)?/g, "");
+	async check(s: MyLogsSettings, sentences: string[], use: string[], signal: AbortSignal): Promise<Checked[]> {
+		const t = (await this.run(s, CHECK_SYSTEM, checkPrompt(sentences, use), () => undefined, signal)).replace(/```(?:json)?/g, "");
 		const a = t.indexOf("{");
 		const b = t.lastIndexOf("}");
 		if (a < 0 || b < a) throw new Error("AI 답에서 결과를 읽지 못했어요. 다시 해 주세요.");

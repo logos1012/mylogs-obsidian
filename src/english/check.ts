@@ -1,5 +1,5 @@
 /**
- * 내가 쓴 영어 문장 고치기 (「아침 시작」 영어: 오늘의 패턴 · 오늘의 한 문장): the prompt and the
+ * 내가 쓴 영어 문장 고치기 (「아침 시작」 영어: 오늘의 패턴): the prompt and the
  * reading of the answer. The call itself is in `./ai.ts`. Pure module.
  */
 
@@ -19,9 +19,9 @@ export const CHECK_SYSTEM = `너는 한국어 화자의 영어 말하기 코치�
 - note는 한국어 한두 문장: 무엇이 왜 어색했는지, 또는 잘 쓴 점.
 - 답은 JSON 하나만. 설명 문장, 코드 블록 밖의 글을 쓰지 않는다.`;
 
-/** `use`: what the sentences are meant to practise (a pattern, a phrasal verb). `about`: what the sentence is about, in Korean. */
-export function checkPrompt(sentences: string[], use: string[], about = ""): string {
-	return `${use.length ? `연습하는 표현: ${use.join(" / ")}\n` : ""}${about ? `말하려는 것(한국어): ${about.trim()}\n` : ""}사용자가 쓴 문장:
+/** `use`: what the sentences are meant to practise (a pattern, a phrasal verb). */
+export function checkPrompt(sentences: string[], use: string[]): string {
+	return `${use.length ? `연습하는 표현: ${use.join(" / ")}\n` : ""}사용자가 쓴 문장:
 ${sentences.map((s, i) => `${i + 1}. ${s.replace(/\s+/g, " ").trim()}`).join("\n")}
 
 아래 JSON 형식으로만 답한다. items는 문장 순서대로 ${sentences.length}개.

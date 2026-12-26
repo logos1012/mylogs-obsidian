@@ -350,7 +350,7 @@ document.addEventListener("input", (e) => {
 	typing = window.setTimeout(() => el.dispatchEvent(new Event("change")), 600);
 });
 
-/** The five parts of 영어 stand in one row that slides: the one on show is slid into sight. */
+/** The parts of 영어 stand in one row that slides: the one on show is slid into sight. */
 new MutationObserver(() => {
 	const on = document.querySelector<HTMLElement>(".mlmo-eng > .mlmo-eng-tabs .is-on");
 	const row = on?.parentElement;

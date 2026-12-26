@@ -13,7 +13,7 @@ import { ownLink } from "../studio/private-images.ts";
 import { SentencePane } from "./do-sentences.ts";
 import { button } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
-import { cardNotes, type Lesson, lessonBefore, lessonOfDay, type LessonNote, linkState, parseLesson, parseRegistry, type Registry, REGISTRY_FILE, registrySkeleton, type Sentence, withQueued } from "./listen-model.ts";
+import { cardNotes, type Lesson, lessonAfter, lessonBefore, lessonOfDay, type LessonNote, linkState, parseLesson, parseRegistry, type Registry, REGISTRY_FILE, registrySkeleton, type Sentence, withQueued } from "./listen-model.ts";
 import type { EngDay } from "./model.ts";
 import { T } from "./strings.ts";
 
@@ -99,6 +99,7 @@ export class ListenPart {
 		if (!today) {
 			this.stop();
 			el.createEl("p", { cls: "mlmo-text", text: this.x.registry().lessons.length ? T.doClipNoMore : T.doClipNoList });
+			if (this.x.registry().lessons.length) this.drawPick(el, null);
 			return this.drawAdd(el);
 		}
 		// the lesson of the day is settled the first time it is shown
@@ -128,9 +129,50 @@ export class ListenPart {
 		if (lesson.id !== today.id) return;
 		const acts = el.createDiv({ cls: "mlmo-acts mlmo-clip-end" });
 		acts.createSpan({ cls: "mlmo-muted mlmo-clip-made", text: e?.heardCards ? T.doClipCardsMade(e.heardCards) : "" });
-		if (!e?.heard) button(acts, T.doClipDone, () => this.heard(today), "is-main mlmo-clip-done", "check");
+		// one gone on to after the day's was heard can be marked heard as well
+		if (!e?.heard || !this.m.heard.includes(today.id)) button(acts, T.doClipDone, () => this.heard(today), "is-main mlmo-clip-done", "check");
 		else acts.createSpan({ cls: "mlmo-muted", text: T.doClipHeard(today.title) });
+		this.drawPick(el, today);
 		this.drawAdd(el);
+	}
+
+	// ───────── 회차 고르기 ─────────
+
+	/** Any lesson can be gone to, at any time; with no other one, how to get one. */
+	private drawPick(el: HTMLElement, now: Lesson | null): void {
+		const { lessons } = this.x.registry();
+		const next = lessonAfter(lessons, this.m.heard, now);
+		if (lessons.length < 2) {
+			el.createEl("p", { cls: "mlmo-muted mlmo-clip-only", text: T.doClipOnlyOne });
+			this.drawOpenList(el);
+			if (now) return;
+		}
+		const row = el.createDiv({ cls: "mlmo-acts mlmo-clip-pick" });
+		const list = row.createEl("select", { cls: "mlmo-clip-list", attr: { "aria-label": T.doClipPick } });
+		if (!now) list.createEl("option", { value: "", text: T.doClipPick });
+		lessons.forEach((c, i) => list.createEl("option", { value: c.id, text: T.doClipOption(i + 1, c.title, this.m.heard.includes(c.id)) }));
+		list.value = now?.id ?? "";
+		list.addEventListener("change", () => this.goTo(list.value));
+		if (now && next) button(row, T.doClipNext, () => this.goTo(next.id), "mlmo-clip-next", "arrow-right");
+	}
+
+	/** The note with the links. Not on the web, which has no tabs to open it in. */
+	private drawOpenList(el: HTMLElement): void {
+		const app = this.x.host.plugin.app;
+		if (!app.workspace) return;
+		const path = normalizePath(`${this.x.data().element.folder}/${REGISTRY_FILE}`);
+		button(el.createDiv({ cls: "mlmo-acts" }), T.doClipOpenList, () => {
+			// the screen covers the tabs: it is closed first, and goes on from here when opened again
+			el.closest(".mlmo")?.querySelector<HTMLElement>(".mlmo-close")?.click();
+			void app.workspace.openLinkText(path, "", true);
+		}, "is-plain mlmo-clip-list-open", "arrow-up-right");
+	}
+
+	private goTo(id: string): void {
+		if (!id) return;
+		this.which = "today";
+		this.x.setEng((v) => (v.clip === id ? v : { ...v, clip: id }));
+		this.x.changed();
 	}
 
 	/** The lesson's note and its sound. */

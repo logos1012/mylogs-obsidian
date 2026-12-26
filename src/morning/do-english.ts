@@ -1,20 +1,20 @@
 /**
- * 「아침 시작」 영어, in five parts (`./eng-model.ts`): 복습 → 오늘의 패턴 → 구동사 한 묶음 → 오늘의 한
- * 문장 → 듣기. Cards go through the 영어 스튜디오's own store, so a card answered or studied here is
+ * 「아침 시작」 영어, in four parts (`./eng-model.ts`): 오늘의 패턴 → 구동사 한 묶음 → 듣기 → 복습 (only on a
+ * day with a card to review). Cards go through the 영어 스튜디오's own store, so a card answered or studied here is
  * one answered or studied there. Sentences the user writes are looked at by the same local AI route
  * as 「영어로 뭐라고 해?」; without it the part still works, only nothing is corrected.
  */
 
 import { normalizePath, Notice, TFile } from "obsidian";
 import { askAvailable, checkEnglish, type Checked } from "../english/ai.ts";
-import { blankRight, feelNotes, groupBlank } from "../english/group.ts";
+import { blankRight, feelNotes, groupBlank, shownExamples } from "../english/group.ts";
 import { INTERVALS, type Card } from "../english/model.ts";
-import { addAskedCard, answerCard, type EnglishData, learnCard, learnCards, loadEnglish } from "../english/store.ts";
+import { answerCard, type EnglishData, learnCard, learnCards, loadEnglish } from "../english/store.ts";
 import { ListenPart } from "./do-listen.ts";
 import { parseRegistry, type Registry, REGISTRY_FILE } from "./listen-model.ts";
 import { button, watch } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
-import { examplesOf, groupOfDay, MORE_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, type EngState, type Stage, stageDone, STAGES, stageSkipped, stagesLeft, tipsOf } from "./eng-model.ts";
+import { examplesOf, groupOfDay, MORE_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, type EngState, type Stage, stageDone, stageSkipped, stagesLeft, stagesOf, tipsOf } from "./eng-model.ts";
 import type { EngDay, Fix } from "./model.ts";
 import { T } from "./strings.ts";
 
@@ -29,13 +29,12 @@ export class EngDesk {
 	private asking: AbortController | null = null;
 	private closed = false;
 	private readonly listen: ListenPart;
-	/** One painter a part: a new part is a line here and an entry in `STAGES`. */
+	/** One painter a part: a new part is a line here and an entry in `STAGES` (`./eng-model.ts`). */
 	private readonly parts: Record<Stage, (el: HTMLElement) => void> = {
-		review: (el) => this.paintReview(el),
 		pattern: (el) => this.paintPattern(el),
 		phrasal: (el) => this.paintPhrasal(el),
-		sentence: (el) => this.paintSentence(el),
 		listen: (el) => this.listen.draw(el),
+		review: (el) => this.paintReview(el),
 	};
 
 	constructor(private readonly host: DoHost) {
@@ -77,7 +76,9 @@ export class EngDesk {
 	/** Parts done or passed over, of all of them (0…1); null before the cards are read. */
 	progress(): number | null {
 		const x = this.state();
-		return x ? (STAGES.length - stagesLeft(x, this.day).length) / STAGES.length : null;
+		if (!x) return null;
+		const all = stagesOf(x, this.day).length;
+		return (all - stagesLeft(x, this.day).length) / all;
 	}
 
 	fulfilled(): boolean {
@@ -143,8 +144,10 @@ export class EngDesk {
 	}
 
 	private stage(x: EngState): Stage {
-		if (this.at) return this.at;
-		return (this.at = stagesLeft(x, this.day)[0] ?? STAGES[0]);
+		const all = stagesOf(x, this.day);
+		// 복습 goes away when its last card was answered in the 영어 스튜디오
+		if (this.at && all.includes(this.at)) return this.at;
+		return (this.at = stagesLeft(x, this.day)[0] ?? all[0]);
 	}
 	private go(s: Stage): void {
 		this.asking?.abort();
@@ -156,9 +159,11 @@ export class EngDesk {
 	private onward(): void {
 		const x = this.state();
 		if (!x) return;
-		const i = STAGES.indexOf(this.at ?? STAGES[0]);
+		const all = stagesOf(x, this.day);
+		const at = this.at ?? all[0];
+		const i = all.indexOf(at);
 		const left = stagesLeft(x, this.day);
-		this.go([...STAGES.slice(i + 1), ...STAGES.slice(0, i)].find((s) => left.includes(s)) ?? this.at ?? STAGES[0]);
+		this.go([...all.slice(i + 1), ...all.slice(0, i)].find((s) => left.includes(s)) ?? at);
 	}
 	private skip(s: Stage): void {
 		this.setEng((e) => (e.skip?.includes(s) ? e : { ...e, skip: [...(e.skip ?? []), s] }));
@@ -177,7 +182,8 @@ export class EngDesk {
 		const now = this.stage(x);
 		const again = this.host.again();
 		const tabs = el.createDiv({ cls: "mlmo-eng-tabs", attr: { role: "tablist", "aria-label": T.doEngParts } });
-		STAGES.forEach((s, i) => {
+		const all = stagesOf(x, this.day);
+		all.forEach((s, i) => {
 			const done = stageDone(s, x, this.day);
 			const skipped = !done && stageSkipped(s, this.day);
 			const b = button(tabs, `${i + 1}. ${T.doEngStage[s]}${done ? " ✓" : skipped ? ` (${T.doEngSkipped})` : ""}`, () => this.go(s), `${s === now ? "is-on" : ""} ${done ? "is-done" : ""}`.trim());
@@ -185,7 +191,7 @@ export class EngDesk {
 			b.setAttr("aria-selected", String(s === now));
 		});
 		const left = stagesLeft(x, this.day);
-		el.createDiv({ cls: "mlmo-muted mlmo-eng-n", text: left.length ? T.doEngLeft(STAGES.length - left.length, STAGES.length, T.doEngAbout[now]) : T.doEngAllDone });
+		el.createDiv({ cls: "mlmo-muted mlmo-eng-n", text: left.length ? T.doEngLeft(all.length - left.length, all.length, T.doEngAbout[now]) : T.doEngAllDone });
 		const body = el.createDiv({ cls: `mlmo-eng-body is-${now}` });
 		this.parts[now](body);
 		if (again) return;
@@ -198,6 +204,16 @@ export class EngDesk {
 		if (!lines.length) return;
 		const ul = el.createEl("ul", { cls: "mlmo-eng-notes" });
 		for (const n of lines) ul.createEl("li", { text: n });
+	}
+
+	private examples(el: HTMLElement, list: { en: string; ko: string }[]): void {
+		if (!list.length) return;
+		const ul = el.createEl("ul", { cls: "mlmo-eng-ex" });
+		for (const e of list) {
+			const li = ul.createEl("li");
+			li.createSpan({ cls: "is-en", text: e.en });
+			if (e.ko) li.createSpan({ cls: "is-ko", text: e.ko });
+		}
 	}
 
 	private async run(fn: () => Promise<void>): Promise<void> {
@@ -214,7 +230,7 @@ export class EngDesk {
 		await this.load();
 	}
 
-	// ───────────────────────── 1. 복습 ─────────────────────────
+	// ───────────────────────── 4. 복습 ─────────────────────────
 
 	private reveal(): void {
 		this.revealed = true;
@@ -276,13 +292,13 @@ export class EngDesk {
 		if (f.note) box.createDiv({ cls: "mlmo-eng-fix-n", text: f.note });
 	}
 
-	private async check(sentences: string[], use: string[], about: string, keep: (r: Checked[]) => void, status: HTMLElement): Promise<void> {
+	private async check(sentences: string[], use: string[], keep: (r: Checked[]) => void, status: HTMLElement): Promise<void> {
 		if (this.asking || this.host.again()) return;
 		const ac = new AbortController();
 		this.asking = ac;
 		status.setText(T.doEngChecking);
 		try {
-			const r = await checkEnglish(this.host.plugin, sentences, use, about, ac.signal);
+			const r = await checkEnglish(this.host.plugin, sentences, use, ac.signal);
 			if (ac.signal.aborted || this.closed) return;
 			keep(r);
 			this.host.active();
@@ -297,7 +313,7 @@ export class EngDesk {
 		if (!this.closed) this.paint();
 	}
 
-	// ───────────────────────── 2. 오늘의 패턴 ─────────────────────────
+	// ───────────────────────── 1. 오늘의 패턴 ─────────────────────────
 
 	private paintPattern(el: HTMLElement): void {
 		const x = this.state()!;
@@ -308,15 +324,7 @@ export class EngDesk {
 		card.createDiv({ cls: "mlmo-eng-deck", text: p.done ? T.doEngPatternDone : T.doEngPatternNew });
 		card.createDiv({ cls: "mlmo-eng-front is-en", text: c.back });
 		card.createDiv({ cls: "mlmo-eng-mean", text: c.front });
-		const ex = examplesOf(c);
-		if (ex.length) {
-			const ul = card.createEl("ul", { cls: "mlmo-eng-ex" });
-			for (const e of ex) {
-				const li = ul.createEl("li");
-				li.createSpan({ cls: "is-en", text: e.en });
-				if (e.ko) li.createSpan({ cls: "is-ko", text: e.ko });
-			}
-		}
+		this.examples(card, examplesOf(c));
 		this.notes(card, tipsOf(c).map((t) => `팁: ${t}`));
 		if (this.host.again()) return;
 
@@ -353,7 +361,7 @@ export class EngDesk {
 				keep();
 				const lines = inputs.map((v) => v.value.trim()).filter(Boolean);
 				if (!lines.length) return void status.setText(T.doEngWriteFirst);
-				void this.check(lines, [c.back], "", (r) => this.setEng((e) => ({ ...e, fixes: r })), status);
+				void this.check(lines, [c.back], (r) => this.setEng((e) => ({ ...e, fixes: r })), status);
 			}, "mlmo-eng-check", "sparkles").disabled = !!this.asking;
 		} else status.setText(T.doEngNoAi);
 		if (!p.done) button(acts, T.doEngLearn, () => {
@@ -362,7 +370,7 @@ export class EngDesk {
 		}, "is-main mlmo-eng-learn", "check").disabled = this.busy;
 	}
 
-	// ───────────────────────── 3. 구동사 한 묶음 ─────────────────────────
+	// ───────────────────────── 2. 구동사 한 묶음 ─────────────────────────
 
 	private paintPhrasal(el: HTMLElement): void {
 		const x = this.state()!;
@@ -378,8 +386,8 @@ export class EngDesk {
 			card.createDiv({ cls: "mlmo-eng-mean", text: c.front });
 			const n = feelNotes(c);
 			this.notes(card, n.feel);
-			// the sentences are the answers of the blanks below: they come after the check
-			if (checked) this.notes(card, [...n.examples.map((s) => `예: ${s}`), ...n.tips.map((s) => `팁: ${s}`)]);
+			this.examples(card, shownExamples(c, checked));
+			if (checked) this.notes(card, n.tips.map((s) => `팁: ${s}`));
 		}
 		if (this.host.again()) return;
 		const quiz = el.createDiv({ cls: "mlmo-eng-mine" });
@@ -425,60 +433,5 @@ export class EngDesk {
 			keep();
 			void this.run(() => learnCards(this.host.plugin, this.eng!.element, "구동사", g.cards.map((c) => c.id), this.eng!.today)).then(() => !this.closed && this.onward());
 		}, "is-main mlmo-eng-learn", "check").disabled = this.busy;
-	}
-
-	// ───────────────────────── 4. 오늘의 한 문장 ─────────────────────────
-
-	private paintSentence(el: HTMLElement): void {
-		const x = this.state()!;
-		const e = this.day;
-		const must = this.host.day().must?.trim() ?? "";
-		const use = [patternOfDay(x.cards, x.today)?.card.back, ...(groupOfDay(x)?.cards.map((c) => c.back) ?? [])].filter((v): v is string => !!v);
-		const card = el.createDiv({ cls: "mlmo-eng-card" });
-		card.createDiv({ cls: "mlmo-eng-deck", text: T.must });
-		card.createDiv({ cls: "mlmo-eng-front", text: must || T.doEngNoMust });
-		if (use.length) {
-			const chips = card.createDiv({ cls: "mlmo-eng-use", attr: { "aria-label": T.doEngUse } });
-			chips.createSpan({ cls: "mlmo-muted", text: T.doEngUse });
-			for (const u of use) chips.createSpan({ cls: "mlmo-eng-chip", text: u });
-		}
-		if (e?.oneCard) {
-			if (e.oneFix) this.fixLine(card, e.oneFix);
-			card.createEl("p", { cls: "mlmo-text mlmo-eng-end", text: T.doEngOneSaved(e.oneFix?.fixed ?? e.one ?? "") });
-			return;
-		}
-		if (this.host.again()) return;
-		const mine = el.createDiv({ cls: "mlmo-eng-mine" });
-		const box = mine.createEl("textarea", { cls: "mlmo-read-box mlmo-eng-one", attr: { lang: "en", placeholder: T.doEngOne, "aria-label": T.doEngOne, spellcheck: "false", rows: "2" } });
-		box.value = e?.one ?? "";
-		const keep = () => {
-			if (box.value !== (this.day?.one ?? "")) this.setEng((d) => ({ ...d, one: box.value, ...(d.oneFix && d.oneFix.mine !== box.value.trim() ? { oneFix: undefined } : {}) }));
-		};
-		watch(box, { typed: () => this.host.active(), left: keep });
-		const fix = e?.oneFix && e.oneFix.mine === (e.one ?? "").trim() ? e.oneFix : null;
-		if (fix) this.fixLine(mine, fix);
-		const status = mine.createDiv({ cls: "mlmo-muted mlmo-eng-st", attr: { "aria-live": "polite" } });
-		const acts = mine.createDiv({ cls: "mlmo-acts" });
-		const ai = askAvailable(this.host.plugin);
-		if (ai)
-			button(acts, T.doEngCheck, () => {
-				keep();
-				const s = box.value.trim();
-				if (!s) return void status.setText(T.doEngWriteFirst);
-				void this.check([s], use, must, (r) => this.setEng((d) => ({ ...d, one: box.value, oneFix: r[0] })), status);
-			}, "mlmo-eng-check", "sparkles").disabled = !!this.asking;
-		else status.setText(T.doEngNoAi);
-		// with the AI the sentence is looked at first; without it, it is kept as written
-		if (fix || !ai)
-			button(acts, T.doEngOneSave, () => {
-				keep();
-				const en = fix?.fixed ?? box.value.replace(/\s+/g, " ").trim();
-				if (!en) return void status.setText(T.doEngWriteFirst);
-				const d = this.eng!;
-				void this.run(async () => {
-					const id = await addAskedCard(this.host.plugin, d.element, fix?.ko || must || T.doEngOneFront(d.today), en, [...(fix?.note ? [`팁: ${fix.note}`] : []), ...(must && fix?.ko ? [`맥락: ${must}`] : [])], d.today, "아침 한 문장");
-					this.setEng((v) => ({ ...v, oneCard: id }));
-				});
-			}, "is-main mlmo-eng-save", "check").disabled = this.busy;
 	}
 }

@@ -220,8 +220,6 @@ export const MORNING_CSS = `
 .mlmo-eng-group { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .mlmo-eng-card.is-small { margin-top: 0; padding: 16px 18px; }
 .mlmo-eng-card.is-small .mlmo-eng-front { font-size: 22px; }
-.mlmo-eng-use { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; }
-.mlmo-eng-chip { padding: 3px 11px; border-radius: 14px; border: 1px solid var(--line); font-size: 14.5px; }
 .mlmo-eng-foot { margin-top: 16px; }
 .mlmo-clip-t { font-size: 17px; font-weight: 600; margin: 0 0 8px; overflow-wrap: anywhere; }
 .mlmo-clip-ctl { margin-top: 10px; }
@@ -229,7 +227,6 @@ export const MORNING_CSS = `
 .mlmo .mlmo-clip-ctl button.mlmo-btn.is-on { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }
 .mlmo .mlmo-clip-ctl button.mlmo-btn:disabled { opacity: .5; cursor: default; }
 .mlmo-clip-ctl p.mlmo-muted { margin: 8px 0 0; }
-.mlmo textarea.mlmo-eng-one { height: 96px; }
 .mlmo-sent { margin-top: 14px; width: min(100%, 780px); }
 .mlmo .mlmo-sent-head button.mlmo-btn { min-height: 40px; padding: 6px 14px; font-size: 15px; }
 .mlmo .mlmo-sent-head button.mlmo-btn.is-on { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }
@@ -265,6 +262,8 @@ export const MORNING_CSS = `
 .mlmo-clip-add p { margin: 8px 0; font-size: 14.5px; }
 .mlmo .mlmo-clip-add input.mlmo-clip-link { flex: 1; min-width: 180px; }
 .mlmo-clip-end { margin-top: 12px; }
+.mlmo .mlmo-clip-pick select { flex: 1; min-width: 180px; max-width: 520px; min-height: 40px; font-size: 15px; }
+.mlmo p.mlmo-clip-only { margin: 12px 0 0; }
 .mlmo-eng-card { margin-top: 12px; padding: 22px 24px; border-radius: 16px; background: rgba(24, 16, 12, .66); border: 1px solid var(--line); }
 .mlmo-eng-card.is-new { background: rgba(24, 16, 12, .42); }
 .mlmo-eng-deck { font-size: 14px; color: var(--honey); margin-bottom: 8px; }

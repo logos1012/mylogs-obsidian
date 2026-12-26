@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkPrompt, parseCheck } from "../src/english/check.ts";
-import { blankRight, feelNotes, groupBlank, particleOf, phrasalGroup, phraseRe, verbOf } from "../src/english/group.ts";
+import { blankRight, feelNotes, groupBlank, particleOf, phrasalGroup, phraseRe, shownExamples, verbOf } from "../src/english/group.ts";
 import { cardLines, parseDeck, type Card } from "../src/english/model.ts";
 import { entryLines, hasNote, noteName, notePath, pieceToday, readLine, withEntry, wroteWord } from "../src/morning/do-model.ts";
-import { examplesOf, MORNING_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, stageDone, stagesLeft, STAGES, tipsOf, type EngState } from "../src/morning/eng-model.ts";
+import { examplesOf, MORNING_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, stageDone, stagesLeft, stagesOf, STAGES, tipsOf, type EngState } from "../src/morning/eng-model.ts";
+import { lessonAfter } from "../src/morning/listen-model.ts";
 import { floatHtml, floatMsg, inScript } from "../src/morning/float-page.ts";
-import { mergeMorning, type MorningDay } from "../src/morning/model.ts";
+import { type EngDay, mergeMorning, type MorningDay } from "../src/morning/model.ts";
 import { recordLines, reportOf } from "../src/morning/record.ts";
 
 const TODAY = "2026-12-25";
@@ -108,8 +110,8 @@ test("구동사 한 묶음: the same verb from the top of the deck, the same gro
 	assert.deepEqual(feelNotes(g.cards[0]), { feel: ["이미지: back off의 그림"], examples: ["Please back off now. (지금 물러서다.)"], tips: ["back off 팁"] });
 });
 
-test("the five parts: what is left, and when each counts as done", () => {
-	assert.deepEqual([...STAGES], ["review", "pattern", "phrasal", "sentence", "listen"]);
+test("the four parts: what is left, and when each counts as done", () => {
+	assert.deepEqual([...STAGES], ["pattern", "phrasal", "listen", "review"]);
 	const lessons = [{ id: "aaaaaaaaaaa", title: "A", sec: 60, added: TODAY, note: "a.md" }, { id: "bbbbbbbbbbb", title: "B", sec: 70, added: TODAY, note: "b.md" }];
 	const x: EngState = { cards: CARDS, today: TODAY, reviewedToday: 0, lessons, heard: [] };
 	assert.equal(morningQueue(CARDS, TODAY, 0, undefined).length, MORNING_REVIEWS, "아침 몫은 10장");
@@ -117,24 +119,73 @@ test("the five parts: what is left, and when each counts as done", () => {
 	assert.equal(morningQueue(CARDS, TODAY, 10, { reviewed: 10 }).length, 0);
 	assert.equal(morningQueue(CARDS, TODAY, 10, { reviewed: 10, more: 10 }).length, 10, "「더 하기」는 열 장 더");
 	assert.equal(morningQueue(CARDS, TODAY, 6, { reviewed: 2 }).length, 8, "스튜디오에서 한 복습은 아침 몫을 줄이지 않는다");
-	assert.deepEqual(stagesLeft(x, undefined), ["review", "pattern", "phrasal", "sentence", "listen"]);
-	assert.deepEqual(stagesLeft(x, { skip: ["review", "listen"] }), ["pattern", "phrasal", "sentence"]);
+	assert.deepEqual(stagesLeft(x, undefined), ["pattern", "phrasal", "listen", "review"], "새로 공부할 것이 먼저, 복습은 맨 뒤");
+	assert.deepEqual(stagesLeft(x, { skip: ["review", "listen"] }), ["pattern", "phrasal"]);
 	assert.deepEqual([patternOfDay(CARDS, TODAY)!.card.back, patternOfDay(CARDS, TODAY)!.done], ["I ended up ~ing", false]);
 	const learned = CARDS.map((c) => (c.id === "E-20261225-1" ? { ...c, learned: TODAY, step: 0 } : c));
 	assert.equal(stageDone("pattern", { ...x, cards: learned }, undefined), true);
 	assert.equal(patternOfDay(learned, "2026-12-26")!.card.back, "It turns out ~", "다음 날은 다음 패턴");
 	assert.equal(stageDone("pattern", { ...x, cards: MINE }, undefined), true, "서고가 비면 할 것이 없다");
-	assert.deepEqual([stageDone("sentence", x, { one: "I have to" }), stageDone("sentence", x, { oneCard: "E-20261225-9" })], [false, true]);
 	assert.deepEqual([stageDone("listen", x, undefined), stageDone("listen", x, { heard: true }), stageDone("listen", { ...x, lessons: [] }, undefined)], [false, true, true]);
 	assert.equal(stageDone("listen", { ...x, heard: ["aaaaaaaaaaa", "bbbbbbbbbbb"] }, undefined), true, "교재를 다 들었으면 할 것이 없다");
 	assert.deepEqual(examplesOf(PATTERNS[0]), [{ en: "I ended up staying home.", ko: "결국 집에 있었어." }, { en: "We ended up ordering pizza.", ko: "결국 피자를 시켰어." }]);
 	assert.deepEqual(tipsOf(PATTERNS[0]), ["뒤에는 ~ing가 와요."]);
 });
 
+test("복습 is there only on a day with a card for it", () => {
+	const lessons = [{ id: "aaaaaaaaaaa", title: "A", sec: 60, added: TODAY, note: "a.md" }];
+	const none: EngState = { cards: [...PATTERNS, ...PHRASAL], today: TODAY, reviewedToday: 0, lessons, heard: [] };
+	assert.deepEqual(stagesOf(none, undefined), ["pattern", "phrasal", "listen"]);
+	assert.deepEqual(stagesOf({ ...none, reviewedToday: 5 }, undefined), ["pattern", "phrasal", "listen"], "스튜디오에서 다 해 남은 것이 없는 날");
+	assert.deepEqual(stagesOf(none, { reviewed: 3 }), ["pattern", "phrasal", "listen", "review"], "여기서 다 마친 복습은 ✓로 남는다");
+	assert.equal(stageDone("review", none, { reviewed: 3 }), true);
+});
+
+test("a day kept by an earlier version (오늘의 한 문장) still reads", () => {
+	const old = { one: "I have to go.", oneCard: "E-20261225-9", skip: ["sentence"], heard: true } as unknown as EngDay;
+	const x: EngState = { cards: CARDS, today: TODAY, reviewedToday: 0, lessons: [], heard: [] };
+	assert.deepEqual(stagesLeft(x, old), ["pattern", "phrasal", "review"]);
+});
+
+test("구동사 cards show examples, holding back the blank's until it is checked", () => {
+	const c = parseDeck("구동사", ["- 뜻 (card:: E-1)", "  - give up", "  - 예: I gave up. (포기했어.)", "  - 예: Don't give up (yet). (아직 포기하지 마.)", "  - 예: They won't give up. (그들은 2연패(연속) 중에도 포기 안 해.)"].join("\n"))[0];
+	assert.deepEqual(shownExamples(c, false), [{ en: "Don't give up (yet).", ko: "아직 포기하지 마." }, { en: "They won't give up.", ko: "그들은 2연패(연속) 중에도 포기 안 해." }]);
+	assert.equal(shownExamples(c, true).length, 3);
+	assert.equal(shownExamples({ ...c, notes: ["예: I gave up. (포기했어.)"] }, false).length, 1, "하나뿐이면 그것이라도 보인다");
+});
+
+test("「다음 회차로」: the next one not heard, round the list", () => {
+	const l = ["a", "b", "c"].map((k) => ({ id: k.repeat(11), title: k, sec: 60, added: TODAY, note: `${k}.md` }));
+	const [a, b, c] = l;
+	assert.equal(lessonAfter(l, [a.id], a), b);
+	assert.equal(lessonAfter(l, [b.id], a), c);
+	assert.equal(lessonAfter(l, [b.id], c), a);
+	assert.equal(lessonAfter(l, [a.id, b.id, c.id], c), a, "다 들었으면 그다음 것");
+	assert.equal(lessonAfter([a], [], a), null);
+	assert.equal(lessonAfter(l, [a.id], null), b);
+	// gone on to a lesson after the day's was heard: the day stays done
+	const x: EngState = { cards: CARDS, today: TODAY, reviewedToday: 0, lessons: l, heard: [a.id] };
+	assert.equal(stageDone("listen", x, { heard: true, clip: b.id }), true);
+	assert.equal(stageDone("listen", { ...x, heard: l.map((v) => v.id) }, { clip: b.id }), true, "다 들은 뒤 다시 듣는 것은 할 일이 아니다");
+});
+
+test("patterns to be added to the deck: whole cards, each with a meaning, a tip and two or three examples", () => {
+	const cards = parseDeck("패턴", readFileSync(new URL("../tools/english/patterns-upper.md", import.meta.url), "utf8"));
+	assert.ok(cards.length >= 40);
+	assert.equal(new Set(cards.map((v) => v.id)).size, cards.length);
+	assert.equal(new Set(cards.map((v) => v.back)).size, cards.length);
+	for (const v of cards) {
+		assert.ok(v.front && v.back && !v.learned, v.id);
+		const ex = examplesOf(v);
+		assert.ok(ex.length >= 2 && ex.length <= 3 && ex.every((e) => e.ko), v.back);
+		assert.equal(tipsOf(v).length, 1, v.back);
+	}
+});
+
 test("내가 쓴 문장 고치기: the prompt and the answer", () => {
-	const p = checkPrompt(["I ended up to stay home.", " I ended  up eating out. "], ["I ended up ~ing"], "");
+	const p = checkPrompt(["I ended up to stay home.", " I ended  up eating out. "], ["I ended up ~ing"]);
 	assert.ok(p.includes("연습하는 표현: I ended up ~ing\n") && p.includes("1. I ended up to stay home.\n2. I ended up eating out.") && p.includes("items는 문장 순서대로 2개"));
-	assert.ok(checkPrompt(["x"], [], "책 2화 공개").startsWith("말하려는 것(한국어): 책 2화 공개\n"));
+	assert.ok(checkPrompt(["x"], []).startsWith("사용자가 쓴 문장:\n"));
 	const r = parseCheck({ items: [{ ok: false, fixed: " I ended up staying home. ", ko: "결국 집에 있었어.", note: "ended up 뒤는 ~ing" }, { ok: true, fixed: "", ko: "", note: 3 }] }, ["I ended up to stay home.", "I ended up eating out. "]);
 	assert.deepEqual(r, [
 		{ mine: "I ended up to stay home.", ok: false, fixed: "I ended up staying home.", ko: "결국 집에 있었어.", note: "ended up 뒤는 ~ing" },

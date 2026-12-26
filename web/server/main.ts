@@ -274,7 +274,7 @@ const posts: Record<string, (b: Record<string, unknown>, res: ServerResponse) =>
 		await callAi();
 		const stop = new AbortController();
 		res.on("close", () => stop.abort());
-		return { items: await ai.check(await settings(), sentences, list(b.use, 20), text(b.about, 500), stop.signal) };
+		return { items: await ai.check(await settings(), sentences, list(b.use, 20), stop.signal) };
 	},
 	"/api/search": async (b) => {
 		const hits = await look(() => asideSearch(text(b.query, 200)));

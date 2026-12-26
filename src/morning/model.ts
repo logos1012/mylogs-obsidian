@@ -223,11 +223,7 @@ export interface EngDay {
 	/** 구동사: what was typed in each blank, by card id. */
 	blanks?: Record<string, string>;
 	checked?: boolean;
-	/** 오늘의 한 문장 */
-	one?: string;
-	oneFix?: Fix;
-	oneCard?: string;
-	/** 듣기: the lesson of the day (YouTube id), whether it was heard, sentences made cards. */
+	/** 듣기: the lesson of the day, or the one gone on to (YouTube id), whether it was heard, sentences made cards. */
 	clip?: string;
 	heard?: boolean;
 	heardCards?: number;

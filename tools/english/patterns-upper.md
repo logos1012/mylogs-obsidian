@@ -1,0 +1,222 @@
+## 조심스럽게 꺼내기 · 부탁하기
+
+- 혹시 ~해 주실 수 있을지 여쭤보려고요 (card:: E-20261226-101) (from:: 중상급 패턴 2026-12-26)
+  - I was wondering if it would be possible to ~
+  - 예: I was wondering if it would be possible to move our meeting to Friday. (회의를 금요일로 옮길 수 있을지 여쭤보려고요.)
+  - 예: I was wondering if it would be possible to get an extension. (기한을 늘릴 수 있을지 여쭤보고 싶었어요.)
+  - 팁: was를 쓰면 지금 일도 한 발 물러선 공손한 말이 돼요. 메일 첫 문장으로도 좋아요.
+- ~해 주시면 정말 감사하겠습니다 (card:: E-20261226-102) (from:: 중상급 패턴 2026-12-26)
+  - I'd really appreciate it if you could ~
+  - 예: I'd really appreciate it if you could take a look by Thursday. (목요일까지 봐 주시면 정말 감사하겠습니다.)
+  - 예: I'd really appreciate it if you could keep this between us. (이건 우리끼리만 아는 걸로 해 주면 정말 고맙겠어.)
+  - 팁: appreciate 뒤의 it을 빠뜨리지 마세요.
+- 안 그러셨으면 좋겠는데요 (card:: E-20261226-103) (from:: 중상급 패턴 2026-12-26)
+  - I'd rather you didn't ~
+  - 예: I'd rather you didn't mention it to anyone yet. (아직은 아무한테도 말 안 하셨으면 해요.)
+  - 예: I'd rather you didn't call me after ten. (열 시 이후에는 전화 안 했으면 좋겠어.)
+  - 팁: didn't는 과거가 아니라 바람을 말하는 가정법이에요. No보다 훨씬 부드러운 거절이에요.
+- ~해도 괜찮을까요? (아주 조심스럽게) (card:: E-20261226-104) (from:: 중상급 패턴 2026-12-26)
+  - Would it be okay if I ~ed?
+  - 예: Would it be okay if I joined a bit late? (조금 늦게 들어가도 괜찮을까요?)
+  - 예: Would it be okay if I sent it tomorrow morning? (내일 아침에 보내 드려도 될까요?)
+  - 팁: if 뒤를 과거형으로 쓰면 더 조심스럽게 들려요.
+- 괜찮으시면 ~해도 될까요 (card:: E-20261226-105) (from:: 중상급 패턴 2026-12-26)
+  - If you don't mind, I'd like to ~
+  - 예: If you don't mind, I'd like to add one thing. (괜찮으시면 한 가지만 덧붙일게요.)
+  - 예: If you don't mind, I'd like to go over the numbers again. (괜찮으시면 숫자를 다시 한번 짚어 볼게요.)
+  - 팁: 회의에서 끼어들거나 화제를 되돌릴 때 써요.
+
+## 내 생각을 부드럽게, 분명하게
+
+- A라기보다는 B에 가까워 (card:: E-20261226-106) (from:: 중상급 패턴 2026-12-26)
+  - It's not so much A as B
+  - 예: It's not so much the money as the time it takes. (돈이라기보다는 걸리는 시간이 문제야.)
+  - 예: I'm not so much angry as disappointed. (화났다기보다는 실망한 거야.)
+  - 팁: A와 B는 같은 꼴로 맞춰요. not A but B보다 부드러워요.
+- 내 말의 요지는 ~야 (card:: E-20261226-107) (from:: 중상급 패턴 2026-12-26)
+  - What I'm getting at is ~
+  - 예: What I'm getting at is we can't do both by June. (내 말은 6월까지 둘 다는 못 한다는 거야.)
+  - 예: What I'm getting at is that nobody owns this. (요지는 이걸 책임지는 사람이 없다는 거예요.)
+  - 팁: 빙 돌아 설명한 뒤 결론을 꺼낼 때 써요.
+- ~라고까지는 말 못 하겠지만 (card:: E-20261226-108) (from:: 중상급 패턴 2026-12-26)
+  - I wouldn't go so far as to say ~
+  - 예: I wouldn't go so far as to say it failed. (실패했다고까지는 못 하겠어요.)
+  - 예: I wouldn't go so far as to call him a friend. (그 사람을 친구라고까지 하긴 어려워.)
+  - 팁: 동의하지 않을 때 정면으로 부정하지 않고 선을 긋는 말이에요.
+- 내가 보기엔 ~인 것 같은데 (틀릴 수도 있지만) (card:: E-20261226-109) (from:: 중상급 패턴 2026-12-26)
+  - The way I see it, ~
+  - 예: The way I see it, we have two options. (내가 보기엔 선택지가 두 개야.)
+  - 예: The way I see it, waiting will only make it harder. (제 생각엔 기다릴수록 더 어려워져요.)
+  - 팁: I think를 반복하지 않게 해 주는 담화 표지예요.
+- ~라는 점은 인정해, 하지만 (card:: E-20261226-110) (from:: 중상급 패턴 2026-12-26)
+  - I take your point, but ~
+  - 예: I take your point, but the budget is already fixed. (무슨 말인지 알겠는데 예산은 이미 정해졌어요.)
+  - 예: I take your point, but I still think it's too soon. (일리는 있는데 그래도 아직 이른 것 같아.)
+  - 팁: I disagree 대신 쓰는 업무용 반대 표현이에요.
+- 꼭 그렇다고 볼 수는 없어 (card:: E-20261226-111) (from:: 중상급 패턴 2026-12-26)
+  - That's not necessarily the case.
+  - 예: That's not necessarily the case with smaller teams. (작은 팀이라면 꼭 그렇지는 않아요.)
+  - 예: People say it saves time, but that's not necessarily the case. (시간이 절약된다고들 하는데 꼭 그런 건 아니야.)
+  - 팁: You're wrong의 완곡한 표현이에요.
+- ~인지 잘 모르겠어 (사실은 반대 쪽) (card:: E-20261226-112) (from:: 중상급 패턴 2026-12-26)
+  - I'm not entirely convinced that ~
+  - 예: I'm not entirely convinced that this will work. (이게 통할지 저는 썩 믿음이 안 가요.)
+  - 예: I'm not entirely convinced that we need a new tool. (새 도구가 꼭 필요한지는 잘 모르겠어요.)
+  - 팁: entirely를 넣으면 반대하되 여지를 남겨요.
+- 굳이 말하자면 ~ (card:: E-20261226-113) (from:: 중상급 패턴 2026-12-26)
+  - If anything, ~
+  - 예: It hasn't gotten easier. If anything, it's harder now. (쉬워지지 않았어. 오히려 지금이 더 어려워.)
+  - 예: I'm not tired. If anything, I feel more awake. (안 피곤해. 굳이 말하면 더 말똥말똥해.)
+  - 팁: 앞말을 뒤집어 '오히려'라고 할 때 써요.
+
+## 가정법 · 지난 일
+
+- ~였더라면 …했을 텐데 (card:: E-20261226-114) (from:: 중상급 패턴 2026-12-26)
+  - If it hadn't been for ~, I would have …
+  - 예: If it hadn't been for your help, I would have given up. (네 도움이 아니었으면 포기했을 거야.)
+  - 예: If it hadn't been for the delay, we would have made it. (지연만 아니었으면 시간에 맞췄을 거예요.)
+  - 팁: '~덕분에, ~때문에'를 뒤집어 말하는 틀이에요.
+- ~했더라면 지금 …일 텐데 (card:: E-20261226-115) (from:: 중상급 패턴 2026-12-26)
+  - If I had p.p., I would be ~ now
+  - 예: If I had taken that job, I would be living in Busan now. (그 일을 맡았으면 지금 부산에 살고 있을 거야.)
+  - 예: If I had slept earlier, I wouldn't be so tired now. (일찍 잤으면 지금 이렇게 안 피곤할 텐데.)
+  - 팁: 조건은 과거, 결과는 지금이에요.
+- ~했어도 됐는데 (안 했네) (card:: E-20261226-116) (from:: 중상급 패턴 2026-12-26)
+  - I could have p.p.
+  - 예: I could have asked for help, but I didn't. (도움을 청할 수도 있었는데 안 했어.)
+  - 예: You could have told me earlier. (좀 더 일찍 말해 줄 수도 있었잖아.)
+  - 팁: 말할 때는 coulda처럼 들려요. you로 쓰면 서운함이 담겨요.
+- ~했을 리가 없어 (card:: E-20261226-117) (from:: 중상급 패턴 2026-12-26)
+  - There's no way ~ could have p.p.
+  - 예: There's no way she could have known that. (그걸 알았을 리가 없어.)
+  - 예: There's no way I could have finished it alone. (혼자서는 도저히 못 끝냈을 거야.)
+  - 팁: can't have p.p.보다 말맛이 세요.
+- ~하길 다행이지, 안 그랬으면 (card:: E-20261226-118) (from:: 중상급 패턴 2026-12-26)
+  - It's a good thing ~, or else …
+  - 예: It's a good thing we checked, or else we'd have sent the wrong file. (확인하길 다행이지 안 그랬으면 틀린 파일을 보냈을 거야.)
+  - 예: It's a good thing you called, or else I'd have forgotten. (전화해 줘서 다행이야, 안 그랬으면 잊었을 거야.)
+  - 팁: I'd have는 I would have를 줄인 말이에요.
+- 이제 ~할 때도 됐지 (card:: E-20261226-119) (from:: 중상급 패턴 2026-12-26)
+  - It's about time ~ed
+  - 예: It's about time we updated our website. (이제 홈페이지를 손볼 때도 됐어.)
+  - 예: It's about time you took a break. (너 이제 좀 쉴 때도 됐어.)
+  - 팁: 뒤는 과거형이지만 뜻은 지금이에요. 늦었다는 느낌이 있어요.
+- 마치 ~인 것처럼 (card:: E-20261226-120) (from:: 중상급 패턴 2026-12-26)
+  - It's as if ~
+  - 예: It's as if nothing ever happened. (마치 아무 일도 없었던 것 같아.)
+  - 예: He talks as if he were in charge. (자기가 책임자인 것처럼 말해.)
+  - 팁: 사실이 아닌 비유라면 were를 써요.
+
+## 대화를 이끌기 · 담화 표지
+
+- 말이 나온 김에 (card:: E-20261226-121) (from:: 중상급 패턴 2026-12-26)
+  - Speaking of which, ~
+  - 예: Speaking of which, did you hear back from them? (말 나온 김에, 거기서 답 왔어?)
+  - 예: Speaking of which, I still owe you lunch. (그러고 보니 내가 점심 사기로 했지.)
+  - 팁: 앞사람 말에서 화제를 이어 갈 때 써요.
+- 그건 그렇다 치고 (card:: E-20261226-122) (from:: 중상급 패턴 2026-12-26)
+  - That said, ~
+  - 예: The plan is risky. That said, I think it's worth trying. (위험한 계획이긴 해. 그래도 해 볼 만해.)
+  - 예: I love the design. That said, the price is a problem. (디자인은 정말 좋아요. 다만 가격이 문제예요.)
+  - 팁: 앞말을 인정하면서 반대쪽을 꺼내요.
+- 무슨 말이냐 하면, 예를 들어 (card:: E-20261226-123) (from:: 중상급 패턴 2026-12-26)
+  - To give you an idea, ~
+  - 예: To give you an idea, it took us three weeks just to plan it. (감을 드리자면 기획에만 3주가 걸렸어요.)
+  - 예: To give you an idea, the line was around the block. (어느 정도였냐면 줄이 한 블록을 돌았어.)
+  - 팁: 숫자나 장면으로 크기를 보여 줄 때 써요.
+- 간단히 말하면 (card:: E-20261226-124) (from:: 중상급 패턴 2026-12-26)
+  - Long story short, ~
+  - 예: Long story short, we're starting over. (간단히 말해서 처음부터 다시 해.)
+  - 예: Long story short, I missed the last train. (결론만 말하면 막차를 놓쳤어.)
+  - 팁: 친한 사이의 말투예요. 회의에서는 To cut to the chase나 In short를 써요.
+- 다시 아까 얘기로 돌아가면 (card:: E-20261226-125) (from:: 중상급 패턴 2026-12-26)
+  - Going back to what you were saying, ~
+  - 예: Going back to what you were saying, who would pay for it? (아까 하신 말씀으로 돌아가면, 비용은 누가 내요?)
+  - 예: Going back to what you were saying about hiring, I agree. (채용 얘기로 돌아가면 저도 동의해요.)
+  - 팁: 상대 말을 기억한다는 신호라 회의에서 좋게 들려요.
+- 제가 제대로 이해했다면 (card:: E-20261226-126) (from:: 중상급 패턴 2026-12-26)
+  - If I'm following you, ~
+  - 예: If I'm following you, you want to launch without the video. (제가 맞게 이해했다면 영상 없이 내자는 거죠.)
+  - 예: If I'm following you, the problem is the timing. (그러니까 문제는 시점이라는 말씀이죠.)
+  - 팁: 되물어 확인할 때 Do you mean보다 부드러워요.
+- 솔직히 말하면 (card:: E-20261226-127) (from:: 중상급 패턴 2026-12-26)
+  - To be perfectly honest, ~
+  - 예: To be perfectly honest, I haven't read it yet. (솔직히 말하면 아직 안 읽었어요.)
+  - 예: To be perfectly honest, I expected more. (정말 솔직히 저는 더 기대했어요.)
+  - 팁: 하기 어려운 말 앞에 완충으로 놓아요.
+
+## 업무에서 자주 쓰는 틀
+
+- ~하는 쪽으로 기울고 있어 (card:: E-20261226-128) (from:: 중상급 패턴 2026-12-26)
+  - I'm leaning toward ~ing
+  - 예: I'm leaning toward accepting the offer. (제안을 받는 쪽으로 기울고 있어.)
+  - 예: I'm leaning toward going with the second design. (두 번째 안으로 가는 쪽에 마음이 가요.)
+  - 팁: 아직 확정은 아니라는 뜻이 담겨요.
+- ~에 대해 다시 연락드릴게요 (card:: E-20261226-129) (from:: 중상급 패턴 2026-12-26)
+  - Let me get back to you on ~
+  - 예: Let me get back to you on the schedule by tomorrow. (일정은 내일까지 다시 말씀드릴게요.)
+  - 예: Let me get back to you on that once I've checked. (확인해 보고 다시 연락드릴게요.)
+  - 팁: 바로 답하기 어려울 때 쓰는 가장 자연스러운 말이에요.
+- ~하는 데 어려움을 겪고 있어 (card:: E-20261226-130) (from:: 중상급 패턴 2026-12-26)
+  - I'm having a hard time ~ing
+  - 예: I'm having a hard time getting them to reply. (그쪽 답을 받는 게 쉽지 않아.)
+  - 예: I'm having a hard time wrapping my head around it. (아무리 해도 잘 이해가 안 돼.)
+  - 팁: 뒤에 to가 아니라 ~ing가 와요.
+- ~할 여유가 (도저히) 안 돼 (card:: E-20261226-131) (from:: 중상급 패턴 2026-12-26)
+  - I'm in no position to ~
+  - 예: I'm in no position to promise anything right now. (지금은 뭘 약속할 처지가 아니에요.)
+  - 예: I'm in no position to judge. (내가 판단할 입장은 아니지.)
+  - 팁: 할 수 없다는 말을 처지로 돌려 말해요.
+- ~하는 게 맞는 것 같습니다만 (card:: E-20261226-132) (from:: 중상급 패턴 2026-12-26)
+  - It might make sense to ~
+  - 예: It might make sense to test it with a small group first. (먼저 소수에게 시험해 보는 게 맞을 것 같아요.)
+  - 예: It might make sense to hold off until next month. (다음 달까지 미루는 게 나을 수도 있어요.)
+  - 팁: We should보다 훨씬 부드러운 제안이에요.
+- ~라는 전제로 진행할게요 (card:: E-20261226-133) (from:: 중상급 패턴 2026-12-26)
+  - I'll go ahead and assume ~
+  - 예: I'll go ahead and assume Tuesday works for everyone. (화요일이 다들 괜찮은 걸로 하고 진행할게요.)
+  - 예: I'll go ahead and assume we're keeping the same budget. (예산은 그대로인 걸로 알고 하겠습니다.)
+  - 팁: go ahead and는 '그냥 바로'라는 느낌을 더해요.
+- ~만 된다면 (card:: E-20261226-134) (from:: 중상급 패턴 2026-12-26)
+  - As long as ~
+  - 예: As long as we get it by Friday, we're fine. (금요일까지만 받으면 괜찮아요.)
+  - 예: I don't mind, as long as you let me know first. (먼저 알려 주기만 하면 난 상관없어.)
+  - 팁: 조건을 걸어 동의할 때 써요.
+- ~를 감안하면 (card:: E-20261226-135) (from:: 중상급 패턴 2026-12-26)
+  - Given that ~, …
+  - 예: Given that we're short on time, let's focus on one thing. (시간이 빠듯하니 하나에 집중합시다.)
+  - 예: Given that it's his first week, he's doing great. (첫 주인 걸 감안하면 아주 잘하고 있어.)
+  - 팁: considering that과 같고 업무 말투에 잘 맞아요.
+
+## 감정 · 상황을 섬세하게
+
+- ~할 수밖에 없었어 (card:: E-20261226-136) (from:: 중상급 패턴 2026-12-26)
+  - I had no choice but to ~
+  - 예: I had no choice but to cancel. (취소할 수밖에 없었어.)
+  - 예: We had no choice but to start over. (처음부터 다시 할 수밖에 없었어요.)
+  - 팁: but to 뒤는 동사 원형이에요.
+- ~할 뻔했어 (card:: E-20261226-137) (from:: 중상급 패턴 2026-12-26)
+  - I came close to ~ing
+  - 예: I came close to quitting last year. (작년에 거의 그만둘 뻔했어.)
+  - 예: We came close to missing the deadline. (마감을 놓칠 뻔했어요.)
+  - 팁: almost보다 '아슬아슬했다'는 느낌이 커요.
+- ~하기가 무섭게 (card:: E-20261226-138) (from:: 중상급 패턴 2026-12-26)
+  - No sooner had I p.p. than …
+  - 예: No sooner had I sat down than the phone rang. (앉자마자 전화가 울렸어.)
+  - 예: No sooner had we fixed one bug than another showed up. (버그 하나를 고치자마자 또 하나가 나왔어요.)
+  - 팁: 글이나 이야기체에서 써요. 말로는 As soon as가 흔해요.
+- ~할수록 더 …해 (card:: E-20261226-139) (from:: 중상급 패턴 2026-12-26)
+  - The more ~, the more …
+  - 예: The more I think about it, the less I like it. (생각할수록 마음에 안 들어.)
+  - 예: The longer we wait, the harder it gets. (오래 끌수록 더 어려워져요.)
+  - 팁: the + 비교급을 앞뒤에 나란히 놓아요.
+- ~한 건 처음이야 (이렇게 ~한 적이 없어) (card:: E-20261226-140) (from:: 중상급 패턴 2026-12-26)
+  - I've never been so ~ in my life
+  - 예: I've never been so nervous in my life. (살면서 이렇게 떨린 적이 없어.)
+  - 예: I've never been so glad to see Friday. (금요일이 이렇게 반가운 적이 없었어.)
+  - 팁: so 대신 more를 쓰면 비교가 돼요.
+- ~한다고 해서 …인 건 아니야 (card:: E-20261226-141) (from:: 중상급 패턴 2026-12-26)
+  - Just because ~ doesn't mean …
+  - 예: Just because I'm quiet doesn't mean I agree. (조용하다고 동의하는 건 아니야.)
+  - 예: Just because it's popular doesn't mean it's right for us. (인기 있다고 우리한테 맞는 건 아니에요.)
+  - 팁: Just because 절 전체가 주어처럼 쓰여요.

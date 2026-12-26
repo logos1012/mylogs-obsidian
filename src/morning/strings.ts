@@ -160,7 +160,7 @@ const ko = {
 		write: "초안은 거칠어도 괜찮아요. 손부터 움직여 볼까요?",
 		plan: "이번에 만들 콘텐츠 하나만 정해 봐요.",
 		read: "읽은 쪽의 내용을 요약하고 내 생각을 적어요.",
-		english: "복습, 패턴 하나, 구동사 한 묶음, 한 문장, 듣기.",
+		english: "패턴 하나, 구동사 한 묶음, 듣기, 복습.",
 	} as Partial<Record<StepId, string>>,
 	openBook: "책 쓰기 열기",
 	openWriting: "글쓰기 열기",
@@ -183,7 +183,7 @@ const ko = {
 		write: "초안은 거칠어도 괜찮아요. 여기서 바로 써요.",
 		topic: "오늘 주제로 짧게 써요. 글쓰기 스튜디오 서재에 남아요.",
 		read: "책은 밀리의 서재에서 읽고, 여기에는 읽은 쪽의 요약과 내 생각을 적어요.",
-		english: "복습 → 오늘의 패턴 → 구동사 한 묶음 → 오늘의 한 문장 → 듣기. 10~20분이면 돼요.",
+		english: "오늘의 패턴 → 구동사 한 묶음 → 듣기 → 복습(차례가 온 카드가 있는 날만). 10~20분이면 돼요.",
 	} as Partial<Record<StepId, string>>,
 	doDone: "오늘 끝낸 단계예요. 더 해도 돼요.",
 	againDo: "다시 보기라서 아무것도 바뀌지 않아요.",
@@ -299,10 +299,10 @@ const ko = {
 	doNoteAt: (path: string) => `독서 노트: ${path}`,
 	doNoteFailed: "독서 노트에 적지 못했어요. 요약과 내 생각은 오늘 기록에 남아 있어요.",
 
-	// 영어: 다섯 부분
+	// 영어: 네 부분
 	doEngParts: "영어 순서",
-	doEngStage: { review: "복습", pattern: "오늘의 패턴", phrasal: "구동사 한 묶음", sentence: "오늘의 한 문장", listen: "듣기" } as Record<"review" | "pattern" | "phrasal" | "sentence" | "listen", string>,
-	doEngAbout: { review: "약 3분", pattern: "약 5분", phrasal: "약 5분", sentence: "약 2분", listen: "5~10분" } as Record<"review" | "pattern" | "phrasal" | "sentence" | "listen", string>,
+	doEngStage: { pattern: "오늘의 패턴", phrasal: "구동사 한 묶음", listen: "듣기", review: "복습" } as Record<"pattern" | "phrasal" | "listen" | "review", string>,
+	doEngAbout: { pattern: "약 5분", phrasal: "약 5분", listen: "5~10분", review: "약 3분" } as Record<"pattern" | "phrasal" | "listen" | "review", string>,
 	doEngLeft: (done: number, all: number, about: string) => `${done} / ${all} 끝 · 이 부분 ${about}`,
 	doEngAllDone: "오늘 영어를 다 했어요. 「끝냈어요」로 넘어가요.",
 	doEngSkipped: "건너뜀",
@@ -330,12 +330,6 @@ const ko = {
 	doEngRight: "✓ 맞았어요",
 	doEngWrong: (answer: string) => `정답: ${answer}`,
 	doEngLearnAll: (n: number) => `${n}개 익혔어요 — 복습에 넣기`,
-	doEngNoMust: "오늘 꼭 할 일을 아직 적지 않았어요. 오늘 할 일 하나를 영어로 말해 봐요.",
-	doEngUse: "오늘 배운 것:",
-	doEngOne: "오늘 할 일을 영어 한 문장으로",
-	doEngOneSave: "「내 말」에 넣기",
-	doEngOneSaved: (en: string) => `「내 말」 카드가 됐어요: ${en}`,
-	doEngOneFront: (date: string) => `오늘의 한 문장 (${date})`,
 
 	// 영어: 듣기
 	doClipNoList: "아직 듣기 교재가 없어요. 아래 「링크 넣기」에 유튜브 링크를 넣어 두면 맥에서 교재(음성과 문장별 풀이)를 만들어요. 오늘 못 한 것으로 치지 않아요.",
@@ -349,6 +343,11 @@ const ko = {
 	doClipDone: "다 들었어요",
 	doClipHeard: (title: string) => `오늘 듣기를 했어요${title ? `: ${title}` : ""}`,
 	doClipNotHeard: "오늘 듣기는 아직 하지 않았어요.",
+	doClipPick: "회차 고르기",
+	doClipOption: (n: number, title: string, heard: boolean) => `${n}. ${title || "제목 없음"}${heard ? " ✓" : ""}`,
+	doClipNext: "다음 회차로",
+	doClipOnlyOne: "다음 회차가 아직 없어요. 듣기 목록에 유튜브 링크를 넣고 맥에서 교재를 만들면 생겨요.",
+	doClipOpenList: "듣기 목록 열기",
 	doClipFront: (title: string) => `(뜻 없음) 「${title}」에서 들은 말`,
 	doLessonNone: {
 		loading: "교재를 불러오고 있어요…",
