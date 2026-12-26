@@ -8,7 +8,7 @@ import { recordPath, recordSkeleton, RECORD_DIR } from "../flywheel/wheel.ts";
 import type { BookInfo } from "../morning/book-info.ts";
 import { hasNote, notePath, READ_ELEMENT, READ_OUT, readRecordLine, withEntry } from "../morning/do-model.ts";
 import type { Read } from "../morning/model.ts";
-import { bookKey, parseBookNote, parseReadLines, type ReadBook, type ReadEntry, upsertReadLine, moveKept, withFinished } from "./model.ts";
+import { bookKey, parseBookNote, parseReadLines, type ReadBook, type ReadEntry, upsertReadLine, finishedNote, moveKept, withFinished } from "./model.ts";
 
 export interface ReadElement {
 	id: string;
@@ -97,6 +97,18 @@ export async function markFinished(app: App, e: ReadElement, key: string, date: 
 		if (f instanceof TFile) await app.vault.process(f, (text) => withFinished(text, date));
 	}
 	return notes.length > 0;
+}
+
+/**
+ * A finished book with no day and no note: its note is made. False when it cannot be (the title
+ * names no file, or a file of that name is there already and is not this book's note).
+ */
+export async function createFinished(app: App, e: ReadElement, title: string, date: string, info: BookInfo | null): Promise<boolean> {
+	const path = notePath(e.folder, title);
+	if (!path || findNote(app, e, title)) return false;
+	await makeFolder(app, normalizePath(path));
+	await app.vault.create(normalizePath(path), finishedNote(title, date, info));
+	return true;
 }
 
 /** The finished days kept in the settings, into the notes that exist by now (`moveKept`). */

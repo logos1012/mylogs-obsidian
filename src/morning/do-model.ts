@@ -187,6 +187,11 @@ export function entryLines(r: Read, date: string): string[] {
 	return out;
 }
 
+/** The top of a new book note: its properties and its title, before any day. */
+export function noteHead(title: string, date: string, info?: BookInfo | null): string[] {
+	return [`---`, `type: reading-note`, `title: ${JSON.stringify(title)}`, ...(info ? infoLines(info) : []), `created: ${date}`, `updated: ${date}`, `---`, `# ${title}`, ""];
+}
+
 /**
  * The book's note with the day in it: a new note, a new entry above the others (newest on top), or
  * the same day's entry written again. Entries of other days are never touched. `info`: the book as
@@ -195,7 +200,7 @@ export function entryLines(r: Read, date: string): string[] {
 export function withEntry(text: string | null, r: Read, date: string, info?: BookInfo | null): string {
 	const entry = entryLines(r, date);
 	const title = r.title.trim().replace(/\s+/g, " ");
-	if (text === null || !text.trim()) return [`---`, `type: reading-note`, `title: ${JSON.stringify(title)}`, ...(info ? infoLines(info) : []), `created: ${date}`, `updated: ${date}`, `---`, `# ${title}`, "", ...entry].join("\n");
+	if (text === null || !text.trim()) return [...noteHead(title, date, info), ...entry].join("\n");
 	if (info) text = withBookInfo(text, info);
 	const eol = text.includes("\r\n") ? "\r\n" : "\n";
 	const lines = text.split(/\r?\n/);

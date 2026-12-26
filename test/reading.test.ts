@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { findByName, foldName, nameScore } from "../src/name-match.ts";
 import { withEntry, readRecordLine } from "../src/morning/do-model.ts";
 import { recordLines, whyWord } from "../src/morning/record.ts";
-import { booksOfYear, bookKey, collectBooks, finishedOfNote, finishedOn, moveKept, withFinished, ofTheDay, parseBookNote, parseEntries, parseReadLines, piles, readingNow, upsertReadLine, yearsOf } from "../src/reading/model.ts";
+import { booksOfYear, bookKey, collectBooks, finishedNote, finishedOfNote, finishedOn, moveKept, withFinished, ofTheDay, parseBookNote, parseEntries, parseReadLines, piles, readingNow, upsertReadLine, yearsOf } from "../src/reading/model.ts";
 import { T } from "../src/morning/strings.ts";
 import { mergeMorning } from "../src/morning/model.ts";
 import { bookMatches } from "../src/shelf/model.ts";
@@ -136,4 +136,20 @@ test("설정의 다 읽은 날은 노트가 생기면 머리말로 옮기고 설
 	assert.equal(await moveKept([{ key: bookKey("가짜 책"), path: "p/가짜 책.md" }], left!, edit), null);
 	assert.deepEqual(mergeMorning({ readFinished: { a: "2026-01-02", b: "어제", "": "2026-01-02" } }).readFinished, { a: "2026-01-02" });
 	assert.deepEqual(mergeMorning({}).readFinished, {});
+});
+
+test("읽은 날 없이 다 읽은 책: 머리말만 있는 노트로 서가에 남고, 되돌리면 finished 줄만 빠진다", () => {
+	const text = finishedNote("가짜  책", "2026-03-05", { ...info, isbn: "9780000000002" });
+	assert.equal(text, '---\ntype: reading-note\ntitle: "가짜 책"\nisbn: "9780000000002"\nauthor: "아무개"\npages: 30\nfinished: 2026-03-05\ncreated: 2026-03-05\nupdated: 2026-03-05\n---\n# 가짜 책\n');
+	const note = parseBookNote("p/02 산출물/가짜 책.md", text)!;
+	assert.deepEqual([note.title, note.entries.length, note.info?.pages, finishedOn(note)], ["가짜 책", 0, 30, "2026-03-05"]);
+	const books = collectBooks({ notes: [note], lines: [], days: {} });
+	assert.deepEqual(booksOfYear(books, 2026).map((x) => [x.done, x.days, x.pages]), [[true, 0, 0]]);
+	const back = withFinished(text, "");
+	assert.equal(back, text.replace("finished: 2026-03-05\n", ""));
+	const again = parseBookNote("p/02 산출물/가짜 책.md", back)!;
+	assert.equal(finishedOn(again), "");
+	assert.equal(collectBooks({ notes: [again], lines: [], days: {} }).length, 1);
+	// words written later go under the title like in any note
+	assert.deepEqual(parseEntries(withEntry(text, read("가짜 책", 1, 5, "요약"), "2026-03-06")).map((e) => e.date), ["2026-03-06"]);
 });

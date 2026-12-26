@@ -10,7 +10,7 @@
 import { upsertSummary } from "../english/model.ts";
 import { foldName } from "../name-match.ts";
 import { type BookInfo, infoOfNote, mergeInfo } from "../morning/book-info.ts";
-import { noteName, pagesRead, READ_PREFIX } from "../morning/do-model.ts";
+import { noteHead, noteName, pagesRead, READ_PREFIX } from "../morning/do-model.ts";
 import type { MorningDay, Read } from "../morning/model.ts";
 import { addDays } from "../parser.ts";
 
@@ -113,6 +113,14 @@ export function withFinished(text: string, date: string): string {
 		lines.splice(dates > 0 ? dates : end, 0, `finished: ${date}`);
 	}
 	return lines.join(eol);
+}
+
+/**
+ * The note of a book said to be finished with nothing written of it: what keeps it on the shelf.
+ * The one note made without words.
+ */
+export function finishedNote(title: string, date: string, info?: BookInfo | null): string {
+	return withFinished(noteHead(title.trim().replace(/\s+/g, " "), date, info).join("\n"), date);
 }
 
 /** The `finished` day of a note's properties; "" when it has none. */
