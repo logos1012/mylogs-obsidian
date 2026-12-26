@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { findByName, foldName, nameScore } from "../src/name-match.ts";
 import { withEntry, readRecordLine } from "../src/morning/do-model.ts";
 import { recordLines, whyWord } from "../src/morning/record.ts";
-import { booksOfYear, collectBooks, finishedOn, ofTheDay, parseBookNote, parseEntries, parseReadLines, piles, readingNow, upsertReadLine, yearsOf } from "../src/reading/model.ts";
+import { booksOfYear, bookKey, collectBooks, finishedNote, finishedOfNote, finishedOn, moveKept, withFinished, ofTheDay, parseBookNote, parseEntries, parseReadLines, piles, readingNow, upsertReadLine, yearsOf } from "../src/reading/model.ts";
 import { T } from "../src/morning/strings.ts";
+import { mergeMorning } from "../src/morning/model.ts";
 import { bookMatches } from "../src/shelf/model.ts";
 
 // Made-up books only.
@@ -85,4 +86,70 @@ test("건너뛴 이유가 없으면 기록에 괄호를 쓰지 않는다", () =>
 	assert.equal(whyWord({ state: "skipped", sec: 0 }), "");
 	const plan = [{ id: "vision" as const, minutes: 1, on: true, days: [] }];
 	assert.ok(recordLines({ log: { vision: { state: "skipped", sec: 0 } } }, plan).includes(`- ${T.skipped}: ${T.steps.vision}`));
+});
+
+test("「다 읽었어요」: 머리말의 finished 한 줄만 넣고 뺀다", () => {
+	const note = withEntry(null, read("가짜 책", 1, 11, "요약"), "2026-03-01", info);
+	const done = withFinished(note, "2026-03-05");
+	assert.ok(done.includes("finished: 2026-03-05\ncreated: 2026-03-01"));
+	assert.equal(withFinished(done, ""), note);
+	assert.equal(withFinished(done, "2026-03-06"), done.replace("finished: 2026-03-05", "finished: 2026-03-06"));
+	assert.equal(withFinished(note, ""), note);
+	assert.equal(finishedOfNote(done), "2026-03-05");
+	const crlf = "\uFEFF---\r\ntype: reading-note\r\ntags: [a]\r\n---\r\n본문 finished: 2000-01-01\r\n";
+	assert.equal(finishedOfNote(crlf), "");
+	assert.equal(withFinished(withFinished(crlf, "2026-03-05"), ""), crlf);
+	assert.equal(finishedOfNote(withFinished(crlf, "2026-03-05")), "2026-03-05");
+	assert.equal(withFinished("머리말 없는 글", "2026-03-05"), "머리말 없는 글");
+	// the day written again later keeps the mark
+	assert.equal(finishedOfNote(withEntry(done, read("가짜 책", 11, 12, "더"), "2026-03-07")), "2026-03-05");
+});
+
+test("finished가 쪽수 판정보다 먼저이고, 설정에 적은 날은 노트가 없을 때 쓰인다", () => {
+	const note = parseBookNote("p/가짜 책.md", withFinished(withEntry(null, read("가짜 책", 1, 30, "끝"), "2026-03-01", info), "2026-03-09"))!;
+	assert.equal(finishedOn(note), "2026-03-09");
+	const days = { "2026-03-02": { log: {}, read: read("노트 없는 책", 1, 9) } };
+	const books = collectBooks({ notes: [note], lines: [], days, finished: { [bookKey("가짜 책")]: "2026-04-01", [bookKey("노트 없는 책")]: "2026-03-03" } });
+	assert.deepEqual(books.map((b) => [b.title, finishedOn(b)]), [["가짜 책", "2026-03-09"], ["노트 없는 책", "2026-03-03"]]);
+	assert.deepEqual(readingNow(books, "2026-03-04", "노트 없는 책"), []);
+});
+
+test("해를 넘겨 다 읽음으로 표시하면 그 해 더미에 다 읽은 책으로 놓인다", () => {
+	const books = collectBooks({ notes: [], lines: [], days: { "2026-12-30": { log: {}, read: read("해 넘긴 책", 1, 9) }, "2027-01-02": { log: {}, read: read("새 책", 1, 5) } }, finished: { [bookKey("해 넘긴 책")]: "2027-01-03" } });
+	assert.deepEqual(yearsOf(books), [2027, 2026]);
+	assert.deepEqual(booksOfYear(books, 2026).map((x) => [x.book.title, x.done]), [["해 넘긴 책", false]]);
+	assert.deepEqual(booksOfYear(books, 2027).map((x) => [x.book.title, x.done, x.days]), [["새 책", false, 1], ["해 넘긴 책", true, 0]]);
+});
+
+test("설정의 다 읽은 날은 노트가 생기면 머리말로 옮기고 설정에서 뺀다", async () => {
+	const files = new Map([["p/가짜 책.md", withEntry(null, read("가짜 책", 1, 9, "요약"), "2026-03-01")], ["p/머리말 없음.md", "글"]]);
+	const edit = async (path: string, change: (t: string) => string) => {
+		if (!files.has(path)) return null;
+		files.set(path, change(files.get(path)!));
+		return files.get(path)!;
+	};
+	const kept = { [bookKey("가짜 책")]: "2026-02-28", [bookKey("머리말 없음")]: "2026-02-28", [bookKey("아직 없는 책")]: "2026-02-27" };
+	const left = await moveKept([{ key: bookKey("가짜 책"), path: "p/가짜 책.md" }, { key: bookKey("머리말 없음"), path: "p/머리말 없음.md" }], kept, edit);
+	assert.deepEqual(Object.keys(left!), [bookKey("머리말 없음"), bookKey("아직 없는 책")]);
+	assert.equal(finishedOfNote(files.get("p/가짜 책.md")!), "2026-02-28");
+	assert.equal(Object.keys(kept).length, 3);
+	assert.equal(await moveKept([{ key: bookKey("가짜 책"), path: "p/가짜 책.md" }], left!, edit), null);
+	assert.deepEqual(mergeMorning({ readFinished: { a: "2026-01-02", b: "어제", "": "2026-01-02" } }).readFinished, { a: "2026-01-02" });
+	assert.deepEqual(mergeMorning({}).readFinished, {});
+});
+
+test("읽은 날 없이 다 읽은 책: 머리말만 있는 노트로 서가에 남고, 되돌리면 finished 줄만 빠진다", () => {
+	const text = finishedNote("가짜  책", "2026-03-05", { ...info, isbn: "9780000000002" });
+	assert.equal(text, '---\ntype: reading-note\ntitle: "가짜 책"\nisbn: "9780000000002"\nauthor: "아무개"\npages: 30\nfinished: 2026-03-05\ncreated: 2026-03-05\nupdated: 2026-03-05\n---\n# 가짜 책\n');
+	const note = parseBookNote("p/02 산출물/가짜 책.md", text)!;
+	assert.deepEqual([note.title, note.entries.length, note.info?.pages, finishedOn(note)], ["가짜 책", 0, 30, "2026-03-05"]);
+	const books = collectBooks({ notes: [note], lines: [], days: {} });
+	assert.deepEqual(booksOfYear(books, 2026).map((x) => [x.done, x.days, x.pages]), [[true, 0, 0]]);
+	const back = withFinished(text, "");
+	assert.equal(back, text.replace("finished: 2026-03-05\n", ""));
+	const again = parseBookNote("p/02 산출물/가짜 책.md", back)!;
+	assert.equal(finishedOn(again), "");
+	assert.equal(collectBooks({ notes: [again], lines: [], days: {} }).length, 1);
+	// words written later go under the title like in any note
+	assert.deepEqual(parseEntries(withEntry(text, read("가짜 책", 1, 5, "요약"), "2026-03-06")).map((e) => e.date), ["2026-03-06"]);
 });

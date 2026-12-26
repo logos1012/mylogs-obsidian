@@ -17,8 +17,8 @@ import { Notice } from "obsidian";
 import { loadWheelCached } from "../flywheel/actions.ts";
 import { findByName } from "../name-match.ts";
 import { drawCover } from "../reading/cover.ts";
-import { bookKey, collectBooks, hasWords, lastDate, ofTheDay, pagesOfEntry, type ReadBook } from "../reading/model.ts";
-import { findNote, loadNotes, NO_ELEMENT, type ReadElement, writeReading } from "../reading/store.ts";
+import { bookKey, collectBooks, finishedOn, hasWords, lastDate, ofTheDay, pagesOfEntry, type ReadBook } from "../reading/model.ts";
+import { findNote, loadNotes, moveFinished, NO_ELEMENT, type ReadElement, writeReading } from "../reading/store.ts";
 import type { FoundBook } from "./aladin.ts";
 import { bookFar, type BookInfo, infoLine, infoOfNote, isbnOfQuery, mergeInfo } from "./book-info.ts";
 import { books, declineBook, fillBook } from "./book-lookup.ts";
@@ -134,10 +134,11 @@ export class ReadDesk {
 		const notes = await loadNotes(this.app, await this.where());
 		const days = notes.flatMap((b) => b.entries.filter((e) => e.date === this.host.date));
 		const was = this.fulfilled();
-		this.known = collectBooks({ notes, lines: [], days: this.host.plugin.settings.morningDays });
+		this.known = collectBooks({ notes, lines: [], days: this.host.plugin.settings.morningDays, finished: this.host.plugin.settings.morning.readFinished });
 		this.filed = { pages: days.reduce((n, e) => n + pagesOfEntry(e), 0), words: days.some(hasWords) };
 		if (this.closed) return;
 		this.paintMine();
+		if (this.known.length) this.el?.querySelector<HTMLElement>(".mlmo-read-first")?.setText(T.doReadNext);
 		if (was !== this.fulfilled()) this.host.repaint();
 	}
 
@@ -166,7 +167,8 @@ export class ReadDesk {
 		// a title corrected: its line in the record is written over, not left behind
 		if (was && was.title !== next.title && !this.lined) this.lined = was.title;
 		this.host.change((d) => ({ ...d, read: next }));
-		if (next.title !== s.readTitle) {
+		// only a title that changed: a day's book marked finished in 「책 서가」 is not named again
+		if (next.title !== s.readTitle && next.title !== was?.title) {
 			s.readTitle = next.title;
 			void this.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
 		}
@@ -215,6 +217,12 @@ export class ReadDesk {
 				if (this.host.again() || !r) return;
 				const path = await writeReading(this.app, await this.where(), r, this.host.date, this.info(r.title), this.lined);
 				this.lined = r.title;
+				const s = this.host.plugin.settings.morning;
+				const left = path ? await moveFinished(this.app, [{ key: bookKey(r.title), path }], s.readFinished) : null;
+				if (left) {
+					s.readFinished = left;
+					await this.host.plugin.saveSettingsQuiet();
+				}
 				if (path && r.note !== path) this.host.change((d) => (d.read ? { ...d, read: { ...d.read, note: path } } : d));
 			})
 			.catch((e) => {
@@ -293,6 +301,11 @@ export class ReadDesk {
 			this.host.plugin.settings.morning.readBook = { ...b.info, title: b.title };
 			void this.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
 		}
+		// picked by hand: the one being read, even when the day's record has it already
+		if (this.host.plugin.settings.morning.readTitle !== b.title && !this.host.again()) {
+			this.host.plugin.settings.morning.readTitle = b.title;
+			void this.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
+		}
 		this.pending = { ...this.pending, title: b.title };
 		const carried = readFrom(this.host.plugin.settings.morningDays, this.host.date, b.title);
 		if (carried && !this.now().to) this.pending.from = carried;
@@ -309,7 +322,8 @@ export class ReadDesk {
 		const typed = this.el!.querySelector<HTMLInputElement>(".mlmo-read-t")?.value.trim() ?? "";
 		const recent = [...this.known].sort((a, b) => lastDate(b).localeCompare(lastDate(a)));
 		const same = typed && recent.some((b) => b.title === typed);
-		const like = same ? [] : (typed ? findByName(recent, typed, (b) => b.title) : recent).slice(0, 3);
+		// unasked, only books not finished are offered; a finished one is still found by its name
+		const like = same ? [] : (typed ? findByName(recent, typed, (b) => b.title) : recent.filter((b) => !finishedOn(b))).slice(0, 3);
 		if (!like.length) return;
 		box.createSpan({ cls: "mlmo-muted", text: typed ? T.doBookMine : T.doBookRecent });
 		for (const b of like) {
@@ -446,7 +460,7 @@ export class ReadDesk {
 		side.createDiv({ cls: "mlmo-read-mine" });
 		side.createDiv({ cls: "mlmo-read-info", attr: { "aria-live": "polite" } });
 		void this.readNoted(r.title);
-		if (!r.title) side.createEl("p", { cls: "mlmo-muted", text: T.doReadFirst });
+		if (!r.title) side.createEl("p", { cls: "mlmo-muted mlmo-read-first", text: this.known.length ? T.doReadNext : T.doReadFirst });
 
 		el.createEl("p", { cls: "mlmo-read-cheer", text: ofTheDay(T.readCheers, this.host.date) });
 

@@ -11,7 +11,7 @@ import { hasNote, pagesRead, parsePage, readFrom } from "../morning/do-model.ts"
 import { pruneDays, type Read } from "../morning/model.ts";
 import { T } from "../morning/strings.ts";
 import { bookKey, reachedPage, type ReadBook } from "./model.ts";
-import { type ReadElement, writeReading } from "./store.ts";
+import { moveFinished, type ReadElement, writeReading } from "./store.ts";
 
 interface Words {
 	from: string;
@@ -132,12 +132,16 @@ export class ReadWriteModal extends Modal {
 		const info = mergeInfo(s.morning.readBook && bookKey(s.morning.readBook.title) === bookKey(title) ? s.morning.readBook : null, this.book?.info);
 		try {
 			const path = await writeReading(this.app, this.element, r, this.date, info, same ? day.read!.title : "");
+			const marked = !!(this.book?.finished || s.morning.readFinished[bookKey(title)]);
+			const left = path ? await moveFinished(this.app, [{ key: bookKey(title), path }], s.morning.readFinished) : null;
+			if (left) s.morning.readFinished = left;
 			if (same || free) {
 				const note = path || (same ? day.read!.note : "");
 				s.morningDays = pruneDays({ ...s.morningDays, [this.date]: { ...day, read: { ...r, ...(note ? { note } : {}) } } }, this.date);
-				s.morning.readTitle = title;
-				await this.plugin.saveSettingsQuiet();
+				// words about a finished book do not make it the one being read again
+				if (!marked) s.morning.readTitle = title;
 			}
+			if (same || free || left) await this.plugin.saveSettingsQuiet();
 			new Notice("남겼어요.");
 		} catch (e) {
 			console.error("[MyLogs] 책 서가", e);

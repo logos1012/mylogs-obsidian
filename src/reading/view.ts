@@ -3,19 +3,19 @@
  * covers, the books of a year piled up one by one, and each book's days with what was written of them.
  */
 
-import { debounce, ItemView, moment, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
+import { debounce, ItemView, moment, Notice, setIcon, type TAbstractFile, TFile, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { loadWheelCached, wheelRoot } from "../flywheel/actions.ts";
 import { activateFlywheel, openFlywheelElement } from "../flywheel/register.ts";
-import { bookFar, infoLine } from "../morning/book-info.ts";
+import { bookFar, infoLine, mergeInfo } from "../morning/book-info.ts";
 import { fillBook } from "../morning/book-lookup.ts";
 import { readingElement } from "../morning/do-model.ts";
 import { T } from "../morning/strings.ts";
 import { findByName } from "../name-match.ts";
 import { mountAppNav } from "../ui/nav.ts";
 import { drawCover, TONES } from "./cover.ts";
-import { bookKey, bookTone, booksOfYear, collectBooks, finishedOn, lastDate, pagesOfEntry, piles, reachedPage, type ReadBook, readingNow, type YearBook, yearsOf } from "./model.ts";
-import { loadNotes, loadReadLines, NO_ELEMENT, type ReadElement } from "./store.ts";
+import { bookKey, bookTone, booksOfYear, collectBooks, finishedOn, lastDate, ofTheDay, pagesOfEntry, piles, reachedPage, type ReadBook, readingNow, type YearBook, yearsOf } from "./model.ts";
+import { createFinished, loadNotes, loadReadLines, markFinished, moveFinished, NO_ELEMENT, type ReadElement } from "./store.ts";
 import { BookPickModal } from "./pick-modal.ts";
 import { ReadWriteModal } from "./write-modal.ts";
 
@@ -85,8 +85,19 @@ export class ReadingView extends ItemView {
 			const [notes, lines] = await Promise.all([loadNotes(this.app, element), loadReadLines(this.app, element)]);
 			if (seq !== this.seq) return;
 			const s = this.plugin.settings;
+			// a book marked before it had a note: the note is there now
+			const left = await moveFinished(this.app, notes, s.morning.readFinished);
+			if (left) {
+				s.morning.readFinished = left;
+				await this.plugin.saveSettingsQuiet();
+			}
+			if (seq !== this.seq) return;
 			this.element = element;
-			this.books = collectBooks({ notes, lines, days: s.morningDays, current: { title: s.morning.readTitle, info: s.morning.readBook && bookKey(s.morning.readBook.title) === bookKey(s.morning.readTitle) ? s.morning.readBook : null } });
+			this.books = collectBooks({ notes, lines, days: s.morningDays, current: { title: s.morning.readTitle, info: s.morning.readBook && bookKey(s.morning.readBook.title) === bookKey(s.morning.readTitle) ? s.morning.readBook : null }, finished: s.morning.readFinished });
+			// just finished and no longer named: its picked facts (cover, pages) stay with it until another is picked
+			const picked = s.morning.readBook;
+			const last = picked && !s.morning.readTitle ? this.books.find((b) => b.key === bookKey(picked.title)) : undefined;
+			if (last) last.info = mergeInfo(picked, last.info);
 			this.render();
 			void this.fillCover(seq);
 		} catch (e) {
@@ -117,6 +128,43 @@ export class ReadingView extends ItemView {
 		b.createSpan({ text });
 		b.addEventListener("click", on);
 		return b;
+	}
+
+	private finishButton(el: HTMLElement, b: ReadBook, text: string, icon: string, date: string, cls = ""): void {
+		const x = this.button(el, text, icon, () => {
+			x.disabled = true;
+			void this.finish(b, date);
+		}, cls);
+	}
+
+	/** 「다 읽었어요」 (`date`) or 「다시 읽는 중으로」 (""). No question asked: it can be taken back. */
+	private async finish(b: ReadBook, date: string): Promise<void> {
+		const s = this.plugin.settings.morning;
+		try {
+			let noted = await markFinished(this.app, this.element, b.key, date);
+			// nothing read and no note: only a note can keep it on the shelf once it is not the one named
+			if (date && !noted && !b.entries.length) {
+				noted = await createFinished(this.app, this.element, b.title, date, b.info);
+				if (!noted) {
+					new Notice(T.finishNoNote, 10000);
+					return void (await this.refresh());
+				}
+			}
+			const kept = { ...s.readFinished };
+			if (date && !noted) kept[b.key] = date;
+			else delete kept[b.key];
+			s.readFinished = kept;
+			// the book being read is done: none is named until the next is picked (taken back: it is again)
+			const current = !!date && bookKey(s.readTitle) === b.key;
+			if (current) s.readTitle = "";
+			else if (!date && !s.readTitle) s.readTitle = b.title;
+			await this.plugin.saveSettingsQuiet();
+			if (date) new Notice([ofTheDay(T.finishCheers, date), current ? T.finishNext : ""].filter(Boolean).join(" "));
+		} catch (e) {
+			console.error("[MyLogs] 책 서가", e);
+			new Notice(T.finishFailed, 10000);
+		}
+		await this.refresh();
 	}
 
 	private show(key: string): void {
@@ -265,9 +313,17 @@ export class ReadingView extends ItemView {
 		if (b.info) t.createDiv({ cls: "mlrd-muted", text: infoLine(b.info) });
 		const pages = b.entries.reduce((n, e) => n + pagesOfEntry(e), 0);
 		const done = finishedOn(b);
-		t.createDiv({ cls: "mlrd-stats", text: [b.entries.length ? `읽은 날 ${b.entries.length}일` : "아직 읽은 날이 없어요", pages ? `${pages}쪽` : "", reachedPage(b) ? `${reachedPage(b)}쪽까지` : "", done ? `${day(done).format("YYYY. M. D.")} 다 읽음` : ""].filter(Boolean).join(" · ") });
+		t.createDiv({ cls: "mlrd-stats", text: [b.entries.length ? `읽은 날 ${b.entries.length}일` : "아직 읽은 날이 없어요", pages ? `${pages}쪽` : "", reachedPage(b) ? `${reachedPage(b)}쪽까지` : ""].filter(Boolean).join(" · ") });
 		const far = bookFar(b.info, reachedPage(b));
 		if (far !== null) t.createDiv({ cls: "mlrd-far" }).createEl("i").style.width = `${far}%`;
+		const end = t.createDiv({ cls: "mlrd-finish" });
+		if (done) {
+			end.createSpan({ cls: "mlrd-finished", text: T.finishedAt(day(done).format("YYYY. M. D.")) });
+			// reached by its pages alone: there is no mark to take back
+			if (b.finished) this.finishButton(end, b, T.finishUndo, "rotate-ccw", "", "is-plain");
+		} else {
+			this.finishButton(end, b, T.finishBook, "check", moment().format("YYYY-MM-DD"));
+		}
 
 		const flow = root.createDiv({ cls: "mlrd-days" });
 		for (const e of b.entries) {
