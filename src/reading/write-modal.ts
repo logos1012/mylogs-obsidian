@@ -6,6 +6,7 @@
 
 import { Modal, moment, Notice } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
+import { mergeInfo } from "../morning/book-info.ts";
 import { hasNote, pagesRead, parsePage, readFrom } from "../morning/do-model.ts";
 import { pruneDays, type Read } from "../morning/model.ts";
 import { T } from "../morning/strings.ts";
@@ -128,7 +129,7 @@ export class ReadWriteModal extends Modal {
 		const free = !day.read || (!hasNote(day.read) && !pagesRead(day.read));
 		const r: Read = { title, from: parsePage(this.at.from) ?? 0, to: parsePage(this.at.to) ?? 0, quote: this.at.quote, sum: this.at.sum, think: this.at.think };
 		if (!hasNote(r) && !pagesRead(r)) return;
-		const info = this.book?.info ?? (s.morning.readBook && bookKey(s.morning.readBook.title) === bookKey(title) ? s.morning.readBook : null);
+		const info = mergeInfo(s.morning.readBook && bookKey(s.morning.readBook.title) === bookKey(title) ? s.morning.readBook : null, this.book?.info);
 		try {
 			const path = await writeReading(this.app, this.element, r, this.date, info, same ? day.read!.title : "");
 			if (same || free) {

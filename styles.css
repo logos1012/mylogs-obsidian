@@ -14684,6 +14684,12 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .mlrd-book { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; margin: 22px 0 10px; }
 .mlrd-book-side { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
 .mlrd-book-side h1 { margin: 0; }
+.mlrd-pick-row { display: flex; gap: 8px; }
+.mlrd-pick-row input { flex: 1; min-width: 0; }
+.mlrd-pick-list { display: grid; gap: 6px; margin: 10px 0; max-height: 52vh; overflow-y: auto; }
+.mlrd-pick-book { display: flex; gap: 10px; align-items: center; justify-content: flex-start; height: auto; min-height: 44px; padding: 8px 10px; text-align: left; white-space: normal; }
+.mlrd-pick-book img { width: 40px; flex: none; border-radius: 2px; }
+.mlrd-pick-book .mlrd-muted { font-size: 12px; }
 .mlrd-stats { font-size: 14px; }
 .mlrd-days { max-width: 680px; margin: 0 auto; user-select: text; }
 .mlrd-day { padding: 8px 0 26px; border-bottom: 1px solid var(--background-modifier-border); }

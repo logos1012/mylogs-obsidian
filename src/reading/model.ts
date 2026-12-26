@@ -9,7 +9,7 @@
 
 import { upsertSummary } from "../english/model.ts";
 import { foldName } from "../name-match.ts";
-import { type BookInfo, infoOfNote } from "../morning/book-info.ts";
+import { type BookInfo, infoOfNote, mergeInfo } from "../morning/book-info.ts";
 import { noteName, pagesRead, READ_PREFIX } from "../morning/do-model.ts";
 import type { MorningDay, Read } from "../morning/model.ts";
 import { addDays } from "../parser.ts";
@@ -183,7 +183,8 @@ export function collectBooks(s: Sources): ReadBook[] {
 	for (const l of s.lines) add(l.title, l.entry);
 	if (s.current?.title.trim()) {
 		const b = book(s.current.title);
-		if (b && !b.info) b.info = s.current.info;
+		// what was picked or found for the book now read goes before what an older note says
+		if (b) b.info = mergeInfo(s.current.info, b.info);
 	}
 	for (const b of books.values()) b.entries.sort((a, z) => z.date.localeCompare(a.date));
 	return [...books.values()];
