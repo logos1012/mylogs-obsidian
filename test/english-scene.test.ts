@@ -34,9 +34,9 @@ test("핵심 표현: a card of the same English is the same expression", () => {
 	assert.equal(findSame(CARDS, ""), null);
 });
 
-test("more than eight: five are today's", () => {
+test("more than five: five are today's", () => {
 	const n = (k: number) => Array.from({ length: k }, (_, i) => i);
-	assert.deepEqual([splitKeys(n(8)).first.length, splitKeys(n(8)).rest.length, splitKeys(n(9)).first.length, splitKeys(n(9)).rest.length], [8, 0, 5, 4]);
+	assert.deepEqual([splitKeys(n(5)).first.length, splitKeys(n(5)).rest.length, splitKeys(n(8)).first.length, splitKeys(n(8)).rest.length], [5, 0, 5, 3]);
 });
 
 test("the lesson is finished when everything of today's is ticked", () => {

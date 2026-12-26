@@ -45,6 +45,8 @@ test("들은 교재: 그 줄의 (state::) 뒤에만 적고, 빼면 그대로 돌
 	assert.deepEqual(withHeard(list, "bbbbbbbbbbb", "2026-03-03"), { text: list, heard: "2026-01-05" });
 	assert.equal(withHeard(list, "ccccccccccc", "2026-03-03"), null);
 	assert.equal(withHeard(list, "ddddddddddd", null), null);
-	// the plugin reads the lessons as before
-	assert.deepEqual(parseRegistry(x.text), parseRegistry(list));
+	// the plugin reads the same lessons, now with the day
+	const bare = (t: string) => parseRegistry(t).lessons.map((l) => ({ ...l, heard: "" }));
+	assert.deepEqual(bare(x.text), bare(list));
+	assert.equal(parseRegistry(x.text).lessons.find((l) => l.id === "aaaaaaaaaaa")?.heard, "2026-02-03");
 });

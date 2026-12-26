@@ -12,12 +12,18 @@ export const ASKED_FROM = "단축어";
 /** `(from:: …)` of the cards made while listening. */
 export const HEARD_FROM = "듣기";
 /** A lesson with more 핵심 표현 than this asks for the first `KEY_FIRST` today. */
-export const KEY_MOST = 8;
+export const KEY_MOST = 5;
 export const KEY_FIRST = 5;
 
-/** 「내가 궁금했던 표현」: sent in and not studied yet, with the ones ticked today. */
+/** No more of 「내가 궁금했던 표현」 than this in a day; the rest waits for the next. */
+export const ASKED_MOST = 5;
+
+/** 「내가 궁금했던 표현」: the ones ticked today, and of those sent in and not studied yet as many as the day still holds. */
 export function askedCards(cards: Card[], today: string): Card[] {
-	return cards.filter((c) => c.deck === "내 말" && c.from === ASKED_FROM && !!c.back && (isLibrary(c) || c.learned === today)).sort((a, b) => a.line - b.line);
+	const all = cards.filter((c) => c.deck === "내 말" && c.from === ASKED_FROM && !!c.back).sort((a, b) => a.line - b.line);
+	const ticked = all.filter((c) => c.learned === today);
+	const waiting = all.filter(isLibrary).slice(0, Math.max(0, ASKED_MOST - ticked.length));
+	return [...ticked, ...waiting].sort((a, b) => a.line - b.line);
 }
 
 /** An English expression as it is compared: case, quotes and marks aside. */
