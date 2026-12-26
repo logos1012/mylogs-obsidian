@@ -2,6 +2,7 @@ import { Notice, type WorkspaceLeaf } from "obsidian";
 import { migrateFolders } from "./actions.ts";
 import type MyLogsPlugin from "../main.ts";
 import { FlywheelView, VIEW_TYPE_FLYWHEEL } from "./view.ts";
+import { registerReading } from "../reading/register.ts";
 
 /** Open (or reveal) the Flywheel view. */
 export async function activateFlywheel(plugin: MyLogsPlugin): Promise<FlywheelView | null> {
@@ -18,6 +19,7 @@ export async function activateFlywheel(plugin: MyLogsPlugin): Promise<FlywheelVi
 /** View type, ribbon icon and command of Flywheel. */
 export function registerFlywheel(plugin: MyLogsPlugin): void {
 	plugin.registerView(VIEW_TYPE_FLYWHEEL, (leaf: WorkspaceLeaf) => new FlywheelView(leaf, plugin));
+	registerReading(plugin);
 	plugin.addRibbonIcon("repeat", "Flywheel 열기", () => void activateFlywheel(plugin));
 	plugin.addCommand({ id: "open-flywheel", name: "Flywheel 열기", callback: () => void activateFlywheel(plugin) });
 	plugin.addCommand({

@@ -203,6 +203,7 @@ export class ShelfView extends ItemView {
 				this.state = { ...this.state, ...patch };
 				this.draw();
 			},
+			keepQuery: (query) => (this.state = { ...this.state, query }),
 			tip: (el, text) => void tip(el, text),
 		});
 		if (focused) {

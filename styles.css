@@ -14627,3 +14627,81 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 	.mylogs-media-modal .mlm-stage { min-height: 200px; }
 	.mylogs-media-modal .mlm-show img, .mylogs-media-modal .mlm-show video { max-height: 52vh; }
 }
+
+/* ───────── 책 서가 (src/reading/) ───────── */
+.mlrd { max-width: 900px; margin: 0 auto; padding: 20px 20px 80px; --mlrd-serif: "Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", var(--font-text), serif; word-break: keep-all; overflow-wrap: anywhere; }
+.mlrd h1 { margin: 8px 0 4px; font-family: var(--mlrd-serif); }
+.mlrd h2 { margin: 30px 0 12px; font-size: 16px; }
+.mlrd button { box-shadow: none; cursor: pointer; font-family: inherit; }
+.mlrd-muted { color: var(--text-muted); font-size: 13px; }
+.mlrd-empty { padding: 28px 20px; border: 1px dashed var(--background-modifier-border); border-radius: 12px; color: var(--text-muted); text-align: center; }
+.mlrd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mlrd-gap { flex: 1; }
+.mlrd button.mlrd-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mlrd button.mlrd-btn.is-plain { background: transparent; color: var(--text-muted); }
+.mlrd button.mlrd-btn.is-plain:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.mlrd-ic { display: inline-flex; }
+.mlrd-now { display: flex; flex-wrap: wrap; gap: 22px; }
+.mlrd button.mlrd-card { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 140px; height: auto; padding: 0; background: transparent; border: 0; text-align: left; white-space: normal; }
+.mlrd button.mlrd-card:hover .mlbk-cover { transform: translateY(-3px); }
+.mlrd-card-t { font-weight: 600; font-size: 14px; line-height: 1.4; }
+.mlrd-far { width: 100%; max-width: 260px; height: 5px; border-radius: 3px; background: var(--background-modifier-border); overflow: hidden; }
+.mlrd-far i { display: block; height: 100%; background: var(--interactive-accent); }
+
+/* a cover: the picture, or one drawn with the title (the morning screen has its own copy of these) */
+.mlrd .mlbk-cover { position: relative; flex: none; display: flex; flex-direction: column; justify-content: space-between; width: 140px; height: 206px; overflow: hidden; padding: 16px 12px 12px 18px; border-radius: 3px 9px 9px 3px; box-shadow: inset 6px 0 0 rgba(0, 0, 0, .2), 0 6px 16px rgba(0, 0, 0, .25); color: #f6efe0; background: #6c292e; transition: transform .15s; }
+.mlrd .mlbk-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mlrd .mlbk-cover-t { font-family: var(--mlrd-serif); font-weight: 700; font-size: 17px; line-height: 1.4; }
+.mlrd .mlbk-cover-a { font-size: 11px; opacity: .8; }
+.mlrd .mlbk-t1 { background: #26355a; } .mlrd .mlbk-t2 { background: #2c503a; } .mlrd .mlbk-t3 { background: #3a3a37; } .mlrd .mlbk-t4 { background: #4b5a74; } .mlrd .mlbk-t5 { background: #8a6a2a; } .mlrd .mlbk-t6 { background: #5a3a5f; } .mlrd .mlbk-t7 { background: #a5482a; }
+
+/* a year: the count and the piles */
+.mlrd-year { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; }
+.mlrd-years { display: flex; flex-wrap: wrap; gap: 6px; }
+.mlrd button.mlrd-chip { height: 28px; padding: 0 12px; border-radius: 999px; font-size: 13px; background: transparent; border: 1px solid var(--background-modifier-border); color: var(--text-muted); }
+.mlrd button.mlrd-chip.is-on { border-color: var(--interactive-accent); color: var(--text-normal); font-weight: 700; }
+.mlrd-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; color: var(--text-muted); font-size: 14px; }
+.mlrd-count b { font-family: var(--mlrd-serif); font-size: 40px; color: var(--text-normal); }
+.mlrd-floor { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 28px 26px; margin-top: 16px; padding: 24px 18px 0; }
+.mlrd-pile { display: flex; flex-direction: column-reverse; align-items: center; width: 220px; max-width: 100%; border-bottom: 9px solid #8a6442; border-radius: 2px; }
+.mlrd button.mlrd-spine { display: flex; align-items: center; justify-content: center; flex: none; min-width: 0; padding: 0 14px; border: 0; border-radius: 4px; color: #f6efe0; background: #6c292e; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .25), inset 9px 0 0 rgba(255, 255, 255, .12), inset -9px 0 0 rgba(255, 255, 255, .12); transition: transform .12s; }
+.mlrd button.mlrd-spine:hover, .mlrd button.mlrd-spine:focus-visible { transform: translateX(7px); }
+.mlrd-spine-t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--mlrd-serif); font-size: 12.5px; font-weight: 600; }
+.mlrd button.mlrd-spine.mlrd-t1 { background: #26355a; } .mlrd button.mlrd-spine.mlrd-t2 { background: #2c503a; } .mlrd button.mlrd-spine.mlrd-t3 { background: #3a3a37; } .mlrd button.mlrd-spine.mlrd-t4 { background: #4b5a74; } .mlrd button.mlrd-spine.mlrd-t5 { background: #8a6a2a; } .mlrd button.mlrd-spine.mlrd-t6 { background: #5a3a5f; } .mlrd button.mlrd-spine.mlrd-t7 { background: #a5482a; }
+/* still being read: pale paper stripes and a bookmark hanging out */
+.mlrd button.mlrd-spine.is-reading { position: relative; background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgba(255, 255, 255, .16) 7px 11px); outline: 1.5px dashed var(--text-muted); outline-offset: -1.5px; }
+.mlrd button.mlrd-spine.is-reading::after { content: ""; position: absolute; right: -10px; top: 40%; width: 14px; height: 7px; background: #e0a43a; border-radius: 0 2px 2px 0; }
+.mlrd-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.mlrd-key { width: 22px; height: 11px; border-radius: 2px; background: #6c292e; }
+.mlrd-key.is-reading { background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(255, 255, 255, .35) 4px 7px); margin-left: 8px; }
+.mlrd input.mlrd-find { width: min(320px, 100%); margin-bottom: 8px; }
+.mlrd-list { display: flex; flex-direction: column; }
+.mlrd button.mlrd-item { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; height: auto; padding: 9px 6px; border: 0; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; background: transparent; text-align: left; white-space: normal; }
+.mlrd button.mlrd-item:hover { background: var(--background-modifier-hover); }
+.mlrd-item-t { font-weight: 600; }
+
+/* one book: its days, set for long reading */
+.mlrd-book { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; margin: 22px 0 10px; }
+.mlrd-book-side { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 8px; }
+.mlrd-book-side h1 { margin: 0; }
+.mlrd-stats { font-size: 14px; }
+.mlrd-days { max-width: 680px; margin: 0 auto; user-select: text; }
+.mlrd-day { padding: 8px 0 26px; border-bottom: 1px solid var(--background-modifier-border); }
+.mlrd-day-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px; }
+.mlrd-day-h h2 { margin: 18px 0 8px; font-family: var(--mlrd-serif); font-size: 18px; }
+.mlrd-pages { font-size: 12.5px; color: var(--text-muted); border: 1px solid var(--background-modifier-border); border-radius: 999px; padding: 1px 10px; }
+.mlrd-day h3 { margin: 18px 0 4px; font-size: 13px; color: var(--text-accent); }
+.mlrd-day blockquote { margin: 12px 0; padding: 2px 0 2px 18px; border-left: 3px solid var(--interactive-accent); font-family: var(--mlrd-serif); font-size: 16px; line-height: 1.95; color: var(--text-muted); white-space: pre-wrap; }
+.mlrd-text { font-family: var(--mlrd-serif); font-size: 17px; line-height: 2; white-space: pre-wrap; }
+
+/* 「오늘 읽은 것 적기」 */
+.modal.mlrd-write { width: min(680px, 94vw); }
+.mlrd-write .modal-content { display: flex; flex-direction: column; gap: 8px; }
+.mlrd-write input.mlrd-write-title { width: 100%; }
+.mlrd-write-pages { display: flex; align-items: center; gap: 8px; }
+.mlrd-write-pages input { width: 96px; text-align: center; }
+.mlrd-write label { font-size: 13px; font-weight: 600; margin-top: 6px; }
+.mlrd-write textarea { width: 100%; resize: vertical; line-height: 1.7; }
+.mlrd-write-warn { color: var(--text-error); font-size: 13px; margin: 0; }
+.mlrd-write-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.mlrd-muted, .mlrd-write .mlrd-muted { color: var(--text-muted); }

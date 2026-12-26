@@ -20,6 +20,8 @@ export interface ShelfHandlers {
 	resume: { title: string; path: string } | null;
 	openMap(): void;
 	setState(patch: Partial<ShelfState>): void;
+	/** What is in the search box, kept without drawing anew. */
+	keepQuery(query: string): void;
 	tip(el: HTMLElement, text: string): void;
 }
 
@@ -44,7 +46,12 @@ export function renderShelf(root: HTMLElement, wikis: ShelfWiki[], state: ShelfS
 	stats.createSpan({ text: `${articles.toLocaleString()}편` });
 	const search = head.createEl("input", { cls: "mls-search", attr: { type: "search", placeholder: "책 찾기", "aria-label": "책 찾기" } });
 	search.value = state.query;
-	search.addEventListener("input", () => h.setState({ query: search.value }));
+	// the case is not drawn anew while typing: a new box would break the Korean syllable being made
+	const marks: ((q: string) => void)[] = [];
+	search.addEventListener("input", () => {
+		h.keepQuery(search.value);
+		for (const mark of marks) mark(search.value.trim());
+	});
 	if (h.resume) {
 		const r = title.createEl("button", { cls: "mls-resume", attr: { type: "button" } });
 		r.createSpan({ cls: "mls-resume-k", text: "이어 읽기" });
@@ -86,11 +93,9 @@ export function renderShelf(root: HTMLElement, wikis: ShelfWiki[], state: ShelfS
 		const bay = row.createDiv({ cls: "mls-bay" });
 		const shelf = bay.createDiv({ cls: "mls-books" });
 		let opened: ShelfBook | null = null;
-		let hits = 0;
+		const spines: { b: ShelfBook; sp: HTMLElement }[] = [];
 		for (const b of w.books) {
 			const look = spineLook(b.slug, b.articles.length);
-			const match = bookMatches(b, q);
-			if (match) hits++;
 			const isOpen = state.open === key(b);
 			if (isOpen) opened = b;
 			const sp = shelf.createEl("button", {
@@ -104,8 +109,7 @@ export function renderShelf(root: HTMLElement, wikis: ShelfWiki[], state: ShelfS
 			const ko = /[가-힣]/.test(b.label);
 			sp.toggleClass("is-ko", ko);
 			sp.toggleClass("is-long", ko ? b.label.length > 8 : b.label.length > 16 || (look.style === "caps" && b.label.length > 12));
-			sp.toggleClass("is-dim", !!q && !match);
-			sp.toggleClass("is-hit", !!q && match);
+			spines.push({ b, sp });
 			if (isFresh(b.updated, today)) {
 				sp.addClass("is-fresh");
 				sp.createSpan({ cls: "mls-ribbon" });
@@ -118,7 +122,18 @@ export function renderShelf(root: HTMLElement, wikis: ShelfWiki[], state: ShelfS
 		if (w.books.length) shelf.createSpan({ cls: "mls-bookend", attr: { "aria-hidden": "true" } });
 		if (!w.books.length) shelf.createDiv({ cls: "mls-bare", text: "빈 칸" });
 		bay.createDiv({ cls: "mls-plank" });
-		row.toggleClass("is-quiet", !!q && hits === 0);
+		const mark = (query: string) => {
+			let hits = 0;
+			for (const { b, sp } of spines) {
+				const match = bookMatches(b, query);
+				if (match) hits++;
+				sp.toggleClass("is-dim", !!query && !match);
+				sp.toggleClass("is-hit", !!query && match);
+			}
+			row.toggleClass("is-quiet", !!query && hits === 0);
+		};
+		mark(q);
+		marks.push(mark);
 
 		if (opened) renderOpen(row.createDiv({ cls: "mls-open" }), opened, w, state, h);
 	});

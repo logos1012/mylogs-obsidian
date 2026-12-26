@@ -25,7 +25,7 @@ export const WORK_DIR = "99 작업실";
 export const WEEKLY_DIR = "주간";
 export const MATERIAL_TAG = "#재료";
 /** Hub `workspace` values: the screen the element's card opens (「3-2」). */
-export const WORKSPACE_KEYS = ["studio", "english", "writing", "youtube", "study", "vision"] as const;
+export const WORKSPACE_KEYS = ["studio", "english", "writing", "youtube", "study", "vision", "reading"] as const;
 export type WorkspaceKey = (typeof WORKSPACE_KEYS)[number];
 
 export function workspaceKey(v: string | undefined): WorkspaceKey | null {

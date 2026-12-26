@@ -3,7 +3,7 @@
  *
  *   글쓰기    `./do-book.ts`: the chapter of the book
  *   주제 글   `./do-topic.ts`: the topic of the day in the 글쓰기 스튜디오
- *   책 읽기   `./do-read.ts`: pages, 요약, 내 생각, and a small window that stays above other apps
+ *   책 읽기   `./do-read.ts`: the book, 「읽기 시작」, pages; 요약 · 내 생각 in a small window that stays above other apps
  *   영어      `./do-english.ts`: 복습 · 오늘의 패턴 · 구동사 한 묶음 · 오늘의 한 문장 · 듣기
  */
 

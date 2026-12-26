@@ -8,6 +8,8 @@
  * Book width follows the article count, colours follow the wiki (one "publisher series" per row).
  */
 
+import { foldName, nameScore } from "../name-match.ts";
+
 export type ArticleKind = "concepts" | "sources" | "entities" | "analyses";
 
 export const KIND_ORDER: ArticleKind[] = ["concepts", "sources", "entities", "analyses"];
@@ -206,12 +208,16 @@ export function seriesOf(index: number): Series {
 	return SERIES[((index % SERIES.length) + SERIES.length) % SERIES.length];
 }
 
-/** Search: label, slug, summary, tags (case-insensitive, all words). */
+/**
+ * Search: every word in the label, slug, wiki, tags or summary (spacing, case and NFD do not matter),
+ * or a name near enough (a letter or two wrong). The summary is long, so it is not guessed at.
+ */
 export function bookMatches(b: ShelfBook, query: string): boolean {
-	const q = query.trim().toLowerCase();
+	const q = query.trim();
 	if (!q) return true;
-	const hay = [b.label, b.slug, b.summary, b.wiki, ...b.tags].join(" ").toLowerCase();
-	return q.split(/\s+/).every((w) => hay.includes(w));
+	const hay = foldName([b.label, b.slug, b.summary, b.wiki, ...b.tags].join(" "));
+	if (q.split(/\s+/).every((w) => hay.includes(foldName(w)))) return !!foldName(q);
+	return [b.label, b.slug, ...b.tags].some((name) => nameScore(q, name) > 0);
 }
 
 /** Newest first, then by title. */

@@ -11,6 +11,8 @@ import { activateWriting } from "../writing/view.ts";
 import { openStudioApp } from "../work-inbox/studio-link-ui.ts";
 import { activateStudy } from "../study/register.ts";
 import { activateVisionBoard } from "../vision/register.ts";
+import { activateReading } from "../reading/register.ts";
+import { readingElement } from "../morning/do-model.ts";
 import { type WorkspaceKey, workspaceKey } from "./wheel.ts";
 
 export interface ElementWorkspace {
@@ -31,9 +33,12 @@ const WORKSPACES: Record<WorkspaceKey, ElementWorkspace> = {
 	youtube: { label: "Wake Up Jake 스튜디오", desc: "맥 앱에서 영상 만들기", icon: "clapperboard", app: true, open: openStudioApp },
 	study: { label: "Study", desc: "자료 읽기 · 질문 · 형광펜", icon: "graduation-cap", open: activateStudy },
 	vision: { label: "Vision Board", desc: "비전 카드 · 확언", icon: "sparkles", open: activateVisionBoard },
+	reading: { label: "책 서가", desc: "읽는 책 · 올해 쌓인 책 · 읽고 남긴 것", icon: "book-open", open: activateReading },
 };
 
-export function workspaceOf(e: { workspace?: string }): ElementWorkspace | null {
-	const k = workspaceKey(e.workspace);
+export function workspaceOf(e: { workspace?: string; name?: string; status?: string }): ElementWorkspace | null {
+	// 책 읽기 is found by its name when the hub says no `workspace` (as the morning step finds it)
+	const byName = !e.workspace && e.name && readingElement([{ name: e.name, folder: "-" }]);
+	const k = byName ? "reading" : workspaceKey(e.workspace);
 	return k ? WORKSPACES[k] : null;
 }
