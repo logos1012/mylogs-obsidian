@@ -8,12 +8,15 @@ import type MyLogsPlugin from "../main.ts";
 import { loadWheelCached, wheelRoot } from "../flywheel/actions.ts";
 import { activateFlywheel, openFlywheelElement } from "../flywheel/register.ts";
 import { bookFar, infoLine } from "../morning/book-info.ts";
+import { fillBook } from "../morning/book-lookup.ts";
 import { readingElement } from "../morning/do-model.ts";
+import { T } from "../morning/strings.ts";
 import { findByName } from "../name-match.ts";
 import { mountAppNav } from "../ui/nav.ts";
 import { drawCover, TONES } from "./cover.ts";
 import { bookKey, bookTone, booksOfYear, collectBooks, finishedOn, lastDate, pagesOfEntry, piles, reachedPage, type ReadBook, readingNow, type YearBook, yearsOf } from "./model.ts";
 import { loadNotes, loadReadLines, NO_ELEMENT, type ReadElement } from "./store.ts";
+import { BookPickModal } from "./pick-modal.ts";
 import { ReadWriteModal } from "./write-modal.ts";
 
 export const VIEW_TYPE_READING = "mylogs-reading";
@@ -85,11 +88,23 @@ export class ReadingView extends ItemView {
 			this.element = element;
 			this.books = collectBooks({ notes, lines, days: s.morningDays, current: { title: s.morning.readTitle, info: s.morning.readBook && bookKey(s.morning.readBook.title) === bookKey(s.morning.readTitle) ? s.morning.readBook : null } });
 			this.render();
+			void this.fillCover(seq);
 		} catch (e) {
 			console.error("[MyLogs] 책 서가", e);
 			this.rootEl.empty();
 			this.rootEl.createDiv({ cls: "mlrd-empty", text: "책 서가를 읽지 못했어요. 콘솔을 확인해 주세요." });
 		}
+	}
+
+	/** The book being read has no cover: looked for once, shown when it surely is that book. */
+	private async fillCover(seq: number): Promise<void> {
+		const title = this.plugin.settings.morning.readTitle;
+		const book = this.books.find((b) => b.key === bookKey(title));
+		if (!book) return;
+		const info = await fillBook(this.plugin, title, book.info);
+		if (!info || seq !== this.seq) return;
+		book.info = info;
+		this.render();
 	}
 
 	private write(title: string): void {
@@ -238,6 +253,9 @@ export class ReadingView extends ItemView {
 		bar.createDiv({ cls: "mlrd-gap" });
 		const file = b.path ? this.app.vault.getAbstractFileByPath(b.path) : null;
 		if (file instanceof TFile) this.button(bar, "노트 열기", "file-text", () => void this.app.workspace.getLeaf("tab").openFile(file), "is-plain");
+		// only the book being read now has a place for facts picked here
+		if (b.key === bookKey(this.plugin.settings.morning.readTitle))
+			this.button(bar, b.info ? T.doBookOther : "책 찾기", "search", () => new BookPickModal(this.plugin, b.title, () => void this.refresh()).open(), "is-plain");
 		this.button(bar, "오늘 읽은 것 적기", "pen-line", () => this.write(b.title), "mod-cta");
 
 		const head = root.createDiv({ cls: "mlrd-book" });

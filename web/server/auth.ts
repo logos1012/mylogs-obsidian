@@ -46,12 +46,12 @@ export const SAFE_HEADERS: Record<string, string> = {
 	"cross-origin-opener-policy": "same-origin",
 	"x-frame-options": "DENY",
 	"permissions-policy": "camera=(), microphone=(), geolocation=()",
-	// styles are put in by the screen itself; covers of books come from the two book searches
+	// styles are put in by the screen itself; covers of books come from the book searches
 	"content-security-policy": [
 		"default-src 'none'",
 		"script-src 'self'",
 		"style-src 'self' 'unsafe-inline'",
-		"img-src 'self' blob: data: https://books.google.com https://books.googleusercontent.com https://covers.openlibrary.org https://*.us.archive.org https://archive.org",
+		"img-src 'self' blob: data: https://books.google.com https://books.googleusercontent.com https://covers.openlibrary.org https://image.aladin.co.kr https://*.us.archive.org https://archive.org",
 		"media-src 'self' blob:",
 		"font-src 'self' data:",
 		"connect-src 'self'",

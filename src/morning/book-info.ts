@@ -1,7 +1,7 @@
 /**
- * 「아침 시작」 책 읽기: which book it is. A title typed is looked up (Google Books, then Open
- * Library; the request carries the title and nothing else) and the one picked is kept with the
- * book's note: ISBN, author, publisher, year, pages, and a link to its cover (no picture is saved).
+ * 「아침 시작」 책 읽기: which book it is. A title or an ISBN typed is looked up (알라딘 `./aladin.ts`,
+ * Google Books, Open Library; the request carries what was typed and nothing else) and the one picked
+ * is kept with the book's note: ISBN, author, publisher, year, pages, and a link to its cover (no picture is saved).
  *
  * Pure module: the addresses to ask and how to read the answers. The asking is `./do-read.ts`.
  */
@@ -11,7 +11,7 @@ export interface BookInfo {
 	isbn: string;
 	author: string;
 	publisher: string;
-	/** `YYYY` or `YYYY-MM-DD`, as the source has it. */
+	/** `YYYY`, `YYYY-MM` or `YYYY-MM-DD`, as the source has it. */
 	published: string;
 	/** 0 = not known */
 	pages: number;
@@ -19,8 +19,24 @@ export interface BookInfo {
 	cover: string;
 }
 
-export const googleUrl = (title: string) => `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(`intitle:${title.trim()}`)}&maxResults=8&printType=books&fields=${encodeURIComponent("items(volumeInfo(title,subtitle,authors,publisher,publishedDate,pageCount,industryIdentifiers,imageLinks/thumbnail))")}`;
-export const openLibraryUrl = (title: string) => `https://openlibrary.org/search.json?title=${encodeURIComponent(title.trim())}&limit=8&fields=title,author_name,publisher,first_publish_year,number_of_pages_median,isbn,cover_i`;
+/** The ISBN that was typed (10 or 13 digits, hyphens and spaces allowed, check digit right), else "". */
+export function isbnOfQuery(q: string): string {
+	const t = q.trim();
+	if (!/^[0-9][0-9 -]{8,20}[0-9Xx]$/.test(t)) return "";
+	const d = t.replace(/[ -]/g, "").toUpperCase();
+	if (/^97[89]\d{10}$/.test(d)) return [...d].reduce((n, c, i) => n + Number(c) * (i % 2 ? 3 : 1), 0) % 10 === 0 ? d : "";
+	if (/^\d{9}[\dX]$/.test(d)) return [...d].reduce((n, c, i) => n + (c === "X" ? 10 : Number(c)) * (10 - i), 0) % 11 === 0 ? d : "";
+	return "";
+}
+
+export const googleUrl = (title: string) => {
+	const isbn = isbnOfQuery(title);
+	return `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(isbn ? `isbn:${isbn}` : `intitle:${title.trim()}`)}&maxResults=8&printType=books&fields=${encodeURIComponent("items(volumeInfo(title,subtitle,authors,publisher,publishedDate,pageCount,industryIdentifiers,imageLinks/thumbnail))")}`;
+};
+export const openLibraryUrl = (title: string) => {
+	const isbn = isbnOfQuery(title);
+	return `https://openlibrary.org/search.json?${isbn ? `isbn=${isbn}` : `title=${encodeURIComponent(title.trim())}`}&limit=8&fields=title,author_name,publisher,first_publish_year,number_of_pages_median,isbn,cover_i`;
+};
 
 const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : typeof v === "number" ? String(v) : "");
 const https = (v: unknown) => {
@@ -96,6 +112,12 @@ export function bookInfo(v: unknown): BookInfo | null {
 	return { title: str(b.title).slice(0, 200), isbn: pickIsbn([str(b.isbn)]), author: str(b.author).slice(0, 200), publisher: str(b.publisher).slice(0, 120), published: /^\d{4}(-\d{2}(-\d{2})?)?$/.test(str(b.published)) ? str(b.published) : "", pages: pagesOf(b.pages), cover: https(b.cover) };
 }
 
+/** The facts of `first`, with what it does not know taken from `rest` (the same book). */
+export function mergeInfo(first: BookInfo | null | undefined, rest: BookInfo | null | undefined): BookInfo | null {
+	if (!first || !rest) return first ?? rest ?? null;
+	return { title: first.title, isbn: first.isbn || rest.isbn, author: first.author || rest.author, publisher: first.publisher || rest.publisher, published: first.published || rest.published, pages: first.pages || rest.pages, cover: first.cover || rest.cover };
+}
+
 /** 「김영하 · 문학동네 · 2019 · 284쪽 · ISBN 9788954655972」 */
 export function infoLine(b: BookInfo): string {
 	return [b.author, b.publisher, b.published.slice(0, 4), b.pages ? `${b.pages}쪽` : "", b.isbn ? `ISBN ${b.isbn}` : ""].filter(Boolean).join(" · ");
@@ -144,5 +166,5 @@ export function infoOfNote(text: string | null, title: string): BookInfo | null 
 		}
 	};
 	const b = bookInfo({ title, isbn: of("isbn"), author: of("author"), publisher: of("publisher"), published: of("published"), pages: of("pages"), cover: of("cover") });
-	return b && (b.isbn || b.author || b.pages) ? b : null;
+	return b && (b.isbn || b.author || b.pages || b.cover) ? b : null;
 }

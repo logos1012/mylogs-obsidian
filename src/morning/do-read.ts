@@ -13,13 +13,15 @@
  * record of the month, which is how the wheel counts the day (`../reading/store.ts`).
  */
 
-import { Notice, requestUrl } from "obsidian";
+import { Notice } from "obsidian";
 import { loadWheelCached } from "../flywheel/actions.ts";
 import { findByName } from "../name-match.ts";
 import { drawCover } from "../reading/cover.ts";
 import { bookKey, collectBooks, hasWords, lastDate, ofTheDay, pagesOfEntry, type ReadBook } from "../reading/model.ts";
 import { findNote, loadNotes, NO_ELEMENT, type ReadElement, writeReading } from "../reading/store.ts";
-import { bookFar, type BookInfo, googleUrl, infoLine, infoOfNote, openLibraryUrl, parseGoogle, parseOpenLibrary } from "./book-info.ts";
+import type { FoundBook } from "./aladin.ts";
+import { bookFar, type BookInfo, infoLine, infoOfNote, isbnOfQuery, mergeInfo } from "./book-info.ts";
+import { books, declineBook, fillBook } from "./book-lookup.ts";
 import { pagesRead, parsePage, reached, readFrom, readingElement } from "./do-model.ts";
 import { FLOAT_PLACE, floatAvailable, FloatWindow } from "./do-float.ts";
 import { button, watch } from "./do-ui.ts";
@@ -28,34 +30,6 @@ import type { Read } from "./model.ts";
 import { T } from "./strings.ts";
 
 const KEEP_MS = 600;
-
-/**
- * Books of that title: Google Books first, Open Library when it has none or cannot be reached. Only the
- * title is sent. `down`: a search could not be asked, so 「none」 does not mean there is no such book.
- */
-export async function findBooks(title: string): Promise<{ from: "google" | "openlibrary" | ""; books: BookInfo[]; down: boolean }> {
-	const get = async (url: string): Promise<unknown> => {
-		const r = await requestUrl({ url, throw: false });
-		if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
-		return r.json as unknown;
-	};
-	let down = false;
-	try {
-		const books = parseGoogle(await get(googleUrl(title)));
-		if (books.length) return { from: "google", books, down };
-	} catch (e) {
-		down = true;
-		console.warn("[MyLogs] 책 찾기 Google Books", e);
-	}
-	try {
-		const books = parseOpenLibrary(await get(openLibraryUrl(title)));
-		if (books.length) return { from: "openlibrary", books, down };
-	} catch (e) {
-		down = true;
-		console.warn("[MyLogs] 책 찾기 Open Library", e);
-	}
-	return { from: "", books: [], down };
-}
 
 export class ReadDesk {
 	private el: HTMLElement | null = null;
@@ -67,7 +41,7 @@ export class ReadDesk {
 	/** The wheel's 책 읽기 element (asked once). */
 	private element: Promise<ReadElement> | null = null;
 	/** The search under the title: what it found, or that it is looking. `of`: the title asked about. */
-	private found: { state: "busy" | "none" | "down" | "list"; books: BookInfo[]; of: string } | null = null;
+	private found: { state: "busy" | "none" | "down" | "list"; books: FoundBook[]; of: string } | null = null;
 	/** The book's facts as its note has them (a book picked on another device, or before). */
 	private noted: { title: string; info: BookInfo | null } | null = null;
 	/** The books already noted, to find one by a rough name. */
@@ -124,12 +98,11 @@ export class ReadDesk {
 		return this.element;
 	}
 
-	/** The facts of the book now named: the one picked from the search, else what its note says. */
+	/** The facts of the book now named: the one picked from the search, with what its note says. */
 	private info(title: string): BookInfo | null {
 		const b = this.host.plugin.settings.morning.readBook;
 		const t = title.trim().replace(/\s+/g, " ");
-		if (b && t && b.title === t) return b;
-		return this.noted && this.noted.title === t ? this.noted.info : null;
+		return mergeInfo(b && t && b.title === t ? b : null, this.noted && this.noted.title === t ? this.noted.info : null);
 	}
 	private async readNoted(title: string): Promise<void> {
 		const t = title.trim().replace(/\s+/g, " ");
@@ -137,8 +110,14 @@ export class ReadDesk {
 		this.noted = { title: t, info: null };
 		const f = findNote(this.app, await this.where(), t);
 		const info = f ? infoOfNote(await this.app.vault.cachedRead(f), t) : null;
-		if (this.noted?.title !== t || !info) return;
-		this.noted = { title: t, info };
+		if (this.noted?.title !== t) return;
+		if (info) {
+			this.noted = { title: t, info };
+			if (!this.closed && !this.float.open) this.paintInfo();
+		}
+		// no cover yet: looked for once, quietly
+		if (this.closed || this.host.again() || this.now().title.trim() !== t) return;
+		if (!(await fillBook(this.host.plugin, t, this.info(t)))) return;
 		if (!this.closed && !this.float.open) this.paintInfo();
 	}
 
@@ -258,26 +237,50 @@ export class ReadDesk {
 		}
 		this.found = { state: "busy", books: [], of: title };
 		this.paintInfo();
-		let books: BookInfo[] = [];
+		let list: FoundBook[] = [];
 		let down = false;
 		try {
-			({ books, down } = await findBooks(title));
+			({ books: list, down } = await books.find(title));
 		} catch (e) {
 			down = true;
 			console.error("[MyLogs] 책 찾기", e);
 		}
 		if (this.closed) return;
-		this.found = books.length ? { state: "list", books: books.slice(0, 6), of: title } : { state: down ? "down" : "none", books: [], of: title };
+		this.found = list.length ? { state: "list", books: list.slice(0, 6), of: title } : { state: down ? "down" : "none", books: [], of: title };
 		this.paintInfo();
 	}
 
-	private pick(b: BookInfo): void {
+	private async pick(b: FoundBook): Promise<void> {
+		this.found = { state: "busy", books: [], of: this.now().title.trim() };
+		this.paintInfo();
+		const info = await books.detail(b);
+		if (this.closed) return;
 		const s = this.host.plugin.settings.morning;
-		// the title stays the reader's own (it names the note); the book's facts go with it
-		s.readBook = { ...b, title: this.now().title.trim().replace(/\s+/g, " ") || b.title };
+		// the title stays the reader's own (it names the note); a number typed gives way to the book's
+		const typed = this.now().title.trim().replace(/\s+/g, " ");
+		const title = !typed || isbnOfQuery(typed) ? info.title : typed;
+		s.readBook = { ...info, title };
 		this.found = null;
-		if (!this.now().title.trim()) this.put({ title: b.title });
+		if (title !== typed) {
+			// the box may still hold the number, and is read again as it goes
+			const x = this.el?.querySelector<HTMLInputElement>(".mlmo-read-t");
+			if (x) x.value = title;
+			this.put({ title });
+		}
 		void this.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
+		this.repaint();
+	}
+
+	/** 「여기 없어요」: what was filled in for this book is taken away and not filled in again. */
+	private none(): void {
+		const s = this.host.plugin.settings.morning;
+		const title = this.now().title.trim().replace(/\s+/g, " ");
+		this.found = null;
+		if (s.readBook && title && s.readBook.title === title) {
+			s.readBook = null;
+			declineBook(this.host.plugin, title);
+			void this.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
+		}
 		this.repaint();
 	}
 
@@ -343,13 +346,10 @@ export class ReadDesk {
 				if (b.cover) it.createEl("img", { attr: { src: b.cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
 				const t = it.createDiv();
 				t.createEl("b", { text: b.title });
-				t.createDiv({ cls: "mlmo-muted", text: infoLine(b) });
-				it.addEventListener("click", () => this.pick(b));
+				t.createDiv({ cls: "mlmo-muted", text: [b.tag, infoLine(b)].filter(Boolean).join(" · ") });
+				it.addEventListener("click", () => void this.pick(b));
 			}
-			const no = button(box, T.doBookNone, () => {
-				this.found = null;
-				this.paintInfo();
-			}, "mlmo-read-nopick");
+			const no = button(box, T.doBookNone, () => this.none(), "mlmo-read-nopick");
 			no.setAttr("aria-label", T.doBookNone);
 			return;
 		}

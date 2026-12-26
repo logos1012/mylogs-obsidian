@@ -86,14 +86,17 @@ export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms = 0, aga
 	};
 }
 
-/** Only the two book searches ask for an address, and the server makes that address itself from the title. */
+/** Only the book searches ask for an address, and the server makes that address itself from the title. */
 export async function requestUrl(o: { url: string } | string): Promise<{ status: number; json: unknown; text: string }> {
 	const u = new URL(typeof o === "string" ? o : o.url);
-	const from = u.hostname === "www.googleapis.com" ? "google" : u.hostname === "openlibrary.org" ? "openlibrary" : "";
-	const title = from === "google" ? (u.searchParams.get("q") ?? "").replace(/^intitle:/, "") : (u.searchParams.get("title") ?? "");
+	const item = u.pathname === "/shop/wproduct.aspx";
+	const from = u.hostname === "www.googleapis.com" ? "google" : u.hostname === "openlibrary.org" ? "openlibrary" : u.hostname === "www.aladin.co.kr" ? (item ? "aladin-item" : "aladin") : "";
+	const title = from === "google" ? (u.searchParams.get("q") ?? "").replace(/^(intitle|isbn):/, "") : (u.searchParams.get(from === "aladin" ? "SearchWord" : from === "aladin-item" ? "ItemId" : u.searchParams.has("isbn") ? "isbn" : "title") ?? "");
 	if (!from) return { status: 0, json: null, text: "" };
 	const r = await call(`/api/books?${new URLSearchParams({ from, title })}`);
-	return { status: r.status, json: r.body, text: "" };
+	// 알라딘 answers with a page: it is read here, on the phone, by the plugin's own parser
+	const html = (r.body as { html?: unknown } | null)?.html;
+	return { status: r.status, json: r.body, text: typeof html === "string" ? html : "" };
 }
 
 /* Names some module around the screens asks for; none of them is ever drawn here. */

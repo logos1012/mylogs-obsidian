@@ -270,7 +270,7 @@ const ko = {
 	doReadQuote: "원문",
 	doReadQuoteHint: "책에서 옮겨 둘 구절을 붙여 넣어요. 구절 사이는 빈 줄로 띄우면 노트에 따로따로 인용으로 남아요.",
 	doBookFind: "책 찾기 (ISBN · 지은이 · 쪽수)",
-	doBookOther: "다시 찾기",
+	doBookOther: "다른 책이에요",
 	doBookNoTitle: "책 제목을 먼저 적어 주세요.",
 	doBookFinding: "책을 찾고 있어요…",
 	doBookPick: "어느 책인가요? 고르면 ISBN과 책 정보가 독서 노트에 남아요.",

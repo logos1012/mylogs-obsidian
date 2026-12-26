@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { TFile } from "./obsidian.ts";
 import { addAsk, type Ask, keyParts, MAX_ANSWER, MAX_QUESTION, mergeAsks, sentToWiki } from "../../src/morning/ask.ts";
+import { aladinItemUrl, aladinSearchUrl } from "../../src/morning/aladin.ts";
 import { bookInfo, googleUrl, openLibraryUrl } from "../../src/morning/book-info.ts";
 import { dateOf, type MorningDay, planOf } from "../../src/morning/model.ts";
 import { entryLines, readRecordLine } from "../../src/morning/do-model.ts";
@@ -152,11 +153,11 @@ async function books(from: string, title: string): Promise<unknown> {
 	const now = Date.now();
 	bookCalls = bookCalls.filter((t) => now - t < 60_000);
 	if (bookCalls.push(now) > 20) throw new Answer(429, { error: "busy" });
-	const url = from === "google" ? googleUrl(title) : from === "openlibrary" ? openLibraryUrl(title) : "";
+	const url = from === "google" ? googleUrl(title) : from === "openlibrary" ? openLibraryUrl(title) : from === "aladin" ? aladinSearchUrl(title) : from === "aladin-item" && /^\d{1,12}$/.test(title) ? aladinItemUrl(title) : "";
 	if (!url || !title.trim()) throw new Answer(400, { error: "title" });
 	const r = await fetch(url, { signal: AbortSignal.timeout(12_000), headers: { "user-agent": "morning-web" } }).catch(() => null);
 	if (!r?.ok) throw new Answer(502, { error: "books" });
-	return r.json();
+	return from.startsWith("aladin") ? { html: (await r.text()).slice(0, 2_000_000) } : r.json();
 }
 
 function prefsOf(v: Record<string, unknown>): Prefs {
