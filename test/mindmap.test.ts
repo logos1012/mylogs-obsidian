@@ -94,3 +94,11 @@ test("mind map mood prefs: junk → defaults, valid values kept", () => {
 	assert.equal(mapFontDef("plain").label, "기본");
 	assert.equal(mapFontDef("brush").label, "붓펜");
 });
+
+// the notes of 「생각 노트」 (an app of its own, ~/Documents/note-live) open as a map with one more key
+test("「생각 노트」의 글을 같은 나무로 읽는다", () => {
+	const d = parseMindmap("---\ntype: mindmap\nview: 구조\n---\n# 전자책\n- 왜\n  - 정리\n- 누가\n\n## 말한 그대로\n- 말\n", "x");
+	assert.equal(d.root.topic, "전자책");
+	assert.deepEqual(d.root.children.map((c) => [c.topic, ...c.children.map((k) => k.topic)]), [["왜", "정리"], ["누가"]]);
+	assert.match(d.after, /말한 그대로/);
+});
