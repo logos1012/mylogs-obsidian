@@ -19,6 +19,7 @@ import type { Boot, FileText, Prefs } from "../shared/api.ts";
 import { aiWord } from "./english-ai.ts";
 import { call, NO_REACH, reach } from "./net.ts";
 import { Notice } from "./obsidian.ts";
+import { sayBox } from "./say.ts";
 import { changedPrefs, DaySync } from "./sync.ts";
 import { WebVault } from "./vault.ts";
 
@@ -408,6 +409,7 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pagehide", leave);
 window.addEventListener("online", () => void host?.again());
 swipes();
+sayBox();
 fitKeyboard();
 if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
 void open();

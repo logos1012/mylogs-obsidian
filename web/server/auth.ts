@@ -20,8 +20,11 @@ const eq = (a: string, b: string) => {
 	return x.length === y.length && timingSafeEqual(x, y);
 };
 
-/** "" when the request may go on, else why not (for the log: never who asked). */
-export function refuse(method: string, headers: IncomingHttpHeaders, who: Who): string {
+/**
+ * "" when the request may go on, else why not (for the log: never who asked). `plain`: the route
+ * takes `text/plain` as well as JSON; who may send it is judged the same way.
+ */
+export function refuse(method: string, headers: IncomingHttpHeaders, who: Who, plain = false): string {
 	const login = headers["tailscale-user-login"];
 	if (!who.owner || typeof login !== "string" || !login || headers["tailscale-funnel-request"] !== undefined) return "no identity";
 	if (!eq(login, who.owner)) return "not the owner";
@@ -35,7 +38,8 @@ export function refuse(method: string, headers: IncomingHttpHeaders, who: Who): 
 	if (method !== "POST") return "method";
 	if (origin !== who.origin) return "origin";
 	if (typeof site === "string" && site !== "same-origin") return "other site";
-	if (!/^application\/json\b/.test(String(headers["content-type"] ?? ""))) return "type";
+	const type = String(headers["content-type"] ?? "");
+	if (!/^application\/json\b/.test(type) && !(plain && /^text\/plain\b/.test(type))) return "type";
 	return "";
 }
 
