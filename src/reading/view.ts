@@ -30,7 +30,7 @@ export class ReadingView extends ItemView {
 	private books: ReadBook[] = [];
 	private element: ReadElement = NO_ELEMENT;
 	/** The book on show (its key); "" = the shelf. */
-	private open = "";
+	private shown = "";
 	private year = 0;
 	private query = "";
 	private seq = 0;
@@ -50,7 +50,7 @@ export class ReadingView extends ItemView {
 	}
 	/** 「플러그인 렌더 페이지 경로 복사」. */
 	renderedPaths(): string[] {
-		const b = this.books.find((x) => x.key === this.open);
+		const b = this.books.find((x) => x.key === this.shown);
 		return [b?.path || this.element.folder];
 	}
 
@@ -105,7 +105,7 @@ export class ReadingView extends ItemView {
 	}
 
 	private show(key: string): void {
-		this.open = key;
+		this.shown = key;
 		this.render();
 		this.contentEl.scrollTop = 0;
 	}
@@ -114,7 +114,7 @@ export class ReadingView extends ItemView {
 		const root = this.rootEl;
 		const scroll = this.contentEl.scrollTop;
 		root.empty();
-		const book = this.books.find((b) => b.key === this.open);
+		const book = this.books.find((b) => b.key === this.shown);
 		if (book) this.renderBook(root, book);
 		else this.renderShelf(root);
 		this.contentEl.scrollTop = scroll;
@@ -123,7 +123,7 @@ export class ReadingView extends ItemView {
 	// ───────── the shelf ─────────
 
 	private renderShelf(root: HTMLElement): void {
-		this.open = "";
+		this.shown = "";
 		const today = moment().format("YYYY-MM-DD");
 		const bar = root.createDiv({ cls: "mlrd-bar" });
 		this.button(bar, "Flywheel", "arrow-left", () => void activateFlywheel(this.plugin), "is-plain");
