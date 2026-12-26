@@ -8,19 +8,17 @@
 
 import { debounce, moment, Notice, Platform, TFile, TFolder } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
-import { openBook } from "../book/register.ts";
 import { activateEnglish } from "../english/register.ts";
 import { commitBatch } from "../pinboard/batch.ts";
 import { exclusive, vaultIO } from "../pinboard/create-actions.ts";
 import { cleanFolder, MAIN_SECTION_KEYS } from "../settings.ts";
 import { activateStudio } from "../studio/register.ts";
 import { dailyPadSkeleton } from "../writer.ts";
-import { activateWriting } from "../writing/register.ts";
 import { addAsk, type Ask, type AskDay, keyParts, sentToWiki } from "./ask.ts";
 import { ASK_DIR, askNote, askNotePath, KIND_NAME, rawFile, rawName, rawPath } from "./ask-note.ts";
 import type { Hit } from "./ask-run.ts";
 import { briefNote, sameBrief, timeWord } from "./brief.ts";
-import { bookProject, loadMorning, padPath, sourcesOf } from "./load.ts";
+import { loadMorning, padPath, sourcesOf } from "./load.ts";
 import { aiPath, maeilPath } from "./news.ts";
 import { autoStart, dateOf, type MorningDay, planOf, pruneDays, type StepId, WRITING_MS } from "./model.ts";
 import { type MorningHost, MorningOverlay } from "./overlay.ts";
@@ -87,13 +85,6 @@ export class MorningController implements MorningHost {
 		const p = this.plugin;
 		if (id === "plan") await activateStudio(p);
 		else if (id === "english") await activateEnglish(p);
-		else if (id === "topic") await activateWriting(p);
-		else if (id === "write") {
-			const hub = bookProject(p);
-			if (hub) return openBook(p, hub);
-			new Notice(T.noBook);
-			await activateWriting(p);
-		}
 	}
 
 	// ───────── 물어보기 ─────────
