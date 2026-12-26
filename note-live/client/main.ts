@@ -40,7 +40,6 @@ const icon = (label: string, path: string, go: () => void) => {
 	b.addEventListener("click", go);
 	return b;
 };
-const undo = icon("되돌리기", "M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11", () => void back());
 const house = icon("홈", "M4 11.5 12 4l8 7.5M6.5 9.5V20h11V9.5M10 20v-5.5h4V20", () => goTo(""));
 const more = icon("더 보기", "M5 12h.01M12 12h.01M19 12h.01", () => openMenu());
 const fit = el("button", "nl-fit", "맞추기");
@@ -59,7 +58,7 @@ const top = el("header", "nl-top");
 const row1 = el("div", "nl-row");
 const row2 = el("div", "nl-row");
 row1.append(house, title, status);
-row2.append(seg, undo, more);
+row2.append(seg, more);
 top.append(row1, row2, old);
 stage.append(home.el, outline.el, map.el, picture.el, empty, outline.chip, fit, said);
 app.replaceChildren(top, stage);
@@ -87,14 +86,13 @@ function take(next: State): void {
 	const first = !state;
 	const same = state?.rev === next.rev;
 	state = next;
-	undo.disabled = !next.canUndo;
 	if (!same || first) document.dispatchEvent(new Event("nl-text"));
 	if (atHome && !same) void home.refresh();
 	if (kept) return;
 	if (same && !first) return;
 	// a block at the top and nothing after it: still being written
 	const gone = !bodyOf(next.text ?? "");
-	banner(gone && nodes.length ? "파일이 비어 있어요. 마지막 모습을 보여 드려요. 되돌리기를 누르면 돌아와요." : "");
+	banner(gone && nodes.length ? "파일이 비어 있어요. 마지막 모습을 보여 드려요. 「되돌려줘」라고 말하면 돌아와요." : "");
 	if (gone && !first) return;
 	if (atHome) return draw(next.text ?? "", false);
 	draw(next.text ?? "", !first);
@@ -137,7 +135,7 @@ function draw(text: string, glow: boolean): void {
 function show(glow: boolean): void {
 	home.el.hidden = !atHome;
 	row2.hidden = house.hidden = atHome;
-	undo.hidden = more.hidden = !!kept;
+	more.hidden = !!kept;
 	title.textContent = atHome ? "생각 노트" : note.title;
 	if (atHome) {
 		old.hidden = true;
@@ -262,16 +260,6 @@ async function turn(v: View): Promise<void> {
 	if (kept) return;
 	try {
 		take(await post("/api/view", { view: v }));
-	} catch (e) {
-		failed(e);
-	}
-}
-async function back(): Promise<void> {
-	if (!state) return;
-	if (kept) leave();
-	try {
-		take(await post("/api/undo", { base: state.rev }));
-		toast("되돌렸어요", { label: "취소", go: () => void post("/api/redo", {}).then(take, failed) });
 	} catch (e) {
 		failed(e);
 	}
