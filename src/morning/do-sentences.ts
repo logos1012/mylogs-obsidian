@@ -24,6 +24,8 @@ export interface Player {
 export interface PaneOn {
 	/** A sentence is to become a card of 「내 말」. True when it was made. */
 	card(s: Sentence): Promise<boolean>;
+	/** The screen lists 핵심 표현 itself (with 「익혔어요」): the pane leaves its own list out. */
+	ownKeys?: boolean;
 }
 
 /** Between two plays of the same sentence, so the repeat is heard as one. */
@@ -345,7 +347,7 @@ export class SentencePane {
 	/** 핵심 표현, at the end. */
 	private keys(el: HTMLElement): void {
 		const keys = this.lesson.keys;
-		if (!keys.length) return;
+		if (!keys.length || this.on.ownKeys) return;
 		const box = el.createEl("details", { cls: "mlmo-sent-keys" });
 		box.createEl("summary", { text: T.doSentKeys(keys.length) });
 		const ul = box.createEl("ul");

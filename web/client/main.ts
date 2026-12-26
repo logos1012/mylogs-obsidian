@@ -70,7 +70,7 @@ interface WebPlugin {
 	privateImages: { load(link: string): Promise<Blob>; forget(): Promise<void> };
 	saveSettingsQuiet(): Promise<void>;
 }
-const prefsNow = (m: MorningSettings): Required<Prefs> => ({ readTitle: m.readTitle, readBook: m.readBook, askWiki: m.askWiki, heard: [...m.heard] });
+const prefsNow = (m: MorningSettings) => ({ readTitle: m.readTitle, readBook: m.readBook, askWiki: m.askWiki });
 
 class WebHost implements MorningHost {
 	readonly plugin: MyLogsPlugin;
@@ -78,7 +78,7 @@ class WebHost implements MorningHost {
 	readonly sync: DaySync;
 	private readonly web: WebPlugin;
 	private asked: AskDay;
-	private prefs: Required<Prefs>;
+	private prefs: ReturnType<typeof prefsNow>;
 	private keeping: Promise<unknown> = Promise.resolve();
 
 	constructor(
@@ -352,7 +352,7 @@ document.addEventListener("input", (e) => {
 
 /** The parts of 영어 stand in one row that slides: the one on show is slid into sight. */
 new MutationObserver(() => {
-	const on = document.querySelector<HTMLElement>(".mlmo-eng > .mlmo-eng-tabs .is-on");
+	const on = document.querySelector<HTMLElement>(".mlmo-eng-top > .mlmo-eng-tabs .is-on");
 	const row = on?.parentElement;
 	if (!on || !row || row.dataset.at === on.textContent) return;
 	row.dataset.at = on.textContent ?? "";

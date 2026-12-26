@@ -1,17 +1,17 @@
 /**
- * 「아침 시작」 영어, in four parts (`./eng-model.ts`): 오늘의 패턴 → 구동사 한 묶음 → 듣기 → 복습 (only on a
- * day with a card to review). Cards go through the 영어 스튜디오's own store, so a card answered or studied here is
+ * 「아침 시작」 영어 and the 영어 스튜디오's 「오늘」 (`./eng-model.ts`): 오늘의 장면 → 복습 (only on a day with a
+ * card to review), and 「더 하기」 (오늘의 패턴 · 구동사 한 묶음). Cards go through the 영어 스튜디오's own store, so a card answered or studied here is
  * one answered or studied there. Sentences the user writes are looked at by the same local AI route
  * as 「영어로 뭐라고 해?」; without it the part still works, only nothing is corrected.
  */
 
-import { normalizePath, Notice, TFile } from "obsidian";
+import { Notice } from "obsidian";
 import { askAvailable, checkEnglish, type Checked } from "../english/ai.ts";
 import { blankRight, feelNotes, groupBlank, shownExamples } from "../english/group.ts";
 import { INTERVALS, type Card } from "../english/model.ts";
-import { answerCard, type EnglishData, learnCard, learnCards, loadEnglish } from "../english/store.ts";
+import { answerCard, type EnglishData, learnCard, learnCards, loadEnglish, loadRegistry } from "../english/store.ts";
 import { ListenPart } from "./do-listen.ts";
-import { parseRegistry, type Registry, REGISTRY_FILE } from "./listen-model.ts";
+import type { Registry } from "./listen-model.ts";
 import { button, watch } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
 import { examplesOf, groupOfDay, MORE_REVIEWS, morningQueue, patternOfDay, reviewsBeyond, type EngState, type Stage, stageDone, stageSkipped, stagesLeft, stagesOf, tipsOf } from "./eng-model.ts";
@@ -28,13 +28,13 @@ export class EngDesk {
 	private error = "";
 	private asking: AbortController | null = null;
 	private closed = false;
+	private chrome: { top: HTMLElement; foot: HTMLElement | null } | null = null;
 	private readonly listen: ListenPart;
 	/** One painter a part: a new part is a line here and an entry in `STAGES` (`./eng-model.ts`). */
 	private readonly parts: Record<Stage, (el: HTMLElement) => void> = {
-		pattern: (el) => this.paintPattern(el),
-		phrasal: (el) => this.paintPhrasal(el),
-		listen: (el) => this.listen.draw(el),
+		scene: (el) => this.listen.draw(el),
 		review: (el) => this.paintReview(el),
+		more: (el) => this.paintMore(el),
 	};
 
 	constructor(private readonly host: DoHost) {
@@ -43,6 +43,14 @@ export class EngDesk {
 			data: () => this.eng!,
 			registry: () => this.registry,
 			reload: () => this.readRegistry(),
+			refresh: async () => {
+				this.eng = await loadEnglish(this.host.plugin);
+				await this.readRegistry();
+			},
+			progressed: () => {
+				this.paintChrome();
+				this.host.repaint();
+			},
 			eng: () => this.day,
 			setEng: (fn) => this.setEng(fn),
 			changed: () => this.repaint(),
@@ -63,8 +71,7 @@ export class EngDesk {
 	private state(): EngState | null {
 		const d = this.eng;
 		if (!d) return null;
-		const m = this.host.plugin.settings.morning;
-		return { cards: d.cards, today: d.today, reviewedToday: d.summary.known + d.summary.unknown, lessons: this.registry.lessons, heard: m.heard };
+		return { cards: d.cards, today: d.today, reviewedToday: d.summary.known + d.summary.unknown, lessons: this.registry.lessons };
 	}
 
 	draw(el: HTMLElement): void {
@@ -88,7 +95,7 @@ export class EngDesk {
 
 	key(e: KeyboardEvent): boolean {
 		const x = this.state();
-		if (x && !this.busy && this.at === "listen") return this.listen.key(e);
+		if (x && !this.busy && this.at === "scene") return this.listen.key(e);
 		if (!x || this.busy || this.host.again() || this.at !== "review") return false;
 		const top = morningQueue(x.cards, x.today, x.reviewedToday, this.day)[0];
 		if (!top) return false;
@@ -113,9 +120,26 @@ export class EngDesk {
 	}
 
 	private async readRegistry(): Promise<void> {
-		if (!this.eng) return;
-		const f = this.host.plugin.app.vault.getAbstractFileByPath(normalizePath(`${this.eng.element.folder}/${REGISTRY_FILE}`));
-		this.registry = parseRegistry(f instanceof TFile ? await this.host.plugin.app.vault.cachedRead(f) : null);
+		if (this.eng) this.registry = await loadRegistry(this.host.plugin, this.eng.element, this.eng.today);
+	}
+
+	/** The vault changed under the screen: read again, without stopping the sound. */
+	async sync(): Promise<void> {
+		if (this.busy || this.eng === undefined) return;
+		this.eng = await loadEnglish(this.host.plugin);
+		await this.readRegistry();
+		if (this.closed) return;
+		if (this.at === "scene") {
+			this.listen.refresh();
+			this.paintChrome();
+		} else if (this.at === "review") this.paint();
+		else this.paintChrome();
+	}
+
+	/** Read again the next time it is drawn (the screen was left). */
+	forget(): void {
+		this.eng = undefined;
+		this.closed = false;
 	}
 
 	private async load(): Promise<void> {
@@ -140,13 +164,13 @@ export class EngDesk {
 
 	/** The part on show: the one chosen, else the first one left. */
 	sounding(): boolean {
-		return this.at === "listen" && this.listen.sounding();
+		return this.at === "scene" && this.listen.sounding();
 	}
 
 	private stage(x: EngState): Stage {
 		const all = stagesOf(x, this.day);
 		// 복습 goes away when its last card was answered in the 영어 스튜디오
-		if (this.at && all.includes(this.at)) return this.at;
+		if (this.at && (this.at === "more" || all.includes(this.at))) return this.at;
 		return (this.at = stagesLeft(x, this.day)[0] ?? all[0]);
 	}
 	private go(s: Stage): void {
@@ -180,24 +204,43 @@ export class EngDesk {
 		const x = this.state();
 		if (!x) return void el.createEl("p", { cls: "mlmo-text", text: T.doNoEnglish });
 		const now = this.stage(x);
-		const again = this.host.again();
-		const tabs = el.createDiv({ cls: "mlmo-eng-tabs", attr: { role: "tablist", "aria-label": T.doEngParts } });
+		const top = el.createDiv({ cls: "mlmo-eng-top" });
+		const body = el.createDiv({ cls: `mlmo-eng-body is-${now}` });
+		this.chrome = { top, foot: this.host.again() ? null : el.createDiv({ cls: "mlmo-acts mlmo-eng-foot" }) };
+		this.paintChrome();
+		this.parts[now](body);
+	}
+
+	/** The tabs, the count and the foot: painted again without touching what is on show. */
+	private paintChrome(): void {
+		const c = this.chrome;
+		const x = this.state();
+		if (!c || !x || !c.top.isConnected) return;
+		const now = this.stage(x);
+		c.top.empty();
+		const tabs = c.top.createDiv({ cls: "mlmo-eng-tabs", attr: { role: "tablist", "aria-label": T.doEngParts } });
 		const all = stagesOf(x, this.day);
-		all.forEach((s, i) => {
-			const done = stageDone(s, x, this.day);
+		[...all, "more" as const].forEach((s, i) => {
+			const done = s !== "more" && stageDone(s, x, this.day);
 			const skipped = !done && stageSkipped(s, this.day);
-			const b = button(tabs, `${i + 1}. ${T.doEngStage[s]}${done ? " ✓" : skipped ? ` (${T.doEngSkipped})` : ""}`, () => this.go(s), `${s === now ? "is-on" : ""} ${done ? "is-done" : ""}`.trim());
+			const label = s === "more" ? T.doEngStage[s] : `${i + 1}. ${T.doEngStage[s]}${done ? " ✓" : skipped ? ` (${T.doEngSkipped})` : ""}`;
+			const b = button(tabs, label, () => this.go(s), `${s === now ? "is-on" : ""} ${done ? "is-done" : ""}`.trim());
 			b.setAttr("role", "tab");
 			b.setAttr("aria-selected", String(s === now));
 		});
 		const left = stagesLeft(x, this.day);
-		el.createDiv({ cls: "mlmo-muted mlmo-eng-n", text: left.length ? T.doEngLeft(all.length - left.length, all.length, T.doEngAbout[now]) : T.doEngAllDone });
-		const body = el.createDiv({ cls: `mlmo-eng-body is-${now}` });
-		this.parts[now](body);
-		if (again) return;
-		const foot = el.createDiv({ cls: "mlmo-acts mlmo-eng-foot" });
+		c.top.createDiv({ cls: "mlmo-muted mlmo-eng-n", text: now === "more" ? T.doEngMoreSay : left.length ? T.doEngLeft(all.length - left.length, all.length, T.doEngAbout[now]) : T.doEngAllDone });
+		const foot = c.foot;
+		if (!foot) return;
+		foot.empty();
+		if (now === "more") return;
 		if (!stageDone(now, x, this.day) && !stageSkipped(now, this.day)) button(foot, T.doEngSkip, () => this.skip(now), "is-plain mlmo-eng-skip");
 		else if (left.some((s) => s !== now)) button(foot, T.doEngNext, () => this.onward(), "mlmo-eng-next", "arrow-right");
+	}
+
+	private paintMore(el: HTMLElement): void {
+		this.paintPattern(el.createDiv({ cls: "mlmo-eng-part is-pattern" }));
+		this.paintPhrasal(el.createDiv({ cls: "mlmo-eng-part is-phrasal" }));
 	}
 
 	private notes(el: HTMLElement, lines: string[]): void {
@@ -230,7 +273,7 @@ export class EngDesk {
 		await this.load();
 	}
 
-	// ───────────────────────── 4. 복습 ─────────────────────────
+	// ───────────────────────── 2. 복습 ─────────────────────────
 
 	private reveal(): void {
 		this.revealed = true;
@@ -313,7 +356,7 @@ export class EngDesk {
 		if (!this.closed) this.paint();
 	}
 
-	// ───────────────────────── 1. 오늘의 패턴 ─────────────────────────
+	// ───────────────────────── 더 하기: 오늘의 패턴 ─────────────────────────
 
 	private paintPattern(el: HTMLElement): void {
 		const x = this.state()!;
@@ -366,11 +409,11 @@ export class EngDesk {
 		} else status.setText(T.doEngNoAi);
 		if (!p.done) button(acts, T.doEngLearn, () => {
 			keep();
-			void this.run(() => learnCard(this.host.plugin, this.eng!.element, c, this.eng!.today)).then(() => !this.closed && this.onward());
+			void this.run(() => learnCard(this.host.plugin, this.eng!.element, c, this.eng!.today));
 		}, "is-main mlmo-eng-learn", "check").disabled = this.busy;
 	}
 
-	// ───────────────────────── 2. 구동사 한 묶음 ─────────────────────────
+	// ───────────────────────── 더 하기: 구동사 한 묶음 ─────────────────────────
 
 	private paintPhrasal(el: HTMLElement): void {
 		const x = this.state()!;
@@ -431,7 +474,7 @@ export class EngDesk {
 			}, "mlmo-eng-check");
 		if (!g.done) button(acts, T.doEngLearnAll(g.cards.length), () => {
 			keep();
-			void this.run(() => learnCards(this.host.plugin, this.eng!.element, "구동사", g.cards.map((c) => c.id), this.eng!.today)).then(() => !this.closed && this.onward());
+			void this.run(() => learnCards(this.host.plugin, this.eng!.element, "구동사", g.cards.map((c) => c.id), this.eng!.today));
 		}, "is-main mlmo-eng-learn", "check").disabled = this.busy;
 	}
 }

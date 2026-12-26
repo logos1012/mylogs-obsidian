@@ -1,27 +1,31 @@
 /**
  * 영어 스튜디오 화면 (Flywheel AGENTS 「2-2」, 설계 `12 Flywheel/99 작업실/영어 스튜디오 PRD.md`).
- *   오늘     차례가 온 복습(가리고 말하기 → 펼치기 → 알았음/몰랐음) → 새 카드 3장
+ *   첫 화면  현황판: 응원 한 줄, 오늘 할 것, 쌓인 것 (`./home.ts`)
+ *   오늘     「아침 시작」 영어와 같은 화면: 오늘의 장면 → 복습, 「더 하기」 (`../morning/do-english.ts`)
  *   물어보기 「영어로 뭐라고 해?」 → 고치기 → 카드로
  *   서고     묶음별 목록·찾기, 「오늘 새 카드로」
  *   퀴즈     무작위 문제, 아무것도 쓰지 않는다
- *   현황     서고 · 복습 중 · 졸업, 단계 분포
  */
 
-import { ItemView, Modal, Notice, Platform, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Modal, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { askAvailable, askEnglish, askNotes, type AskResult } from "./ai.ts";
-import { buildQuiz, DAILY_NEW, DAILY_REVIEW_CAP, DECKS, INTERVALS, isLibrary, minReviews, newCards, normalizeAnswer, reviewQueue, stats, type Card, type DeckName, type QuizQuestion } from "./model.ts";
-import { addAskedCard, answerCard, deckPath, learnCard, loadEnglish, unlearnCard, type EnglishData } from "./store.ts";
+import { EngDesk } from "../morning/do-english.ts";
+import { REGISTRY_FILE } from "../morning/listen-model.ts";
+import { studioDesk } from "./desk-host.ts";
+import { loadHome, paintHome, type Home } from "./home.ts";
+import { buildQuiz, DECKS, INTERVALS, isLibrary, minReviews, normalizeAnswer, type Card, type DeckName, type QuizQuestion } from "./model.ts";
+import { addAskedCard, deckPath, learnCard, loadEnglish, unlearnCard, type EnglishData } from "./store.ts";
 import { ENGLISH_CSS } from "./style.ts";
 
 export const VIEW_TYPE_ENGLISH = "mylogs-english-studio";
-type Tab = "today" | "ask" | "library" | "quiz" | "stats";
+type Tab = "home" | "today" | "ask" | "library" | "quiz";
 const TABS: [Tab, string, string][] = [
+	["home", "첫 화면", "layout-dashboard"],
 	["today", "오늘", "sun"],
 	["ask", "물어보기", "message-circle-question"],
 	["library", "서고", "library"],
 	["quiz", "퀴즈", "shuffle"],
-	["stats", "현황", "bar-chart-3"],
 ];
 const QUIZ_SIZE = 10;
 
@@ -39,8 +43,10 @@ interface QuizState {
 export class EnglishStudioView extends ItemView {
 	plugin: MyLogsPlugin;
 	private d: EnglishData | null = null;
-	private tab: Tab = "today";
-	private revealed = false;
+	private tab: Tab = "home";
+	private home: Home | null = null;
+	private desk: EngDesk | null = null;
+	private chip: HTMLElement | null = null;
 	private busy = false;
 	private ask = { korean: "", result: null as AskResult | null, english: "", notes: "", running: null as AbortController | null, error: "" };
 	private lib = { deck: "내 말" as DeckName, q: "", onlyLibrary: false };
@@ -74,29 +80,49 @@ export class EnglishStudioView extends ItemView {
 			this.app.vault.on("modify", (f) => {
 				if (!this.d || this.busy) return;
 				const paths = DECKS.map((x) => deckPath(this.d!.element, x));
-				if (!paths.includes(f.path)) return;
+				if (!paths.includes(f.path) && f.path !== `${this.d.element.folder}/${REGISTRY_FILE}`) return;
 				if (this.reloadTimer) window.clearTimeout(this.reloadTimer);
-				this.reloadTimer = window.setTimeout(() => void this.reload(false), 600);
+				this.reloadTimer = window.setTimeout(() => {
+					// the day's screen reads for itself, so a lesson that is playing goes on
+					if (this.tab === "today") void this.desk?.sync().then(() => this.reloadChip());
+					else void this.reload();
+				}, 600);
 			}),
 		);
 		this.registerDomEvent(this.containerEl, "keydown", (e) => this.onKey(e));
-		await this.reload(true);
+		await this.reload();
 	}
 
 	async onClose(): Promise<void> {
 		this.ask.running?.abort();
+		this.desk?.close();
 		this.styleEl?.remove();
 		if (this.reloadTimer) window.clearTimeout(this.reloadTimer);
 	}
 
-	private async reload(resetReveal: boolean): Promise<void> {
+	private async reload(): Promise<void> {
 		try {
 			this.d = await loadEnglish(this.plugin);
+			this.home = this.d ? await loadHome(this.plugin, this.d) : null;
 		} catch (e) {
 			new Notice(`영어 스튜디오를 읽지 못했어요: ${(e as Error).message}`);
 		}
-		if (resetReveal) this.revealed = false;
 		this.render();
+	}
+
+	private async reloadChip(): Promise<void> {
+		this.d = await loadEnglish(this.plugin);
+		this.paintChip();
+	}
+
+	private paintChip(): void {
+		const chip = this.chip;
+		const d = this.d;
+		if (!chip || !d) return;
+		const min = minReviews(d.element.fields["최소"]);
+		const reviewed = d.summary.known + d.summary.unknown;
+		chip.toggleClass("is-ok", min !== null && reviewed >= min);
+		chip.setText(min !== null ? `오늘 복습 ${reviewed}장 · 최소 ${min}장${reviewed >= min ? " ✓" : ""}` : `오늘 복습 ${reviewed}장`);
 	}
 
 	/** Run a write, then read again. Errors become a notice; nothing is retried. */
@@ -110,8 +136,7 @@ export class EnglishStudioView extends ItemView {
 		} finally {
 			this.busy = false;
 		}
-		this.revealed = false;
-		await this.reload(false);
+		await this.reload();
 	}
 
 	private render(): void {
@@ -122,22 +147,14 @@ export class EnglishStudioView extends ItemView {
 		const d = this.d;
 		const head = root.createDiv({ cls: "mle-head" });
 		head.createEl("h2", { text: "영어 스튜디오" });
-		if (d) {
-			const min = minReviews(d.element.fields["최소"]);
-			const reviewed = d.summary.known + d.summary.unknown;
-			const chip = head.createDiv({ cls: `mle-chip${min !== null && reviewed >= min ? " is-ok" : ""}` });
-			chip.setText(min !== null ? `오늘 복습 ${reviewed}장 · 최소 ${min}장${reviewed >= min ? " ✓" : ""}` : `오늘 복습 ${reviewed}장`);
-		}
+		this.chip = d ? head.createDiv({ cls: "mle-chip" }) : null;
+		this.paintChip();
 		const nav = root.createDiv({ cls: "mle-tabs" });
 		for (const [t, label, icon] of TABS) {
 			const b = nav.createEl("button", { cls: `mle-tab${this.tab === t ? " is-on" : ""}`, attr: { type: "button" } });
 			setIcon(b.createSpan({ cls: "mle-ic" }), icon);
 			b.appendText(label);
-			b.addEventListener("click", () => {
-				this.tab = t;
-				this.revealed = false;
-				this.render();
-			});
+			b.addEventListener("click", () => this.go(t));
 		}
 		const body = root.createDiv({ cls: "mle-body" });
 		if (!d) {
@@ -145,39 +162,29 @@ export class EnglishStudioView extends ItemView {
 			return;
 		}
 		if (d.missing.length) body.createDiv({ cls: "mle-warn", text: `카드 파일이 없어요: ${d.missing.map((m) => `02 산출물/${m}.md`).join(", ")}` });
-		if (this.tab === "today") this.renderToday(body, d);
+		// leaving 「오늘」 stops its sound; coming to it reads the vault again
+		void this.desk?.leave();
+		if (this.tab === "home") {
+			if (this.home) paintHome(body, d, this.home, () => this.go("today"));
+		} else if (this.tab === "today") this.renderToday(body);
 		else if (this.tab === "ask") this.renderAsk(body, d);
 		else if (this.tab === "library") this.renderLibrary(body, d);
-		else if (this.tab === "quiz") this.renderQuiz(body, d);
-		else this.renderStats(body, d);
+		else this.renderQuiz(body, d);
+	}
+
+	private go(t: Tab): void {
+		this.tab = t;
+		// the numbers of the first screen are counted when it is opened
+		if (t === "home") void this.reload();
+		else this.render();
 	}
 
 	// ── 오늘 ──
 
-	private renderToday(body: HTMLElement, d: EnglishData): void {
-		const reviewed = d.summary.known + d.summary.unknown;
-		const queue = reviewQueue(d.cards, d.today, reviewed);
-		const due = d.cards.filter((c) => c.learned && typeof c.step === "number" && c.next && c.next <= d.today).length;
-		const fresh = newCards(d.cards, d.today);
-		const bar = body.createDiv({ cls: "mle-progress" });
-		bar.createSpan({ text: `복습 남음 ${queue.length}장${due > queue.length ? ` (오늘 한도 ${DAILY_REVIEW_CAP}장, 나머지 ${due - queue.length}장은 내일)` : ""}` });
-		bar.createSpan({ text: `새 카드 ${fresh.learned.length} / ${DAILY_NEW}` });
-
-		if (queue.length) {
-			this.reviewCard(body, queue[0], d);
-			return;
-		}
-		if (reviewed > 0 || due === 0) body.createDiv({ cls: "mle-done", text: reviewed > 0 ? `오늘 복습 끝 — ${reviewed}장 (알았음 ${d.summary.known} · 몰랐음 ${d.summary.unknown})` : "오늘 차례가 온 복습 카드가 없어요." });
-		if (fresh.candidates.length) {
-			this.newCard(body, fresh.candidates[0], d, fresh.learned.length);
-			return;
-		}
-		if (fresh.learned.length) {
-			const box = body.createDiv({ cls: "mle-section" });
-			box.createEl("h3", { text: `오늘 배운 카드 ${fresh.learned.length}장` });
-			for (const c of fresh.learned) this.miniRow(box, c, d, fresh.learned);
-			box.createDiv({ cls: "mle-muted", text: "내일 첫 복습으로 돌아와요. 더 하고 싶으면 퀴즈를 풀어 보세요." });
-		}
+	private renderToday(body: HTMLElement): void {
+		this.desk ??= new EngDesk(studioDesk(this.plugin, () => void this.reloadChip()));
+		this.desk.forget();
+		this.desk.draw(body);
 	}
 
 	private deckBadge(el: HTMLElement, c: Card): void {
@@ -191,54 +198,6 @@ export class EnglishStudioView extends ItemView {
 		if (!c.notes.length) return;
 		const ul = el.createEl("ul", { cls: "mle-notes" });
 		for (const n of c.notes) ul.createEl("li", { text: n });
-	}
-
-	private reviewCard(body: HTMLElement, c: Card, d: EnglishData): void {
-		const card = body.createDiv({ cls: "mle-card" });
-		this.deckBadge(card, c);
-		card.createDiv({ cls: "mle-front", text: c.front });
-		if (!this.revealed) {
-			card.createDiv({ cls: "mle-hint", text: "영어로 소리 내 말해 본 뒤 펼쳐요." });
-			const b = card.createEl("button", { cls: "mod-cta mle-big", text: "정답 보기", attr: { type: "button" } });
-			if (!Platform.isMobile) b.appendText("  (Space)");
-			b.addEventListener("click", () => {
-				this.revealed = true;
-				this.render();
-			});
-			return;
-		}
-		card.createDiv({ cls: "mle-back", text: c.back });
-		this.notes(card, c);
-		const row = card.createDiv({ cls: "mle-answer" });
-		const no = row.createEl("button", { cls: "mle-no", attr: { type: "button" } });
-		no.setText(`몰랐음${Platform.isMobile ? "" : "  (1)"}`);
-		const yes = row.createEl("button", { cls: "mle-yes mod-cta", attr: { type: "button" } });
-		yes.setText(`알았음${Platform.isMobile ? "" : "  (2)"}`);
-		no.addEventListener("click", () => void this.answer(c, false, d));
-		yes.addEventListener("click", () => void this.answer(c, true, d));
-		const s = typeof c.step === "number" ? c.step : 0;
-		row.createDiv({ cls: "mle-muted mle-ladder", text: `알았음 → ${s >= 5 ? "졸업" : `${INTERVALS[s + 1]}일 뒤`} · 몰랐음 → ${INTERVALS[Math.max(0, s - 1)]}일 뒤` });
-	}
-
-	private async answer(c: Card, known: boolean, d: EnglishData): Promise<void> {
-		const newToday = d.cards.filter((x) => x.learned === d.today).length;
-		await this.run(async () => {
-			const r = await answerCard(this.plugin, d.element, c, known, newToday, d.today);
-			if (r.checked) new Notice(`영어 공부 오늘 수행 ✓ (복습 ${r.reviewed}장)`);
-		});
-	}
-
-	private newCard(body: HTMLElement, c: Card, d: EnglishData, done: number): void {
-		const card = body.createDiv({ cls: "mle-card is-new" });
-		card.createDiv({ cls: "mle-kicker", text: `새 카드 ${done + 1} / ${DAILY_NEW}` });
-		this.deckBadge(card, c);
-		card.createDiv({ cls: "mle-front", text: c.front });
-		card.createDiv({ cls: "mle-back", text: c.back });
-		this.notes(card, c);
-		const row = card.createDiv({ cls: "mle-answer" });
-		const b = row.createEl("button", { cls: "mod-cta mle-big", text: "익혔어요 — 복습에 넣기", attr: { type: "button" } });
-		b.addEventListener("click", () => void this.run(() => learnCard(this.plugin, d.element, c, d.today)));
-		row.createDiv({ cls: "mle-muted", text: "넣으면 내일 첫 복습으로 돌아와요. 다른 카드는 「서고」에서 골라 「오늘 새 카드로」." });
 	}
 
 	/** One row of a card list. Clicking the text opens the card as a popup (←/→ walk through `list`). */
@@ -272,19 +231,9 @@ export class EnglishStudioView extends ItemView {
 	}
 
 	private onKey(e: KeyboardEvent): void {
-		if (this.tab !== "today" || !this.d || this.busy) return;
-		if ((e.target as HTMLElement)?.closest("input, textarea")) return;
-		const reviewed = this.d.summary.known + this.d.summary.unknown;
-		const top = reviewQueue(this.d.cards, this.d.today, reviewed)[0];
-		if (!top) return;
-		if (e.key === " " && !this.revealed) {
-			e.preventDefault();
-			this.revealed = true;
-			this.render();
-		} else if (this.revealed && (e.key === "1" || e.key === "2")) {
-			e.preventDefault();
-			void this.answer(top, e.key === "2", this.d);
-		}
+		if (this.tab !== "today" || !this.desk) return;
+		if ((e.target as HTMLElement)?.closest("input, textarea, select")) return;
+		if (this.desk.key(e)) e.preventDefault();
 	}
 
 	// ── 물어보기 ──
@@ -350,7 +299,7 @@ export class EnglishStudioView extends ItemView {
 		this.ask.error = "";
 		this.render();
 		try {
-			const patterns = d.cards.filter((c) => c.deck === "패턴");
+			const patterns = d.cards.filter((c) => c.deck === "내 패턴" || c.deck === "패턴");
 			const r = await askEnglish(this.plugin, korean, patterns, ctl.signal);
 			const pat = r.pattern ? patterns.find((p) => p.id === r.pattern)?.back : undefined;
 			this.ask.result = r;
@@ -530,36 +479,6 @@ export class EnglishStudioView extends ItemView {
 		q.lastRight = right;
 		if (right) q.right++;
 		this.render();
-	}
-
-	// ── 현황 ──
-
-	private renderStats(body: HTMLElement, d: EnglishData): void {
-		const s = stats(d.cards, d.today);
-		const grid = body.createDiv({ cls: "mle-stats" });
-		for (const [label, n] of [["서고", s.library], ["복습 중", s.studying], ["졸업", s.graduated], ["오늘 차례", s.due]] as [string, number][]) {
-			const t = grid.createDiv({ cls: "mle-stat" });
-			t.createDiv({ cls: "mle-stat-n", text: String(n) });
-			t.createDiv({ cls: "mle-stat-l", text: label });
-		}
-		const ladder = body.createDiv({ cls: "mle-section" });
-		ladder.createEl("h3", { text: "단계 (다음 복습까지)" });
-		const max = Math.max(1, ...s.byStep);
-		s.byStep.forEach((n, i) => {
-			const r = ladder.createDiv({ cls: "mle-bar-row" });
-			r.createSpan({ cls: "mle-bar-l", text: `${i + 1}단계 · ${INTERVALS[i]}일` });
-			const b = r.createDiv({ cls: "mle-bar" });
-			b.createDiv({ cls: "mle-bar-fill" }).style.width = `${(n / max) * 100}%`;
-			r.createSpan({ cls: "mle-bar-n", text: String(n) });
-		});
-		const decks = body.createDiv({ cls: "mle-section" });
-		decks.createEl("h3", { text: "묶음" });
-		for (const deck of DECKS) {
-			const cs = d.cards.filter((c) => c.deck === deck);
-			const x = stats(cs, d.today);
-			decks.createDiv({ cls: "mle-row-back", text: `${deck} — ${cs.length}장 · 서고 ${x.library} · 복습 중 ${x.studying} · 졸업 ${x.graduated}` });
-		}
-		body.createDiv({ cls: "mle-muted", text: "알았음이면 한 단계 위로, 몰랐음이면 한 단계 아래로. 6단계(60일)에서 알았음이면 졸업." });
 	}
 }
 

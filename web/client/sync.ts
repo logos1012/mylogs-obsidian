@@ -117,7 +117,9 @@ function dropOld(box: Box | null, date: string): void {
 	}
 }
 
-/** What was chosen on the phone and is to be remembered (the book, the lessons heard). */
-export function changedPrefs(was: Required<Prefs>, now: Required<Prefs>): Prefs {
-	return Object.fromEntries((["readTitle", "readBook", "askWiki", "heard"] as const).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k])).map((k) => [k, now[k]]));
+type Kept = Omit<Required<Prefs>, "heard">;
+/** What was chosen on the phone and is to be remembered (the book, the wiki). */
+// finished lessons are written on their lines in 「듣기 목록」, not kept as a choice (`heard::`)
+export function changedPrefs(was: Kept, now: Kept): Prefs {
+	return Object.fromEntries((["readTitle", "readBook", "askWiki"] as const).filter((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k])).map((k) => [k, now[k]]));
 }

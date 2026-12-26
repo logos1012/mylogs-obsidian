@@ -1,6 +1,7 @@
 /** 「아침 시작」의 모양. Put in when the screen opens, taken out when it closes (`./overlay.ts`). */
 
 import { SANS, SERIF } from "../book/style.ts";
+import { SCENE_CSS } from "../english/scene-style.ts";
 import { NEWS_CSS } from "./style-news.ts";
 
 export const MORNING_CSS = `
@@ -186,6 +187,12 @@ export const MORNING_CSS = `
 .mlmo-read-m { margin-left: 6px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--line); color: var(--cream-2); font-size: 15.5px; font-variant-numeric: tabular-nums; }
 .mlmo-read-m.is-done { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }
 .mlmo input[type="text"]:disabled { opacity: .75; }
+.mlmo { --mlsc-line: var(--line); --mlsc-soft: rgba(0, 0, 0, .22); --mlsc-muted: var(--cream-2); --mlsc-accent: var(--honey); }
+.mlmo .mlsc-row button.mlmo-btn.mlsc-tick { min-height: 38px; padding: 6px 14px; font-size: 14.5px; border-radius: 20px; }
+.mlmo button.mlmo-btn.mlsc-tick.is-done { border-color: transparent; background: none; color: var(--cream-2); cursor: default; }
+.mlmo .mlsc-row button.mlsc-ex { background: transparent; }
+.mlmo-eng-part + .mlmo-eng-part { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); }
+${SCENE_CSS}
 .mlmo-eng-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .mlmo .mlmo-eng-tabs button.mlmo-btn { min-height: 38px; padding: 6px 15px; font-size: 15px; border-radius: 20px; }
 .mlmo .mlmo-eng-tabs button.mlmo-btn.is-on { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }

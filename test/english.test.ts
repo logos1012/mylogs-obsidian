@@ -8,7 +8,7 @@ import {
 	cardLines,
 	insertIntoMine,
 	minReviews,
-	newCards,
+	learnedOn,
 	nextCardId,
 	normalizeAnswer,
 	parseDeck,
@@ -103,16 +103,10 @@ test("reviewQueue: 차례가 온 카드만, 오래 밀린 순, 하루 30장에�
 	assert.equal(reviewQueue(all(), TODAY, 30).length, 0);
 });
 
-test("newCards: 오늘 배운 카드가 먼저 자리를 채우고, 남은 자리는 서고에서 내 말 → 패턴 → 구동사 돌아가며", () => {
-	const r = newCards(all(), TODAY);
-	assert.equal(r.learned.length, 0);
-	assert.deepEqual(r.candidates.map((c) => c.id), ["E-20260101-1", "E-20260101-20", "E-20260101-10"]);
-	const learnedToday = all().map((c) => (c.id === "E-20260105-1" ? { ...c, learned: TODAY } : c));
-	const r2 = newCards(learnedToday, TODAY);
-	assert.equal(r2.learned.length, 1);
-	assert.equal(r2.candidates.length, 2);
-	const three = all().map((c, i) => (i < 3 ? { ...c, learned: TODAY } : c));
-	assert.equal(newCards(three, TODAY).candidates.length, 0);
+test("오늘 배운 카드: 하루 몫은 없고, 오늘 배운 것만 센다", () => {
+	assert.equal(learnedOn(all(), TODAY).length, 0);
+	const some = all().map((c, i) => (i < 5 ? { ...c, learned: TODAY } : c));
+	assert.equal(learnedOn(some, TODAY).length, 5);
 });
 
 test("setFields / updateCardText: 앞면은 그대로, 칸 순서 card·learned·step·next·from", () => {
