@@ -11,8 +11,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { refuse, SAFE_HEADERS, type Who } from "../../web/server/auth.ts";
 import type { Card, State } from "../shared/api.ts";
-import { bodyOf, count, isEmpty, NO_TITLE, readNote, viewOf } from "../shared/outline.ts";
-import { Changed, Folder, revOf } from "./folder.ts";
+import { bodyOf, count, isEmpty, linkOf, NO_TITLE, readNote, viewOf } from "../shared/outline.ts";
+import { Changed, Folder, goesOn, revOf } from "./folder.ts";
 import { before, loadVersions, saveVersions, saw } from "./history.ts";
 import { type Hide, Studio } from "./picture.ts";
 import { Watch } from "./watch.ts";
@@ -41,7 +41,7 @@ const config = JSON.parse(readFileSync(process.env.NOTE_LIVE_CONFIG ?? join(here
 if (!config.owner || !config.origin || !config.folder || !config.port) throw new Error("config.json: owner, origin, folder, port are needed");
 await mkdir(config.data, { recursive: true, mode: 0o700 });
 
-const folder = new Folder(config.folder);
+const folder = new Folder(config.folder, config.data);
 const historyFile = join(config.data, "history.json");
 let versions = await loadVersions(historyFile);
 
@@ -54,6 +54,7 @@ const watch = new Watch(folder, async (text) => {
 			await saveVersions(historyFile, v).catch(() => console.error("history not saved"));
 		}
 	}
+	if (text?.trim() && isEmpty(text) && linkOf(text)) await folder.untie().catch(() => undefined);
 	const s = `event: state\ndata: ${JSON.stringify(state())}\n\n`;
 	for (const l of lines) l.write(s);
 });
@@ -153,8 +154,8 @@ async function home(): Promise<Card[]> {
 		}),
 	);
 	for (const r of read) {
-		// the running note, kept just as it is, is not shown twice
-		if (!r || bodyOf(r.said.text) === bodyOf(now)) continue;
+		// one note, one card: not the file the running note goes on from, nor one with the same words
+		if (!r || bodyOf(r.said.text) === bodyOf(now) || goesOn(now, r.k.name, r.said.text)) continue;
 		const m = /^(\d{4}-\d{2}-\d{2}) (.*)$/.exec(r.k.title);
 		out.push({ ...card(r.k.name, m?.[1] ?? "", r.said), title: r.said.title || (m?.[2] ?? r.k.title) });
 	}
@@ -185,9 +186,9 @@ const posts: Record<string, (b: Record<string, unknown>) => Promise<object>> = {
 	},
 	"/api/keep": async (b) => {
 		// a text of the phone's own (what it could not put into the note), or the note
-		const text = b.text === undefined ? await folder.now() : word(b.text, MOST);
-		if (isEmpty(text)) throw new Answer(400, { error: "empty" });
-		return seen({ kept: await folder.keep(text) });
+		const kept = b.text === undefined ? await folder.keep() : await folder.aside(word(b.text, MOST));
+		if (!kept) throw new Answer(400, { error: "empty" });
+		return seen({ kept });
 	},
 	"/api/picture": async (b) => {
 		await watch.look();

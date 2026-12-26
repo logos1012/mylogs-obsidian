@@ -286,7 +286,7 @@ function openMenu(): void {
 		});
 		s.box.append(b);
 	};
-	add("보관", "지금 모습을 목록에 한 장 남겨요", async () => {
+	add("보관", "홈의 이 노트에 지금 모습을 저장해요", async () => {
 		try {
 			await post("/api/keep", {});
 			toast("보관했어요");

@@ -177,6 +177,42 @@ export const dayOf = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-$
 export const stampOf = (d: Date) => `${dayOf(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
 export const setView = (text: string, view: View): string => setKey(text, VIEW_KEY, "view", view);
 export const touch = (text: string, now: Date): string => setKey(text, /^\s*updated\s*:/, "updated", stampOf(now));
+/**
+ * `kept: 2026-01-05 제목.md | 1a2b3c…` in the block at the top: the file in 보관 that the running note goes on
+ * from, and the mark of the words that were in that file then.
+ */
+export interface Link {
+	name: string;
+	mark: string;
+}
+const LINK_KEY = /^\s*kept\s*:\s*(.*)$/;
+export function linkOf(text: string | null): Link | null {
+	const v = headOf(split(text ?? "")).keys.map((k) => LINK_KEY.exec(k)?.[1]).find((x) => x !== undefined);
+	const m = /^(.+\.md)\s*\|\s*([0-9a-f]{16})\s*$/.exec(v ?? "");
+	return m ? { name: m[1].trim(), mark: m[2] } : null;
+}
+export function setLink(text: string, link: Link | null): string {
+	if (link) return setKey(text, LINK_KEY, "kept", `${link.name} | ${link.mark}`);
+	const lines = split(text);
+	const head = headOf(lines);
+	if (!head.keys.some((k) => LINK_KEY.test(k))) return text;
+	return ["---", ...head.keys.filter((k) => !LINK_KEY.test(k)), "---", ...lines.slice(head.from)].join("\n");
+}
+/** Two texts are the same note, now and before: the same title, or enough of the same thoughts under another one. */
+export function sameNote(a: string, b: string): boolean {
+	const [x, y] = [readNote(a), readNote(b)];
+	if (x.title === y.title && x.title !== NO_TITLE) return true;
+	const words = (n: Note): Set<string> => {
+		const out = new Set(n.said);
+		const walk = (l: readonly Item[]): void => l.forEach((i) => (out.add(i.text), walk(i.children)));
+		walk(n.items);
+		return out;
+	};
+	const [p, q] = [words(x), words(y)];
+	const both = [...p].filter((w) => q.has(w)).length;
+	return both > 0 && both * 3 >= Math.min(p.size, q.size);
+}
+
 /** An older body under the block that is there now: going back does not turn the view. */
 export function withBody(text: string, body: string, now: Date): string {
 	const lines = split(setView(text, readNote(text).view));

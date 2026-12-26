@@ -202,9 +202,9 @@ test("홈: 지금 노트와 보관한 노트가 카드로, 똑같은 사본은 �
 	await until(async () => (await state()).text!.includes("홈 시험"));
 	const before = await cards();
 	assert.deepEqual({ ...before[0] }, { name: "", day: "2026-01-05", title: "홈 시험", branches: ["가", "다"], count: 3, picture: null });
+	const text = file();
 	await post("/api/keep", {});
 	assert.equal((await cards()).length, before.length);
-	const text = file();
 	assert.equal((await post("/api/new", { title: "" })).status, 200);
 	const next = await cards();
 	assert.equal(next.length, before.length + 1);
@@ -213,4 +213,97 @@ test("홈: 지금 노트와 보관한 노트가 카드로, 똑같은 사본은 �
 	assert.equal(readFileSync(join(folder, "보관", old.name), "utf8"), text);
 	assert.equal((await get(`/api/picture?name=${encodeURIComponent("없는.md")}`)).status, 404);
 	assert.equal((await get("/api/home", {})).status, 403);
+});
+
+test("노트 하나는 언제나 하나: 열고 고치고 보관하기를 되풀이해도", async () => {
+	const kept = join(folder, "보관");
+	const names = () => readdirSync(kept).filter((n) => n.includes("한 벌")).map((n) => n.normalize("NFC"));
+	const body = (n: string) => readFileSync(join(kept, n), "utf8");
+	const cards = async () => ((await (await get("/api/home")).json()) as { cards: import("../shared/api.ts").Card[] }).cards.filter((c) => /한 벌/.test(c.title));
+	const put = async (t: string) => {
+		writeFileSync(NOW, t);
+		await until(async () => (await state()).text === t);
+	};
+	await post("/api/new", { title: "한 벌" });
+	await put(`${file()}- 처음\n`);
+	assert.equal((await post("/api/new", { title: "" })).status, 200);
+	const [name] = names();
+	assert.doesNotMatch(body(name), /kept:/);
+	const spares = () => (existsSync(join(dir, "data/kept-before")) ? readdirSync(join(dir, "data/kept-before")).length : 0);
+	const had = spares();
+	// by the screen and by the command, in turn; the file is changed by hand, by the page, by `note write`
+	for (let i = 1; i <= 4; i++) {
+		if (i % 2) await post("/api/open", { name });
+		else note(["open", name]);
+		assert.match(file(), /^kept: /m);
+		if (i === 1) await put(`${file()}- 고침 ${i}\n`);
+		else if (i === 3) assert.equal((await post("/api/write", { text: `${file()}- 고침 ${i}\n`, base: (await state()).rev })).status, 200);
+		// the line left out of the whole text
+		else note(["write"], `${file().replace(/^kept:.*\n/m, "")}- 고침 ${i}\n`);
+		await until(async () => (await state()).text === file());
+		assert.equal((await cards()).length, 1, "고치는 동안에도 카드 한 장");
+		if (i % 2) await post("/api/keep", {});
+		else note(["keep"]);
+		await put(`${file()}- 보관 뒤 ${i}\n`);
+		if (i % 2) note(["new"]);
+		else await post("/api/new", { title: "" });
+		await until(async () => (await state()).text === file());
+		assert.deepEqual(names(), [name]);
+		assert.equal((await cards()).length, 1);
+		assert.match(body(name), new RegExp(`- 처음\\n[\\s\\S]*- 고침 ${i}\\n- 보관 뒤 ${i}\\n$`));
+	}
+	assert.equal(spares(), had + 8, "덮어쓰기 전 글이 볼트 밖에 남는다");
+
+	// another title: still the same note
+	await post("/api/open", { name });
+	await put(file().replace("# 한 벌", "# 한 벌 새 제목"));
+	note(["keep"]);
+	assert.deepEqual(names(), [name]);
+	// opened again while it is the running one: the newest words stay
+	await put(`${file()}- 맨 끝\n`);
+	note(["open", name]);
+	assert.match(file(), /- 맨 끝/);
+
+	// the kept file was changed elsewhere meanwhile: both stay
+	writeFileSync(join(kept, name), "# 한 벌\n- 옵시디언에서\n");
+	await put(`${file()}- 여기서\n`);
+	note(["new"]);
+	assert.equal(names().length, 2);
+	assert.match(body(name), /옵시디언에서/);
+	assert.match(body(names().find((n) => n !== name)!), /- 여기서/);
+
+	// only the title is the same: another note, another file
+	note(["new", "한", "벌"]);
+	await put(`${file()}- 전혀 다른 글\n`);
+	note(["new"]);
+	assert.equal(names().length, 3);
+	assert.match(body(name), /옵시디언에서/);
+
+	// emptied by hand with the line left in, then another note with the same title
+	await post("/api/open", { name });
+	await put(file().replace(/# [\s\S]*$/, "# 새 생각\n")).catch(() => undefined);
+	await until(() => !/^kept:/m.test(file()));
+	await put(`${file().replace("새 생각", "한 벌")}- 또 다른 글\n`);
+	note(["new"]);
+	assert.equal(names().length, 4);
+	assert.match(body(name), /옵시디언에서/);
+
+	// back over the opening of another note: the words go to their own file
+	await put("# 되돌림 한 벌\n- 하나\n");
+	await post("/api/open", { name });
+	await until(async () => /옵시디언에서/.test((await state()).text ?? ""));
+	note(["undo"]);
+	await until(async () => /되돌림 한 벌/.test((await state()).text ?? ""));
+	await put(`${file()}- 둘\n`);
+	note(["new"]);
+	assert.equal(names().length, 5);
+	assert.match(body(name), /옵시디언에서/);
+	assert.match(body(names().find((n) => n.includes("되돌림"))!), /- 하나\n- 둘\n$/);
+
+	// what the phone could not put in never goes over a file
+	const n = readdirSync(kept).length;
+	await post("/api/open", { name });
+	await post("/api/keep", { text: file().replace("옵시디언에서", "휴대폰의 글") });
+	assert.equal(readdirSync(kept).length, n + 1);
+	assert.match(body(name), /옵시디언에서/);
 });
