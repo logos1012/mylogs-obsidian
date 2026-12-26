@@ -15,7 +15,7 @@ import { findByName } from "../name-match.ts";
 import { mountAppNav } from "../ui/nav.ts";
 import { drawCover, TONES } from "./cover.ts";
 import { bookKey, bookTone, booksOfYear, collectBooks, finishedOn, lastDate, ofTheDay, pagesOfEntry, piles, reachedPage, type ReadBook, readingNow, type YearBook, yearsOf } from "./model.ts";
-import { loadNotes, loadReadLines, markFinished, moveFinished, NO_ELEMENT, type ReadElement } from "./store.ts";
+import { createFinished, loadNotes, loadReadLines, markFinished, moveFinished, NO_ELEMENT, type ReadElement } from "./store.ts";
 import { BookPickModal } from "./pick-modal.ts";
 import { ReadWriteModal } from "./write-modal.ts";
 
@@ -141,7 +141,15 @@ export class ReadingView extends ItemView {
 	private async finish(b: ReadBook, date: string): Promise<void> {
 		const s = this.plugin.settings.morning;
 		try {
-			const noted = await markFinished(this.app, this.element, b.key, date);
+			let noted = await markFinished(this.app, this.element, b.key, date);
+			// nothing read and no note: only a note can keep it on the shelf once it is not the one named
+			if (date && !noted && !b.entries.length) {
+				noted = await createFinished(this.app, this.element, b.title, date, b.info);
+				if (!noted) {
+					new Notice(T.finishNoNote, 10000);
+					return void (await this.refresh());
+				}
+			}
 			const kept = { ...s.readFinished };
 			if (date && !noted) kept[b.key] = date;
 			else delete kept[b.key];
@@ -313,8 +321,7 @@ export class ReadingView extends ItemView {
 			end.createSpan({ cls: "mlrd-finished", text: T.finishedAt(day(done).format("YYYY. M. D.")) });
 			// reached by its pages alone: there is no mark to take back
 			if (b.finished) this.finishButton(end, b, T.finishUndo, "rotate-ccw", "", "is-plain");
-		} else if (b.path || b.entries.length) {
-			// a title with nothing read and no note would have nothing to stay on the shelf by
+		} else {
 			this.finishButton(end, b, T.finishBook, "check", moment().format("YYYY-MM-DD"));
 		}
 
