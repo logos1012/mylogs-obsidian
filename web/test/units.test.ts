@@ -55,8 +55,8 @@ test("차례가 어긋나면 합쳐서 다시 보낸다", async () => {
 	s.stop();
 });
 test("바뀐 고른 것만 보낸다", () => {
-	const a = { readTitle: "a", readBook: null, askWiki: "", heard: ["1"] };
-	assert.deepEqual(changedPrefs(a, { ...a, heard: ["1", "2"] }), { heard: ["1", "2"] });
+	const a = { readTitle: "a", readBook: null, askWiki: "" };
+	assert.deepEqual(changedPrefs(a, { ...a, askWiki: "w" }), { askWiki: "w" });
 	assert.deepEqual(changedPrefs(a, { ...a }), {});
 });
 

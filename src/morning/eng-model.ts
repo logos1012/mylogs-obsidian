@@ -1,25 +1,27 @@
 /**
- * 「아침 시작」 영어: the parts of the step and what counts as each being done.
+ * 「아침 시작」 영어 (and the 영어 스튜디오's 「오늘」): the parts and what counts as each being done.
  *
- *   오늘의 패턴 → 구동사 한 묶음 → 듣기 → 복습
+ *   오늘의 장면 → 복습          (and 「더 하기」: 오늘의 패턴 · 구동사 한 묶음, never asked for)
  *
- * What is new today comes first. 복습 is last, and is there only on a day with a card to review.
- * A new part is one more entry in `STAGES` and one painter in `./do-english.ts`.
+ * The scene is what is new today (`../english/today.ts`). 복습 is there only on a day with a card to
+ * review. A new part is one more entry in `STAGES` and one painter in `./do-english.ts`.
  * Pure module (no Obsidian imports).
  */
 
 import { phrasalGroup, type PhrasalGroup } from "../english/group.ts";
 import { DAILY_REVIEW_CAP, isLibrary, reviewQueue, type Card } from "../english/model.ts";
+import { askedCards, sceneDone } from "../english/today.ts";
 import type { Lesson } from "./listen-model.ts";
 import type { EngDay } from "./model.ts";
 
-export const STAGES = ["pattern", "phrasal", "listen", "review"] as const;
+export const STAGES = ["scene", "review", "more"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** Reviews the morning asks for; the rest wait in the 영어 스튜디오 (or 「더 하기」). */
 export const MORNING_REVIEWS = 10;
 export const MORE_REVIEWS = 10;
-export const PATTERN_DECK = "패턴";
+/** 오늘의 패턴 takes the user's own patterns first. */
+export const PATTERN_DECKS = ["내 패턴", "패턴"] as const;
 
 /** Today's reviews left in this step. `reviewedToday`: as the 영어 스튜디오 counts them (its cap holds too). */
 export function morningQueue(cards: Card[], today: string, reviewedToday: number, e: EngDay | undefined): Card[] {
@@ -29,12 +31,12 @@ export function morningQueue(cards: Card[], today: string, reviewedToday: number
 /** Due today beyond the morning's share. */
 export const reviewsBeyond = (cards: Card[], today: string, reviewedToday: number, e: EngDay | undefined) => reviewQueue(cards, today, reviewedToday, DAILY_REVIEW_CAP).length - morningQueue(cards, today, reviewedToday, e).length;
 
-/** 오늘의 패턴: the one studied today, else the next of the 서고 (top of the file first). */
+/** 오늘의 패턴: the one studied today, else the next of the 서고 (내 패턴 first, top of the file first). */
 export function patternOfDay(cards: Card[], today: string): { card: Card; done: boolean } | null {
-	const deck = cards.filter((c) => c.deck === PATTERN_DECK).sort((a, b) => a.line - b.line);
-	const learned = deck.find((c) => c.learned === today);
+	const decks = PATTERN_DECKS.map((name) => cards.filter((c) => c.deck === name).sort((a, b) => a.line - b.line));
+	const learned = decks.flat().find((c) => c.learned === today);
 	if (learned) return { card: learned, done: true };
-	const next = deck.find(isLibrary);
+	const next = decks.flat().find(isLibrary);
 	return next ? { card: next, done: false } : null;
 }
 
@@ -53,21 +55,19 @@ export interface EngState {
 	cards: Card[];
 	today: string;
 	reviewedToday: number;
-	/** 듣기: the lessons there are, in the order they are heard, and the ones heard (YouTube ids). */
+	/** 듣기: the lessons there are, in the order they are heard. */
 	lessons: readonly Lesson[];
-	heard: readonly string[];
 }
 
-/** Whether the part did what it is for today. */
+/** Whether the part did what it is for today. 「더 하기」 asks for nothing. */
 export function stageDone(s: Stage, x: EngState, e: EngDay | undefined): boolean {
 	if (s === "review") return !morningQueue(x.cards, x.today, x.reviewedToday, e).length;
-	if (s === "pattern") return patternOfDay(x.cards, x.today)?.done ?? true;
-	if (s === "phrasal") return groupOfDay(x)?.done ?? true;
-	// no lesson to hear is nothing left to do, not a day missed
-	return !!e?.heard || x.lessons.every((l) => x.heard.includes(l.id));
+	if (s === "more") return true;
+	// with no lesson at all, what was sent in is the whole of it
+	return !!e?.heard || (x.lessons.length ? sceneDone(x.lessons, x.today) : askedCards(x.cards, x.today).every((c) => !isLibrary(c)));
 }
 export const stageSkipped = (s: Stage, e: EngDay | undefined) => !!e?.skip?.includes(s);
-/** The parts there are today: 복습 only when a card is waiting here, or one was reviewed here. */
-export const stagesOf = (x: EngState, e: EngDay | undefined): Stage[] => STAGES.filter((s) => s !== "review" || !!e?.reviewed || morningQueue(x.cards, x.today, x.reviewedToday, e).length > 0);
+/** The parts that count today: 복습 only when a card is waiting here, or one was reviewed here. */
+export const stagesOf = (x: EngState, e: EngDay | undefined): Stage[] => STAGES.filter((s) => s !== "more" && (s !== "review" || !!e?.reviewed || morningQueue(x.cards, x.today, x.reviewedToday, e).length > 0));
 export const stagesLeft = (x: EngState, e: EngDay | undefined): Stage[] => stagesOf(x, e).filter((s) => !stageDone(s, x, e) && !stageSkipped(s, e));
 export const groupOfDay = (x: Pick<EngState, "cards" | "today">): PhrasalGroup | null => phrasalGroup(x.cards, x.today);

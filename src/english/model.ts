@@ -1,17 +1,18 @@
 /**
  * 영어 스튜디오 (F-10 영어 공부, `workspace: english`, Flywheel AGENTS 「2-2」) — pure parts:
- * card decks, the review ladder (1·3·7·14·30·60일), today's queue, new cards, the quiz.
+ * card decks, the review ladder (1·3·7·14·30·60일), today's queue, the quiz.
  *
  * A card is one top-level list line with `(card:: id)`; the first indented line under it is the back
  * (English), the rest are notes. No `learned` = 서고 (not studied yet).
  */
 
-export const DECKS = ["내 말", "패턴", "구동사"] as const;
+export const DECKS = ["내 말", "내 패턴", "패턴", "구동사"] as const;
 export type DeckName = (typeof DECKS)[number];
 /** Days to the next review, by step (0…5). Passing step 5 = 졸업. */
 export const INTERVALS = [1, 3, 7, 14, 30, 60];
 export const GRADUATED = "졸업";
-export const DAILY_NEW = 3;
+/** Made by the Mac from what was sent in; a vault without it is not missing anything. */
+export const OPTIONAL_DECKS: readonly string[] = ["내 패턴"];
 export const DAILY_REVIEW_CAP = 30;
 export const OUTPUT_DIR = "02 산출물";
 
@@ -137,23 +138,8 @@ export function reviewQueue(cards: Card[], today: string, reviewedToday: number,
 		.slice(0, Math.max(0, cap - reviewedToday));
 }
 
-/**
- * Today's new cards: the ones already learned today (asked cards first) and, while slots are left,
- * 서고 cards taken in turn from 내 말 → 패턴 → 구동사 (each from the top of its file).
- */
-export function newCards(cards: Card[], today: string, n = DAILY_NEW): { learned: Card[]; candidates: Card[] } {
-	const learned = cards.filter((c) => c.learned === today);
-	const slots = Math.max(0, n - learned.length);
-	const queues = DECKS.map((d) => cards.filter((c) => c.deck === d && isLibrary(c)).sort((a, b) => a.line - b.line));
-	const candidates: Card[] = [];
-	for (let round = 0; candidates.length < slots && queues.some((q) => q.length > round); round++) {
-		for (const q of queues) {
-			if (candidates.length >= slots) break;
-			if (q[round]) candidates.push(q[round]);
-		}
-	}
-	return { learned, candidates };
-}
+/** Cards studied on `today` (「익혔어요」, a card asked for, 「오늘 새 카드로」). */
+export const learnedOn = (cards: Card[], today: string) => cards.filter((c) => c.learned === today);
 
 export function stats(cards: Card[], today: string): { library: number; studying: number; graduated: number; due: number; byStep: number[] } {
 	const byStep = INTERVALS.map(() => 0);

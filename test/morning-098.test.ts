@@ -4,7 +4,7 @@ import { upsertSummary } from "../src/english/model.ts";
 import { bookFar, bookInfo, googleUrl, infoLine, infoOfNote, openLibraryUrl, parseGoogle, parseOpenLibrary, pickIsbn, withBookInfo } from "../src/morning/book-info.ts";
 import { entryLines, hasNote, passages, READ_PREFIX, readingElement, readRecordLine, withEntry } from "../src/morning/do-model.ts";
 import { floatMsg } from "../src/morning/float-page.ts";
-import { cardNotes, lessonBefore, lessonOfDay, linkState, nextRepeat, nudged, parseLesson, parseRegistry, registrySkeleton, sentenceAt, sentenceLine, spanOf, videoId, withQueued, withSentence } from "../src/morning/listen-model.ts";
+import { cardNotes, lessonBefore, lessonOfDay, linkState, nextRepeat, nudged, parseLesson, parseRegistry, registrySkeleton, withHeard, sentenceAt, sentenceLine, spanOf, videoId, withQueued, withSentence } from "../src/morning/listen-model.ts";
 import { mergeMorning, stepProgress } from "../src/morning/model.ts";
 
 const TODAY = "2026-12-25";
@@ -141,17 +141,32 @@ test("듣기 목록: the lessons in order, the links waiting, and what giving a 
 	assert.equal(parseRegistry(withQueued(REG.replace(/\n/g, "\r\n"), "zzzzzzzzzzz")).queue.length, 3);
 });
 
-test("the lesson of the day: the next one not heard, the same all day, and the one before once more", () => {
+test("the lesson of the day: the next one not finished, the same all day, and the one before once more", () => {
 	const L = parseRegistry(REG).lessons;
-	assert.equal(lessonOfDay(L, [], undefined)!.id, ID);
-	assert.equal(lessonOfDay(L, [ID], undefined)!.id, "bbbbbbbbbbb");
-	assert.equal(lessonOfDay(L, [ID], ID)!.id, ID, "오늘 들은 것은 오늘 내내 오늘 것");
-	assert.equal(lessonOfDay(L, [], "zzzzzzzzzzz")!.id, ID, "목록에서 지운 것은 다음 것으로");
-	assert.equal(lessonOfDay(L, L.map((l) => l.id), undefined), null);
-	assert.equal(lessonOfDay([], [], undefined), null);
-	assert.equal(lessonBefore(L, [ID, "bbbbbbbbbbb"], L[1])!.id, ID);
-	assert.equal(lessonBefore(L, [ID], L[0]), null);
-	assert.equal(lessonBefore(L, ["zzzzzzzzzzz"], L[0]), null);
+	const day = (ids: string[], on = "2026-12-20") => L.map((l) => (ids.includes(l.id) ? { ...l, heard: on } : l));
+	assert.equal(lessonOfDay(L, TODAY)!.id, ID);
+	assert.equal(lessonOfDay(day([ID]), TODAY)!.id, "bbbbbbbbbbb", "끝낸 다음 날은 다음 교재");
+	assert.equal(lessonOfDay(day([ID], TODAY), TODAY)!.id, ID, "오늘 끝낸 것은 오늘 내내 오늘 것");
+	assert.equal(lessonOfDay(day([ID]), TODAY, ID)!.id, ID, "고른 것");
+	assert.equal(lessonOfDay(L, TODAY, "zzzzzzzzzzz")!.id, ID, "목록에서 지운 것은 다음 것으로");
+	assert.equal(lessonOfDay(day([ID, "bbbbbbbbbbb"]), TODAY), null);
+	assert.equal(lessonOfDay([], TODAY), null);
+	const two = day([ID, "bbbbbbbbbbb"]);
+	assert.equal(lessonBefore(two, two[1])!.id, ID);
+	assert.equal(lessonBefore(day([ID]), day([ID])[0]), null);
+	assert.equal(lessonBefore(L, L[0]), null);
+});
+
+test("듣기 목록의 (heard::): the line keeps the rest, the first day stays", () => {
+	const marked = withHeard(REG, ID, "2026-12-26");
+	assert.ok(marked.includes(`(state:: ready) (heard:: 2026-12-26) [[12 Flywheel/영어 공부/02 산출물/듣기/Gal Pal, Rachel Green (${ID})|교재]]`));
+	assert.equal(marked.replace(" (heard:: 2026-12-26)", ""), REG, "다른 것은 한 글자도 바뀌지 않는다");
+	assert.deepEqual(parseRegistry(marked).lessons.map((l) => l.heard), ["2026-12-26", ""]);
+	assert.equal(withHeard(marked, ID, "2027-01-01"), marked);
+	assert.equal(withHeard(REG, "zzzzzzzzzzz", "2026-12-26"), REG);
+	assert.equal(withHeard(REG, ID, "내일"), REG);
+	const crlf = withHeard(REG.replace(/\n/g, "\r\n"), "bbbbbbbbbbb", "2026-12-26");
+	assert.ok(crlf.includes("(heard:: 2026-12-26) [[듣기/Second (bbbbbbbbbbb)|교재]]\r\n"));
 });
 
 // ───────────────────────── 듣기: 교재 노트 ─────────────────────────

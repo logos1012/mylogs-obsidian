@@ -4,7 +4,8 @@
  * the clip's sentences, when each begins and ends, what it means and how it is said.
  *
  *   목록   `{영어 요소}/99 작업실/듣기 목록.md`: 「넣을 링크」 (links waiting for the Mac) and 「교재」
- *          (one line a lesson, in the order they are heard). A video is known by its id.
+ *          (one line a lesson, in the order they are heard). A video is known by its id. A finished
+ *          lesson's line has `(heard:: YYYY-MM-DD)`, so the web app and the Mac know it too.
  *   교재   `{영어 요소}/02 산출물/듣기/{제목} ({id}).md`
  *
  * Pure module (no Obsidian imports).
@@ -32,6 +33,8 @@ export interface Lesson {
 	added: string;
 	/** Vault path of the lesson's note, "" when the line has no link to it. */
 	note: string;
+	/** The day the lesson was finished (`(heard:: …)` on its line), "" while it was not. */
+	heard: string;
 }
 
 export interface Registry {
@@ -42,6 +45,7 @@ export interface Registry {
 
 const field = (line: string, k: string) => new RegExp(`\\(${k}::\\s*([^)]*?)\\s*\\)`).exec(line)?.[1] ?? "";
 const isItem = (l: string) => /^\s*[-*+]\s/.test(l);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function parseRegistry(text: string | null): Registry {
 	const out: Registry = { lessons: [], queue: [] };
@@ -59,7 +63,7 @@ export function parseRegistry(text: string | null): Registry {
 			if (!id || seen.has(id) || (field(l, "state") && field(l, "state") !== "ready")) continue;
 			seen.add(id);
 			const note = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/.exec(l)?.[1].trim() ?? "";
-			out.lessons.push({ id, title: /\[([^\]]+)\]\(/.exec(l)?.[1].trim() ?? "", sec: Number(field(l, "sec")) || 0, added: field(l, "added"), note: note ? (note.endsWith(".md") ? note : `${note}.md`) : "" });
+			out.lessons.push({ id, title: /\[([^\]]+)\]\(/.exec(l)?.[1].trim() ?? "", sec: Number(field(l, "sec")) || 0, added: field(l, "added"), note: note ? (note.endsWith(".md") ? note : `${note}.md`) : "", heard: DATE_RE.test(field(l, "heard")) ? field(l, "heard") : "" });
 		}
 	}
 	return out;
@@ -99,6 +103,29 @@ export function withQueued(text: string, id: string): string {
 	lines.splice(at, 0, ...add);
 	if (lines[at + add.length]?.trim()) lines.splice(at + add.length, 0, "");
 	return lines.join(eol);
+}
+
+/**
+ * The registry with the lesson of `id` marked finished on `date`: `(heard:: …)` goes before the link
+ * to the note, the rest of the line stays. A line that has the mark already keeps its own day.
+ */
+export function withHeard(text: string, id: string, date: string): string {
+	if (!DATE_RE.test(date)) return text;
+	const eol = text.includes("\r\n") ? "\r\n" : "\n";
+	const lines = text.split(/\r?\n/);
+	let inList = false;
+	for (let i = 0; i < lines.length; i++) {
+		const l = lines[i];
+		if (/^##\s/.test(l)) inList = l.startsWith(LIST_HEAD);
+		else if (inList && isItem(l) && LINK_RE.exec(l)?.[1] === id) {
+			// the first line of a video is the one that is read
+			if (field(l, "heard") || (field(l, "state") && field(l, "state") !== "ready")) return text;
+			const at = l.indexOf(" [[");
+			lines[i] = at < 0 ? `${l.trimEnd()} (heard:: ${date})` : `${l.slice(0, at)} (heard:: ${date})${l.slice(at)}`;
+			return lines.join(eol);
+		}
+	}
+	return text;
 }
 
 // ───────────────────────── 교재 노트 ─────────────────────────
@@ -259,30 +286,28 @@ export function cardNotes(s: Sentence): string[] {
 
 // ───────────────────────── 오늘 들을 것 ─────────────────────────
 
-/** Today's lesson: the one the day began with while it is in the list, else the first not heard. */
-export function lessonOfDay(lessons: readonly Lesson[], heard: readonly string[], today: string | undefined): Lesson | null {
-	const mine = today ? lessons.find((c) => c.id === today) : undefined;
-	if (mine) return mine;
-	const done = new Set(heard);
-	return lessons.find((c) => !done.has(c.id)) ?? null;
+/**
+ * Today's lesson: the one chosen (the day began with it, or it was gone to) while it is in the list,
+ * else the one finished today, else the first not finished.
+ */
+export function lessonOfDay(lessons: readonly Lesson[], today: string, chosen?: string): Lesson | null {
+	const mine = chosen ? lessons.find((c) => c.id === chosen) : undefined;
+	return mine ?? [...lessons].reverse().find((c) => c.heard === today) ?? lessons.find((c) => !c.heard) ?? null;
 }
 
-/** The lesson heard last before today's (어제 것 한 번 더). */
-export function lessonBefore(lessons: readonly Lesson[], heard: readonly string[], today: Lesson | null): Lesson | null {
-	for (let i = heard.length - 1; i >= 0; i--) {
-		if (heard[i] === today?.id) continue;
-		const c = lessons.find((x) => x.id === heard[i]);
-		if (c) return c;
-	}
-	return null;
+/** The lesson finished last, other than the one on show (어제 것 한 번 더). */
+export function lessonBefore(lessons: readonly Lesson[], now: Lesson | null): Lesson | null {
+	let hit: Lesson | null = null;
+	for (const c of lessons) if (c.heard && c.id !== now?.id && (!hit || c.heard >= hit.heard)) hit = c;
+	return hit;
 }
 
 /**
- * 「다음 회차로」: the next lesson not heard after `at`, going round the list; when every other one
- * was heard, simply the next. null when there is no other.
+ * 「다음 회차로」: the next lesson not finished after `at`, going round the list; when every other one
+ * was, simply the next. null when there is no other.
  */
-export function lessonAfter(lessons: readonly Lesson[], heard: readonly string[], at: Lesson | null): Lesson | null {
+export function lessonAfter(lessons: readonly Lesson[], at: Lesson | null): Lesson | null {
 	const i = at ? lessons.findIndex((c) => c.id === at.id) : -1;
 	const round = [...lessons.slice(i + 1), ...lessons.slice(0, Math.max(0, i))];
-	return round.find((c) => !heard.includes(c.id)) ?? round[0] ?? null;
+	return round.find((c) => !c.heard) ?? round[0] ?? null;
 }

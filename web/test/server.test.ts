@@ -195,7 +195,51 @@ test("물어보기: 웹의 문답은 자기 노트에, 물음과 주소는 정�
 	assert.equal((await get("/api/books?from=http://x&title=a")).status, 400);
 });
 
+const INBOX = "12 Flywheel/영어 공부/99 작업실/받은 표현.md";
+const sayRaw = (body: string, type: string, headers: Record<string, string> = {}) => fetch(`${base}/api/say`, { method: "POST", headers: { ...ID, origin: ORIGIN, "content-type": type, ...headers }, body });
+
+test("받은 표현: 주인만, 같은 주소에서만, JSON과 글 둘 다", async () => {
+	assert.deepEqual(await (await get("/api/say")).json(), { ok: true, count: 0, items: [] });
+	assert.equal((await fetch(`${base}/api/say`, { method: "POST", headers: { origin: ORIGIN, "content-type": "text/plain" }, body: "몰래" })).status, 403);
+	assert.equal((await sayRaw("몰래", "text/plain", { origin: "https://evil.example" })).status, 403);
+	assert.equal((await fetch(`${base}/api/say`, { method: "POST", headers: { ...ID, "content-type": "text/plain" }, body: "몰래" })).status, 403);
+	assert.equal((await sayRaw("몰래", "application/x-www-form-urlencoded")).status, 403);
+	assert.equal((await sayRaw("몰래", "text/plain", { "sec-fetch-site": "cross-site" })).status, 403);
+	assert.equal(existsSync(join(vault, INBOX)), false);
+
+	assert.deepEqual(await (await post("/api/say", { text: " 이건 좀\n애매한데 " })).json(), { ok: true, count: 1, say: "받았어요. 지금 1개 쌓였어요." });
+	assert.deepEqual(await (await sayRaw("이건 좀 애매한데", "text/plain; charset=utf-8")).json(), { ok: true, count: 1, already: true, say: "이미 있어요. 지금 1개 쌓였어요." });
+	for (const bad of [{ text: "  \n " }, { text: 3 }, {}, { text: "가".repeat(501) }]) assert.equal((await post("/api/say", bad)).status, 400);
+	assert.equal((await post("/api/say", { text: "가".repeat(500) })).status, 200);
+	assert.match(at(INBOX), /^---\ntype: english-inbox\nupdated: \d{4}-\d{2}-\d{2}\n---\n# 받은 표현\n/);
+	assert.match(at(INBOX), /## 받은 것\n\n- 이건 좀 애매한데 \(at:: \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)\n- 가+ \(at::[^\n]*\n\n## 정리한 것\n$/);
+});
+
+test("받은 표현: 한꺼번에 열 개가 와도 모두 남는다", async () => {
+	const all = await Promise.all(Array.from({ length: 10 }, (_, i) => post("/api/say", { text: `동시에 ${i}` })));
+	assert.ok(all.every((r) => r.status === 200));
+	const got = (await (await get("/api/say")).json()) as { count: number; items: { text: string }[] };
+	assert.equal(got.count, 12);
+	for (let i = 0; i < 10; i++) assert.ok(got.items.some((x) => x.text === `동시에 ${i}`));
+});
+
+test("들은 교재: 목록의 그 줄에만 적고, 폰에 함께 준다", async () => {
+	const LIST = "12 Flywheel/영어 공부/99 작업실/듣기 목록.md";
+	assert.equal((await post("/api/listen/heard", { id: "abcdefghijk" })).status, 404);
+	const list = "---\ntype: listen-registry\n---\n## 교재 (1개)\n\n- [하나](https://youtu.be/abcdefghijk) (sec:: 9) (added:: 2026-01-01) (state:: ready) [[x|교재]]\n";
+	put(LIST, list);
+	assert.deepEqual(await (await post("/api/listen/heard", { id: "abcdefghijk" })).json(), { ok: true, heard: today });
+	assert.equal(at(LIST), list.replace("(state:: ready)", `(state:: ready) (heard:: ${today})`));
+	const b = (await (await get(`/api/boot?date=${today}`)).json()) as Boot;
+	assert.deepEqual(b.heard, { abcdefghijk: today });
+	assert.deepEqual(await (await post("/api/listen/heard", { id: "abcdefghijk", off: true })).json(), { ok: true, heard: null });
+	assert.equal(at(LIST), list);
+	for (const bad of [{ id: "x" }, { id: "abcdefghijk", date: "2026-02-30" }, { id: "abcdefghijk", date: 1 }]) assert.equal((await post("/api/listen/heard", bad)).status, 400);
+	assert.equal((await post("/api/listen/heard", { id: "abcdefghijk" }, { origin: "https://evil.example" })).status, 403);
+	assert.equal((await post("/api/listen/heard", { id: "abcdefghijk" }, { "content-type": "text/plain" })).status, 403);
+});
+
 test("기록(log)에는 경로도 글도 주소도 없다", () => {
-	assert.doesNotMatch(log, /example\.test|비밀|책 읽기|X-Amz|왜요/);
+	assert.doesNotMatch(log, /example\.test|비밀|책 읽기|X-Amz|왜요|애매|몰래/);
 	assert.ok(existsSync(join(dir, "data/state.json")));
 });

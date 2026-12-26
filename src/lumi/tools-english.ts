@@ -1,6 +1,6 @@
 /**
  * 루미 도구 — 영어 스튜디오 (F-10 영어 공부, Flywheel AGENTS 「2-2」): 화면과 같은 코드(`../english/store.ts`)를 부른다.
- *   english_today   오늘 복습 차례 · 새 카드 · 오늘 한 복습 (읽기)
+ *   english_today   오늘 복습 차례 · 오늘 배운 카드 · 궁금했던 표현 · 오늘 한 복습 (읽기)
  *   english_find    카드 찾기 (읽기)
  *   english_card    「영어로 뭐라고 해?」 카드 넣기 — 사용자가 카드로 넣자고 했을 때만
  *   english_learn   서고 카드를 오늘 새 카드로
@@ -11,7 +11,8 @@
 import { z } from "zod";
 import type { LumiTool, ToolCtx } from "./tools.ts";
 import { addAskedCard, answerCard, learnCard, loadEnglish, type EnglishData } from "../english/store.ts";
-import { DAILY_NEW, DECKS, isDue, isLibrary, newCards, reviewQueue, type Card } from "../english/model.ts";
+import { DECKS, isDue, isLibrary, learnedOn, reviewQueue, type Card } from "../english/model.ts";
+import { askedCards } from "../english/today.ts";
 
 async function data(ctx: ToolCtx): Promise<EnglishData> {
 	const d = await loadEnglish(ctx.host);
@@ -35,24 +36,25 @@ const row = (c: Card) => `- ${c.id} [${c.deck}] ${c.front} → ${c.back} (${stat
 export const ENGLISH_TOOLS: LumiTool[] = [
 	{
 		name: "english_today",
-		description: "영어 스튜디오 오늘 현황(읽기만): 오늘 복습한 수, 남은 복습 카드, 오늘 새 카드(하루 3장). 카드는 앞면(한국어) → 뒷면(영어).",
+		description: "영어 스튜디오 오늘 현황(읽기만): 오늘 복습한 수, 남은 복습 카드, 오늘 배운 카드, 아직 안 익힌 「궁금했던 표현」(단축어로 보낸 것). 카드는 앞면(한국어) → 뒷면(영어).",
 		shape: {},
 		async run(ctx) {
 			const d = await data(ctx);
 			const reviewed = d.summary.known + d.summary.unknown;
 			const q = reviewQueue(d.cards, ctx.today, reviewed);
 			const due = d.cards.filter((c) => isDue(c, ctx.today)).length;
-			const n = newCards(d.cards, ctx.today);
+			const n = learnedOn(d.cards, ctx.today);
+			const asked = askedCards(d.cards, ctx.today).filter(isLibrary);
 			return [
 				`오늘 복습 ${reviewed}장(알았음 ${d.summary.known} · 몰랐음 ${d.summary.unknown}), 남은 차례 ${q.length}장${due > q.length ? ` (하루 한도 넘는 ${due - q.length}장은 내일)` : ""}.`,
-				`새 카드 ${n.learned.length}/${DAILY_NEW}장${n.candidates.length ? ` — 다음 후보: ${n.candidates.map((c) => `${c.id} ${c.front}`).join(" / ")}` : ""}.`,
+				`오늘 배운 카드 ${n.length}장.${asked.length ? ` 궁금했던 표현 ${asked.length}개: ${asked.map((c) => `${c.id} ${c.front}`).join(" / ")}.` : ""}`,
 				...(q.length ? ["남은 복습:", ...q.slice(0, 10).map(row)] : []),
 			].join("\n");
 		},
 	},
 	{
 		name: "english_find",
-		description: "영어 카드 찾기(읽기만). query는 한국어·영어·메모 어디든. deck: 내 말 | 패턴 | 구동사. which: library(서고) | studying(복습 중) | all(기본). 최대 30개.",
+		description: "영어 카드 찾기(읽기만). query는 한국어·영어·메모 어디든. deck: 내 말 | 내 패턴 | 패턴 | 구동사. which: library(서고) | studying(복습 중) | all(기본). 최대 30개.",
 		shape: { query: z.string().default(""), deck: z.enum(DECKS).optional(), which: z.enum(["library", "studying", "all"]).optional() },
 		async run(ctx, a) {
 			const d = await data(ctx);

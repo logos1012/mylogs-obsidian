@@ -23,6 +23,8 @@ export interface DayState {
 	day: MorningDay;
 }
 export interface Boot {
+	/** Video id → the day its lesson was heard to the end, as the 듣기 목록 says. */
+	heard?: Record<string, string>;
 	settings: WebSettings;
 	/** The other days (Obsidian's and the web's), for 「어제 어디까지」. */
 	days: Record<string, MorningDay>;

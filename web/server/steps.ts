@@ -46,6 +46,11 @@ export class Steps {
 	private english = (w: Wheel) => w.elements.find((e) => e.workspace === "english" && e.status !== "폐기" && e.folder) ?? null;
 	private reading = (w: Wheel): Pick<FlywheelElement, "id" | "name" | "folder"> => readingElement(w.elements) ?? { id: "", name: "책 읽기", folder: READ_ELEMENT };
 
+	/** The folder of the 영어 element, as the wheel says; "" when there is none. */
+	async englishFolder(): Promise<string> {
+		return this.english(await this.wheel())?.folder ?? "";
+	}
+
 	/** Path → what it is. Only files named here can be asked for. */
 	private async allowed(date: string): Promise<{ all: Map<string, Kind | "">; reading: string }> {
 		const w = await this.wheel();
