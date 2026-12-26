@@ -53,7 +53,6 @@ const r = await esbuild.build({
 			[join(src, "morning/media.ts")]: client("media.ts"),
 			[join(src, "morning/do-book.ts")]: client("not-here.ts"),
 			[join(src, "morning/do-topic.ts")]: client("not-here.ts"),
-			[join(src, "morning/do-map.ts")]: client("not-here.ts"),
 			[join(src, "morning/do-float.ts")]: client("not-here.ts"),
 		}),
 	],

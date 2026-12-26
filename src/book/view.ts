@@ -24,7 +24,8 @@ import { BookEditor } from "./editor.ts";
 import { branchesToMarkdown, type Chapter, chapterOf, type Manuscript, mergeText, parseBlocks } from "./model.ts";
 import { type Page, type PageChapter, paginate, piecesOf, spreadOf, spreadPages } from "./pages.ts";
 import { PhotoCache, PhotoError, storePhoto, withoutSignedAddress } from "./photos.ts";
-import { allMaps, bookMap, ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, readChapters, resolveMap, sameMap, savePdf, savePrefs, saveText, setBookMap, touchUpdated, withFm } from "./store.ts";
+import { allMaps, bookMap, ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, noteDayStart, readChapters, resolveMap, sameMap, savePdf, savePrefs, saveText, setBookMap, today, touchUpdated, withFm } from "./store.ts";
+import { chapterDone, UNWRITTEN, WRITTEN } from "../morning/do-model.ts";
 import { findKoPub, koPubLoads } from "./fonts.ts";
 import { BOOK_CSS, type FoundFonts, fontFaces, PRINT_CSS, TRIMS, trimVars } from "./style.ts";
 
@@ -289,7 +290,9 @@ export class BookView extends ItemView {
 				text = ed.text;
 			}
 			try {
-				await saveText(this.app, f, text, this.base);
+				const before = this.base;
+				await saveText(this.app, f, text, before);
+				this.noteStart(f.path, before);
 				this.base = text;
 				this.setStatus(this.dirty ? "쓰는 중" : "저장됨");
 				if (this.dirty) this.schedule();
@@ -439,6 +442,26 @@ export class BookView extends ItemView {
 
 	private setStatus(s: string): void {
 		this.els.status?.setText(s);
+	}
+
+	/** For 「아침 시작」: how long the book was before today's first save. */
+	private noteStart(path: string, before: string): void {
+		if (!this.m) return;
+		const others = this.chapters.reduce((n, c) => n + (c.path === path ? 0 : c.chars), 0);
+		noteDayStart(this.app, today(), this.m.path, others + chapterOf(path, before).chars);
+	}
+
+	/** The chapter's own `status`: written, or still being written. */
+	private markWritten(on: boolean): void {
+		this.ed?.rewrite((t) => withFm(t, "status", on ? WRITTEN : UNWRITTEN));
+		void this.flush();
+	}
+
+	/** Go to a chapter of the book that is open (「아침 시작」). */
+	async showChapter(path: string): Promise<void> {
+		const i = this.chapters.findIndex((c) => c.path === path);
+		if (i < 0) this.want = path;
+		else if (i !== this.at) await this.openChapter(i);
 	}
 
 	private countNow(): void {
@@ -596,6 +619,8 @@ export class BookView extends ItemView {
 					}),
 			);
 		m.addSeparator();
+		const c = this.chapter;
+		if (c && this.ed && !this.conflict) m.addItem((i) => i.setTitle(chapterDone(c) ? "아직 쓰는 중으로" : "이 꼭지 다 썼어요").setIcon(chapterDone(c) ? "rotate-ccw" : "check").onClick(() => this.markWritten(!chapterDone(c))));
 		m.addItem((i) => i.setTitle("파일로 열기").setIcon("file-text").onClick(() => this.file && void this.app.workspace.getLeaf("tab").openFile(this.file)));
 		m.showAtMouseEvent(e);
 	}

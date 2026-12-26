@@ -94,17 +94,38 @@ export function phraseRe(back: string): RegExp | null {
 	return new RegExp(`\\b${verb}\\s+${rest.join("")}`.replace(/\\s\+$/, "\\b"), "i");
 }
 
-/** A sentence of the card's own examples with the phrase hidden, and what was hidden. */
-export function groupBlank(c: Card): { sentence: string; answer: string } | null {
+/** `I gave up. (포기했어.)` → the sentence and its meaning (the parentheses with Korean in them). */
+export function splitExample(s: string): { en: string; ko: string } {
+	const at = s.search(/\s*\((?=[^)]*[가-힣])/);
+	return at > 0 ? { en: s.slice(0, at).trim(), ko: s.slice(at).trim().replace(/^\(|\)$/g, "") } : { en: s.trim(), ko: "" };
+}
+
+/** The first example the phrase is found in, and where. */
+function blankAt(c: Card): { i: number; en: string; m: RegExpExecArray } | null {
 	const re = phraseRe(c.back);
 	if (!re) return null;
-	for (const s of feelNotes(c).examples) {
-		const ko = s.search(/\s*\((?=[^)]*[가-힣])/);
-		const en = (ko > 0 ? s.slice(0, ko) : s).trim();
+	for (const [i, s] of feelNotes(c).examples.entries()) {
+		const { en } = splitExample(s);
 		const m = re.exec(en);
-		if (m) return { sentence: `${en.slice(0, m.index)}＿＿＿${en.slice(m.index + m[0].length)}`, answer: m[0] };
+		if (m) return { i, en, m };
 	}
 	return null;
+}
+
+/** A sentence of the card's own examples with the phrase hidden, and what was hidden. */
+export function groupBlank(c: Card): { sentence: string; answer: string } | null {
+	const b = blankAt(c);
+	return b ? { sentence: `${b.en.slice(0, b.m.index)}＿＿＿${b.en.slice(b.m.index + b.m[0].length)}`, answer: b.m[0] } : null;
+}
+
+/**
+ * The examples shown on a card. Before the blanks are checked, the one the blank is made of is held
+ * back (it is the answer), unless the card has no other.
+ */
+export function shownExamples(c: Card, checked: boolean): { en: string; ko: string }[] {
+	const all = feelNotes(c).examples;
+	const held = checked || all.length < 2 ? -1 : (blankAt(c)?.i ?? -1);
+	return all.filter((_, i) => i !== held).map(splitExample);
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[’]/g, "'").replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ").trim();

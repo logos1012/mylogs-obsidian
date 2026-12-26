@@ -90,11 +90,11 @@ export async function askEnglish(plugin: MyLogsPlugin, korean: string, patterns:
 	return parseAsk(await runJson(plugin, askPrompt(korean, patterns), SYSTEM, signal));
 }
 
-// ── 내가 쓴 영어 문장 고치기 (「아침 시작」 영어: 오늘의 패턴 · 오늘의 한 문장) ──
+// ── 내가 쓴 영어 문장 고치기 (「아침 시작」 영어: 오늘의 패턴) ──
 
 import { CHECK_SYSTEM, checkPrompt, parseCheck, type Checked } from "./check.ts";
 export type { Checked } from "./check.ts";
 
-export async function checkEnglish(plugin: MyLogsPlugin, sentences: string[], use: string[], about: string, signal: AbortSignal): Promise<Checked[]> {
-	return parseCheck(await runJson(plugin, checkPrompt(sentences, use, about), CHECK_SYSTEM, signal), sentences);
+export async function checkEnglish(plugin: MyLogsPlugin, sentences: string[], use: string[], signal: AbortSignal): Promise<Checked[]> {
+	return parseCheck(await runJson(plugin, checkPrompt(sentences, use), CHECK_SYSTEM, signal), sentences);
 }

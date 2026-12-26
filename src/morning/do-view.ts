@@ -1,18 +1,17 @@
 /**
  * 「아침 시작」 2부 inside the screen. Each step is a desk of its own:
  *
- *   글쓰기    `./do-book.ts`: the chapter of the book
- *   주제 글   `./do-topic.ts`: the topic of the day in the 글쓰기 스튜디오
- *   책 읽기   `./do-read.ts`: pages, 요약, 내 생각, and a small window that stays above other apps
- *   영어      `./do-english.ts`: 복습 · 오늘의 패턴 · 구동사 한 묶음 · 오늘의 한 문장 · 듣기
+ *   글쓰기    `./do-book.ts`: how far the book is (written in 「책 쓰기」)
+ *   주제 글   `./do-topic.ts`: the topic of the day and the pieces so far (written in the 글쓰기 스튜디오)
+ *   책 읽기   `./do-read.ts`: the book, 「읽기 시작」, pages; 요약 · 내 생각 in a small window that stays above other apps
+ *   영어      `./do-english.ts`: 오늘의 패턴 · 구동사 한 묶음 · 듣기 · 복습
  */
 
-import { MapSide } from "./do-map.ts";
 import type MyLogsPlugin from "../main.ts";
-import { BookWrite } from "./do-book.ts";
+import { BookBoard } from "./do-book.ts";
 import { EngDesk } from "./do-english.ts";
 import { ReadDesk } from "./do-read.ts";
-import { TopicWrite } from "./do-topic.ts";
+import { TopicBoard } from "./do-topic.ts";
 import type { MorningDay, StepId } from "./model.ts";
 
 export interface DoHost {
@@ -29,39 +28,29 @@ export interface DoHost {
 	say(text: string): void;
 	/** Seconds the step has left (less than nothing when it ran over). */
 	left(id: StepId): number;
+	/** Step aside (the small bar stays) and open another screen. */
+	open(go: () => Promise<void>): void;
 }
 
 export const IN_SCREEN: readonly StepId[] = ["write", "topic", "read", "english"];
 
 export class DoDesk {
-	private readonly book: BookWrite;
-	private readonly topic: TopicWrite;
+	private readonly book: BookBoard;
+	private readonly topic: TopicBoard;
 	private readonly read: ReadDesk;
 	private readonly eng: EngDesk;
 
-	/** The mind map beside 글쓰기 · 주제 글. */
-	private readonly map: MapSide;
-
 	constructor(host: DoHost) {
-		this.book = new BookWrite(host);
-		this.topic = new TopicWrite(host);
-		this.map = new MapSide(host);
-		this.book.onState = this.topic.onState = () => this.map.refresh();
+		this.book = new BookBoard(host);
+		this.topic = new TopicBoard(host);
 		this.read = new ReadDesk(host);
 		this.eng = new EngDesk(host);
 	}
 
 	draw(el: HTMLElement, id: StepId): void {
-		if (id === "write" || id === "topic") {
-			const wrap = el.createDiv({ cls: "mlmo-write-wrap" });
-			const col = wrap.createDiv({ cls: "mlmo-write-col" });
-			if (id === "write") this.book.draw(col);
-			else this.topic.draw(col);
-			this.map.mount(wrap, () => (id === "write" ? this.book.mapSource() : this.topic.mapSource()));
-			return;
-		}
-		this.map.shut();
-		if (id === "read") this.read.draw(el);
+		if (id === "write") this.book.draw(el);
+		else if (id === "topic") this.topic.draw(el);
+		else if (id === "read") this.read.draw(el);
 		else if (id === "english") this.eng.draw(el);
 	}
 
@@ -92,18 +81,17 @@ export class DoDesk {
 
 	/** Before the step is left: what was typed is written. */
 	async leave(): Promise<void> {
-		this.map.shut();
-		await Promise.all([this.book.leave(), this.topic.leave(), this.read.leave(), this.eng.leave()]);
+		await Promise.all([this.read.leave(), this.eng.leave()]);
 	}
 
 	/** The step was finished (「끝냈어요」). */
 	async done(id: StepId): Promise<void> {
-		if (id === "topic") await this.topic.done();
+		if (id === "write") await this.book.done();
+		else if (id === "topic") await this.topic.done();
 		else if (id === "read") await this.read.done();
 	}
 
 	close(): void {
-		this.map.shut();
 		this.book.close();
 		this.topic.close();
 		this.read.close();

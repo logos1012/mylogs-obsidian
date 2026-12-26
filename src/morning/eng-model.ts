@@ -1,18 +1,19 @@
 /**
  * 「아침 시작」 영어: the parts of the step and what counts as each being done.
  *
- *   복습 → 오늘의 패턴 → 구동사 한 묶음 → 오늘의 한 문장 → 듣기
+ *   오늘의 패턴 → 구동사 한 묶음 → 듣기 → 복습
  *
+ * What is new today comes first. 복습 is last, and is there only on a day with a card to review.
  * A new part is one more entry in `STAGES` and one painter in `./do-english.ts`.
  * Pure module (no Obsidian imports).
  */
 
 import { phrasalGroup, type PhrasalGroup } from "../english/group.ts";
 import { DAILY_REVIEW_CAP, isLibrary, reviewQueue, type Card } from "../english/model.ts";
-import { type Lesson, lessonOfDay } from "./listen-model.ts";
+import type { Lesson } from "./listen-model.ts";
 import type { EngDay } from "./model.ts";
 
-export const STAGES = ["review", "pattern", "phrasal", "sentence", "listen"] as const;
+export const STAGES = ["pattern", "phrasal", "listen", "review"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** Reviews the morning asks for; the rest wait in the 영어 스튜디오 (or 「더 하기」). */
@@ -62,10 +63,11 @@ export function stageDone(s: Stage, x: EngState, e: EngDay | undefined): boolean
 	if (s === "review") return !morningQueue(x.cards, x.today, x.reviewedToday, e).length;
 	if (s === "pattern") return patternOfDay(x.cards, x.today)?.done ?? true;
 	if (s === "phrasal") return groupOfDay(x)?.done ?? true;
-	if (s === "sentence") return !!e?.oneCard;
 	// no lesson to hear is nothing left to do, not a day missed
-	return !!e?.heard || !lessonOfDay(x.lessons, x.heard, e?.clip);
+	return !!e?.heard || x.lessons.every((l) => x.heard.includes(l.id));
 }
 export const stageSkipped = (s: Stage, e: EngDay | undefined) => !!e?.skip?.includes(s);
-export const stagesLeft = (x: EngState, e: EngDay | undefined): Stage[] => STAGES.filter((s) => !stageDone(s, x, e) && !stageSkipped(s, e));
+/** The parts there are today: 복습 only when a card is waiting here, or one was reviewed here. */
+export const stagesOf = (x: EngState, e: EngDay | undefined): Stage[] => STAGES.filter((s) => s !== "review" || !!e?.reviewed || morningQueue(x.cards, x.today, x.reviewedToday, e).length > 0);
+export const stagesLeft = (x: EngState, e: EngDay | undefined): Stage[] => stagesOf(x, e).filter((s) => !stageDone(s, x, e) && !stageSkipped(s, e));
 export const groupOfDay = (x: Pick<EngState, "cards" | "today">): PhrasalGroup | null => phrasalGroup(x.cards, x.today);

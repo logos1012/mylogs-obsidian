@@ -25,7 +25,7 @@ import { WebVault } from "./vault.ts";
 // words that speak of keys, windows or settings of a computer
 const words = T as unknown as Record<string, unknown>;
 Object.assign(words, {
-	doFloatNone: "종이책이나 다른 앱에서 읽고 돌아와 여기에 적어요. 적는 대로 휴대폰과 맥 미니에 저장돼요.",
+	doFloatNone: "종이책이나 다른 앱에서 읽고 돌아와 끝 쪽을 적고 「요약 · 내 생각 적기」를 눌러요. 적는 대로 휴대폰과 맥 미니에 저장돼요.",
 	doEngShow: "정답 보기",
 	doEngNo: "몰랐음",
 	doEngYes: "알았음",
@@ -350,7 +350,7 @@ document.addEventListener("input", (e) => {
 	typing = window.setTimeout(() => el.dispatchEvent(new Event("change")), 600);
 });
 
-/** The five parts of 영어 stand in one row that slides: the one on show is slid into sight. */
+/** The parts of 영어 stand in one row that slides: the one on show is slid into sight. */
 new MutationObserver(() => {
 	const on = document.querySelector<HTMLElement>(".mlmo-eng > .mlmo-eng-tabs .is-on");
 	const row = on?.parentElement;

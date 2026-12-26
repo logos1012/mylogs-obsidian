@@ -276,3 +276,13 @@ export function lessonBefore(lessons: readonly Lesson[], heard: readonly string[
 	}
 	return null;
 }
+
+/**
+ * 「다음 회차로」: the next lesson not heard after `at`, going round the list; when every other one
+ * was heard, simply the next. null when there is no other.
+ */
+export function lessonAfter(lessons: readonly Lesson[], heard: readonly string[], at: Lesson | null): Lesson | null {
+	const i = at ? lessons.findIndex((c) => c.id === at.id) : -1;
+	const round = [...lessons.slice(i + 1), ...lessons.slice(0, Math.max(0, i))];
+	return round.find((c) => !heard.includes(c.id)) ?? round[0] ?? null;
+}

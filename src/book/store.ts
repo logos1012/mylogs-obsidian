@@ -8,7 +8,7 @@ import { printHtml } from "../writing/work/compile.ts";
 import { parseMindmap, serializeMindmap, setFmRaw } from "../mindmap/model.ts";
 import { setFrontmatterScalar } from "../writer.ts";
 import { getFmValue } from "../projects/ops.ts";
-import { type Chapter, chapterOf, findManuscripts, linkTarget, type Manuscript } from "./model.ts";
+import { type Chapter, chapterOf, dayStartIn, findManuscripts, linkTarget, type Manuscript, withDayStart } from "./model.ts";
 import { type Trim, TRIMS } from "./style.ts";
 
 export { ConflictError, fileOf };
@@ -98,6 +98,18 @@ export function sameMap(a: string, b: string): boolean {
 			.replace(/^updated\s*:.*\n/m, "")
 			.replace(/^colors\s*:.*\n/m, "");
 	return plain(a) === plain(b);
+}
+
+// ───────────────────────── 하루의 시작 분량 ─────────────────────────
+
+const DAY = "mylogs-book-day";
+
+/** The size of the book before this device's first save of `date`; null when 「책 쓰기」 saved nothing that day. */
+export const dayStartOf = (app: App, date: string, book: string): number | null => dayStartIn(app.loadLocalStorage(DAY), date, book);
+
+export function noteDayStart(app: App, date: string, book: string, chars: number): void {
+	const next = withDayStart(app.loadLocalStorage(DAY), date, book, chars);
+	if (next) app.saveLocalStorage(DAY, next);
 }
 
 // ───────────────────────── PDF ─────────────────────────

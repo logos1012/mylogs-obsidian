@@ -18,7 +18,7 @@ import type { Hit } from "./ask-run.ts";
 import { signed } from "./do-model.ts";
 import { DoDesk, IN_SCREEN } from "./do-view.ts";
 import { MorningMedia, veilFor } from "./media.ts";
-import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, seenSteps, type SkipWhy, START_ROOM, type StepId, stepProgress, type StepSetting, totalMinutes } from "./model.ts";
+import { elapsed, END_ROOM, type Mode, type MorningDay, nextStep, PART_OF, planOf, resumeAt, type Room, ROOM_OF, secondsLeft, seenSteps, START_ROOM, type StepId, stepProgress, type StepSetting, totalMinutes } from "./model.ts";
 import { NewsDesk } from "./news-view.ts";
 import { recordLines, reportOf, spentWord, whyWord } from "./record.ts";
 import { canRecord, isEmpty, mergeResult, parseResult, type SpokenResult } from "./result.ts";
@@ -101,7 +101,6 @@ export class MorningOverlay {
 	private from: Page = "start";
 	private step: StepId | null = null;
 	private slide = 0;
-	private asking = false;
 	/** 2부: the clock of the step runs. */
 	private running = false;
 	private rang = false;
@@ -131,7 +130,6 @@ export class MorningOverlay {
 		this.news = new NewsDesk({
 			goSlide: (n) => {
 				this.slide = n;
-				this.asking = false;
 				this.render();
 			},
 			picture: (link) => this.media.news(link),
@@ -216,6 +214,7 @@ export class MorningOverlay {
 			again: () => false,
 			say: (text) => this.say(text),
 			left: (id) => this.minutes(id) * 60 - this.spent(id),
+			open: (go) => void this.openScreen(go),
 		}));
 	}
 	private inside(id: StepId | null): id is StepId {
@@ -289,7 +288,6 @@ export class MorningOverlay {
 		this.rang = false;
 		this.step = id;
 		this.slide = slide;
-		this.asking = false;
 		this.page = "step";
 		if (!this.again) this.change((d) => ({ ...d, at: id }));
 		this.music.play(PART_OF[id] === 1 ? "morning" : "focus");
@@ -327,11 +325,12 @@ export class MorningOverlay {
 		this.onward();
 	}
 
-	private skip(why: SkipWhy, note?: string): void {
+	/** No question asked. `note`: only what the screen itself knows (today's paper is not there). */
+	private skip(note?: string): void {
 		const id = this.step;
 		if (!id) return;
 		this.keepTime();
-		this.change((d) => ({ ...d, log: { ...d.log, [id]: { state: "skipped", sec: d.log[id]?.sec ?? Math.round(d.spent?.[id] ?? 0), why, ...(note ? { note } : {}) } } }));
+		this.change((d) => ({ ...d, log: { ...d.log, [id]: { state: "skipped", sec: d.log[id]?.sec ?? Math.round(d.spent?.[id] ?? 0), ...(note ? { why: "other" as const, note } : {}) } } }));
 		this.onward();
 	}
 
@@ -341,17 +340,16 @@ export class MorningOverlay {
 		if (this.page !== "step" || !id) return;
 		if (PART_OF[id] === 2 && this.inside(id) && this.day.log[id]) return this.day.log[id]!.state === "done" || this.desk.fulfilled(id) ? this.done() : this.onward();
 		if (this.again && PART_OF[id] === 2) return this.onward();
-		if (PART_OF[id] === 2) return this.day.log[id] ? this.onward() : this.spent(id) >= SHORT || (this.inside(id) && this.desk.fulfilled(id)) ? this.done() : this.ask(true);
+		if (PART_OF[id] === 2) return this.day.log[id] ? this.onward() : this.spent(id) >= SHORT || (this.inside(id) && this.desk.fulfilled(id)) ? this.done() : this.skip();
 		if (this.slide < this.slides(id).length - 1) {
 			this.slide++;
-			this.asking = false;
-			return this.render();
+				return this.render();
 		}
 		if (this.day.log[id]) return this.onward();
-		if (id === "must" && !this.day.must?.trim()) return this.ask(true);
+		if (id === "must" && !this.day.must?.trim()) return this.skip();
 		const news = id === "maeil" || id === "ainews" ? this.data?.[id] : null;
 		// an old paper is not today's briefing
-		if (news && news.state !== "today") return this.skip("other", news.state === "none" ? T.noPaper : T.notYet);
+		if (news && news.state !== "today") return this.skip(news.state === "none" ? T.noPaper : T.notYet);
 		this.done();
 	}
 
@@ -360,8 +358,7 @@ export class MorningOverlay {
 		if (this.page !== "step" || !id) return;
 		if (this.slide > 0) {
 			this.slide--;
-			this.asking = false;
-			return this.render();
+				return this.render();
 		}
 		const plan = this.path();
 		const back = plan[plan.findIndex((s) => s.id === id) - 1];
@@ -411,15 +408,9 @@ export class MorningOverlay {
 		if (el) el.textContent = word;
 	}
 
-	private ask(on: boolean): void {
-		this.asking = on;
-		this.renderFoot();
-		(on ? this.foot.querySelector<HTMLElement>("button") : this.stage.querySelector<HTMLElement>("h1"))?.focus();
-	}
-
 	// ───────── 2부 ─────────
 
-	private async openScreen(): Promise<void> {
+	private async openScreen(go?: () => Promise<void>): Promise<void> {
 		const id = this.step;
 		if (!id) return;
 		// what was typed here is in the file before the other screen reads it
@@ -427,7 +418,7 @@ export class MorningOverlay {
 		this.run(true);
 		this.shrink();
 		try {
-			await this.host.openStep(id);
+			await (go ? go() : this.host.openStep(id));
 		} catch (e) {
 			console.error("[MyLogs] 아침 시작", e);
 			new Notice(T.openFailed);
@@ -578,7 +569,7 @@ export class MorningOverlay {
 		this.paintClock();
 		const h = el.querySelector<HTMLElement>("h1");
 		h?.setAttr("tabindex", "-1");
-		if (focus && this.page !== "paste" && !this.root.contains(this.doc.activeElement?.closest(".mlmo-write") ?? null)) h?.focus({ preventScroll: true });
+		if (focus && this.page !== "paste") h?.focus({ preventScroll: true });
 		if (this.page === "step" && this.slide === 0) {
 			const plan = this.plan();
 			this.say(`${T.stepCount(plan.findIndex((s) => s.id === this.step) + 1, plan.length)}, ${T.steps[this.step!]}`);
@@ -695,17 +686,10 @@ export class MorningOverlay {
 			if (this.page === "start" && !Platform.isMobile) el.createSpan({ cls: "mlmo-muted", text: T.keys });
 			return;
 		}
-		if (this.asking) {
-			const box = el.createDiv({ cls: "mlmo-why", attr: { role: "group", "aria-label": T.skipAsk } });
-			box.createSpan({ text: T.skipAsk });
-			for (const why of ["time", "need", "already"] as const) this.button(box, T.whys[why], () => this.skip(why));
-			this.button(box, T.cancel, () => this.ask(false), "is-plain");
-			return;
-		}
 		const first = this.slide === 0 && this.path()[0]?.id === this.step;
 		this.button(el, T.prev, () => this.prev(), "mlmo-prev", "arrow-left").disabled = first;
 		el.createSpan({ cls: "is-gap" });
-		if (!this.day.log[this.step]) this.button(el, T.skip, () => this.ask(true), "is-plain mlmo-skip");
+		if (!this.day.log[this.step]) this.button(el, T.skip, () => this.skip(), "is-plain mlmo-skip");
 		if (PART_OF[this.step] === 1 || this.day.log[this.step]) this.button(el, T.next, () => this.next(), "is-main mlmo-next");
 		else if (this.spent(this.step) > 0 || this.running || this.inside(this.step)) this.button(el, T.finish, () => this.done(), `mlmo-finish${this.inside(this.step) && this.desk.fulfilled(this.step) ? " is-main" : ""}`, "check");
 	}
@@ -1068,8 +1052,7 @@ export class MorningOverlay {
 		const say = this.day.log[id]?.state === "done" ? T.doDone : (T.doingIn[id] ?? "");
 		el.createEl("p", { cls: "mlmo-muted mlmo-do-say", text: [say, this.day.must ? `${T.must}: ${this.day.must}` : ""].filter(Boolean).join("  ·  ") });
 		this.desk.draw(el, id);
-		if (id === "write" && Platform.isPhone) el.createEl("p", { cls: "mlmo-muted", text: T.doPhone });
-		const open = { write: T.openBook, topic: T.openWriting, english: T.openEnglish }[id as string];
+		const open = { english: T.openEnglish }[id as string];
 		if (open) this.button(el.createDiv({ cls: "mlmo-acts mlmo-do-more" }), open, () => void this.openScreen(), "is-plain mlmo-open", "arrow-up-right");
 		this.paintRun();
 	}
@@ -1142,7 +1125,7 @@ export class MorningOverlay {
 			for (const x of r.left) {
 				const li = ul.createEl("li");
 				li.createSpan({ cls: "is-t", text: T.steps[x.id] });
-				li.createSpan({ cls: "is-end", text: x.log ? whyWord(x.log) : T.notReached });
+				li.createSpan({ cls: "is-end", text: x.log ? whyWord(x.log) || T.skipped : T.notReached });
 			}
 			el.createEl("p", { cls: "mlmo-muted", text: T.leftSay });
 		}
@@ -1242,13 +1225,10 @@ export class MorningOverlay {
 		e.stopPropagation();
 		if (e.isComposing) return;
 		const at = e.target as HTMLElement;
-		// the mind map has its own keys (Tab · Enter · arrows · Esc): none of them is the screen's
-		if (at.closest?.(".mlmo-map-body")) return;
 		const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
 		if (e.key === "Escape") {
 			e.preventDefault();
-			if (this.asking) this.ask(false);
-			else if (this.page === "paste") {
+			if (this.page === "paste") {
 				this.page = this.from;
 				this.render();
 			} else if (this.doc.fullscreenElement && this.ownFull) this.leaveFull();
@@ -1261,16 +1241,16 @@ export class MorningOverlay {
 			e.preventDefault();
 			this.toggleMusic();
 		} else if (this.page !== "step") return;
-		else if (this.inside(this.step) && !this.asking && !e.repeat && (!/^(BUTTON|A)$/.test(at.tagName) || !!at.closest(".mlmo-eng")) && this.desk.key(e, this.step)) e.preventDefault();
+		else if (this.inside(this.step) && !e.repeat && (!/^(BUTTON|A)$/.test(at.tagName) || !!at.closest(".mlmo-eng")) && this.desk.key(e, this.step)) e.preventDefault();
 		else if (e.key === "ArrowRight") {
 			e.preventDefault();
-			if (!e.repeat && !this.asking) this.next();
+			if (!e.repeat) this.next();
 		} else if (e.key === "ArrowLeft") {
 			e.preventDefault();
-			if (!e.repeat && !this.asking) this.prev();
+			if (!e.repeat) this.prev();
 		} else if (e.key === "Enter" && !/^(BUTTON|A)$/.test(at.tagName)) {
 			e.preventDefault();
-			if (e.repeat || this.asking || this.inside(this.step)) return;
+			if (e.repeat || this.inside(this.step)) return;
 			const open = this.stage.querySelector<HTMLElement>(".mlmo-acts .is-main");
 			if (open && this.step && PART_OF[this.step] === 2) open.click();
 			else this.next();

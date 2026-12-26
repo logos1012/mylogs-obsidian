@@ -1,22 +1,26 @@
 /**
- * 「아침 시작」 책 읽기: the book is read elsewhere (밀리의 서재), and here is where it is noted: which
- * book, from which page to which, passages copied from it (원문), what the pages said (요약) and what
- * the reader makes of it (내 생각). The book can be looked up by its title (`./book-info.ts`): ISBN,
- * 지은이, 출판사, 쪽수, so that the same book is meant every day and the pages say how far it is.
+ * 「아침 시작」 책 읽기: the book is read elsewhere (밀리의 서재), and here is what gets it read: the book
+ * being read with its cover, a word of encouragement, 「읽기 시작」, and the pages from and to. The book
+ * can be looked up by its title (`./book-info.ts`) and is found again among the books already read,
+ * however roughly the name is typed (`../name-match.ts`).
  *
- * The day's record is the one place the words live. 「읽기 시작」 opens a small window above other
- * apps (`./do-float.ts`) that writes into the same record; while it is open the boxes here only show.
- * When the step is left the day is written into the book's note under the wheel's 책 읽기 element,
- * `{요소}/02 산출물/{책}.md`, and a line of it into the element's record of the month, which is how
- * the wheel counts the day.
+ * 원문 · 요약 · 내 생각 are written in the small window that 「읽기 시작」 opens above other apps
+ * (`./do-float.ts`) or in 「책 서가」 (`../reading/view.ts`). Where there is no such window (a phone)
+ * the three boxes unfold here.
+ *
+ * The day's record holds the words while the step is open. They are written into the book's note
+ * under the wheel's 책 읽기 element, `{요소}/02 산출물/{책}.md`, and a line of the day into the element's
+ * record of the month, which is how the wheel counts the day (`../reading/store.ts`).
  */
 
-import { normalizePath, Notice, requestUrl, TFile, TFolder } from "obsidian";
-import { upsertSummary } from "../english/model.ts";
+import { Notice, requestUrl } from "obsidian";
 import { loadWheelCached } from "../flywheel/actions.ts";
-import { recordPath, recordSkeleton } from "../flywheel/wheel.ts";
+import { findByName } from "../name-match.ts";
+import { drawCover } from "../reading/cover.ts";
+import { bookKey, collectBooks, hasWords, lastDate, ofTheDay, pagesOfEntry, type ReadBook } from "../reading/model.ts";
+import { findNote, loadNotes, NO_ELEMENT, type ReadElement, writeReading } from "../reading/store.ts";
 import { bookFar, type BookInfo, googleUrl, infoLine, infoOfNote, openLibraryUrl, parseGoogle, parseOpenLibrary } from "./book-info.ts";
-import { hasNote, notePath, pagesRead, parsePage, reached, READ_ELEMENT, READ_PREFIX, readFrom, readingElement, readRecordLine, withEntry } from "./do-model.ts";
+import { pagesRead, parsePage, reached, readFrom, readingElement } from "./do-model.ts";
 import { FLOAT_PLACE, floatAvailable, FloatWindow } from "./do-float.ts";
 import { button, watch } from "./do-ui.ts";
 import type { DoHost } from "./do-view.ts";
@@ -25,29 +29,33 @@ import { T } from "./strings.ts";
 
 const KEEP_MS = 600;
 
-/** Books of that title: Google Books first, Open Library when it has none or cannot be reached. Only the title is sent. */
-export async function findBooks(title: string): Promise<{ from: "google" | "openlibrary" | ""; books: BookInfo[] }> {
+/**
+ * Books of that title: Google Books first, Open Library when it has none or cannot be reached. Only the
+ * title is sent. `down`: a search could not be asked, so 「none」 does not mean there is no such book.
+ */
+export async function findBooks(title: string): Promise<{ from: "google" | "openlibrary" | ""; books: BookInfo[]; down: boolean }> {
 	const get = async (url: string): Promise<unknown> => {
 		const r = await requestUrl({ url, throw: false });
 		if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
 		return r.json as unknown;
 	};
+	let down = false;
 	try {
 		const books = parseGoogle(await get(googleUrl(title)));
-		if (books.length) return { from: "google", books };
+		if (books.length) return { from: "google", books, down };
 	} catch (e) {
+		down = true;
 		console.warn("[MyLogs] 책 찾기 Google Books", e);
 	}
 	try {
 		const books = parseOpenLibrary(await get(openLibraryUrl(title)));
-		if (books.length) return { from: "openlibrary", books };
+		if (books.length) return { from: "openlibrary", books, down };
 	} catch (e) {
+		down = true;
 		console.warn("[MyLogs] 책 찾기 Open Library", e);
 	}
-	return { from: "", books: [] };
+	return { from: "", books: [], down };
 }
-
-type Element = { id: string; name: string; folder: string };
 
 export class ReadDesk {
 	private el: HTMLElement | null = null;
@@ -57,11 +65,19 @@ export class ReadDesk {
 	private closed = false;
 	private writing: Promise<void> = Promise.resolve();
 	/** The wheel's 책 읽기 element (asked once). */
-	private element: Promise<Element> | null = null;
-	/** The search under the title: what it found, or that it is looking. */
-	private found: { state: "busy" | "none" | "list"; books: BookInfo[] } | null = null;
+	private element: Promise<ReadElement> | null = null;
+	/** The search under the title: what it found, or that it is looking. `of`: the title asked about. */
+	private found: { state: "busy" | "none" | "down" | "list"; books: BookInfo[]; of: string } | null = null;
 	/** The book's facts as its note has them (a book picked on another device, or before). */
 	private noted: { title: string; info: BookInfo | null } | null = null;
+	/** The books already noted, to find one by a rough name. */
+	private known: ReadBook[] = [];
+	/** What the book notes say was read today. */
+	private filed = { pages: 0, words: false };
+	/** No window to write in: the boxes are unfolded here. */
+	private unfolded = false;
+	/** The title the day's line in the record was last written under. */
+	private lined = "";
 
 	constructor(private readonly host: DoHost) {
 		const app = host.plugin.app;
@@ -75,11 +91,13 @@ export class ReadDesk {
 				},
 				done: () => {
 					this.flush();
-					this.repaint(true);
+					this.repaint();
+					void this.writeNote().then(() => this.look());
 				},
 				closed: () => {
 					this.flush();
 					this.repaint();
+					if (!this.closed) void this.writeNote().then(() => this.look());
 				},
 			},
 		);
@@ -98,11 +116,11 @@ export class ReadDesk {
 		return { title: d?.title ?? s.readTitle, from: d?.from ?? 0, to: d?.to ?? 0, quote: d?.quote ?? "", sum: d?.sum ?? "", think: d?.think ?? "", ...(d?.note ? { note: d.note } : {}), ...this.pending };
 	}
 
-	private where(): Promise<Element> {
+	private where(): Promise<ReadElement> {
 		this.element ??= loadWheelCached(this.host.plugin)
 			.then((w) => readingElement(w.elements))
 			.catch(() => null)
-			.then((e) => e ?? { id: "", name: READ_ELEMENT.slice(READ_ELEMENT.lastIndexOf("/") + 1), folder: READ_ELEMENT });
+			.then((e) => e ?? NO_ELEMENT);
 		return this.element;
 	}
 
@@ -117,18 +135,31 @@ export class ReadDesk {
 		const t = title.trim().replace(/\s+/g, " ");
 		if (!t || this.noted?.title === t) return;
 		this.noted = { title: t, info: null };
-		const e = await this.where();
-		const f = this.app.vault.getAbstractFileByPath(normalizePath(notePath(e.folder, t)));
-		const info = f instanceof TFile ? infoOfNote(await this.app.vault.cachedRead(f), t) : null;
+		const f = findNote(this.app, await this.where(), t);
+		const info = f ? infoOfNote(await this.app.vault.cachedRead(f), t) : null;
 		if (this.noted?.title !== t || !info) return;
 		this.noted = { title: t, info };
 		if (!this.closed && !this.float.open) this.paintInfo();
 	}
 
+	/** The pages of the day, and words about them: in the book's note, or on the way into it. */
 	fulfilled(): boolean {
 		const d = this.host.day();
 		const r = this.now();
-		return reached(r, this.goal) && !!((r.sum ?? "").trim() || (r.think ?? "").trim() || (d.book ?? []).some((b) => b.trim()));
+		const pages = Math.max(pagesRead(r), this.filed.pages);
+		return pages >= Math.max(1, this.goal) && (this.filed.words || !!((r.sum ?? "").trim() || (r.think ?? "").trim() || (d.book ?? []).some((b) => b.trim())));
+	}
+
+	/** Read the book notes again: what was written elsewhere (「책 서가」, another device) counts too. */
+	private async look(): Promise<void> {
+		const notes = await loadNotes(this.app, await this.where());
+		const days = notes.flatMap((b) => b.entries.filter((e) => e.date === this.host.date));
+		const was = this.fulfilled();
+		this.known = collectBooks({ notes, lines: [], days: this.host.plugin.settings.morningDays });
+		this.filed = { pages: days.reduce((n, e) => n + pagesOfEntry(e), 0), words: days.some(hasWords) };
+		if (this.closed) return;
+		this.paintMine();
+		if (was !== this.fulfilled()) this.host.repaint();
 	}
 
 	/** Keep what changed; `soon`: a little later, so that every letter is not a save. */
@@ -153,6 +184,8 @@ export class ReadDesk {
 		// only what was typed: a title and a page carried over are not a record yet
 		const empty = !was && !next.to && !next.quote && !next.sum && !next.think && next.title === s.readTitle && next.from === (readFrom(this.host.plugin.settings.morningDays, this.host.date, next.title) ?? 0);
 		if (same || empty) return;
+		// a title corrected: its line in the record is written over, not left behind
+		if (was && was.title !== next.title && !this.lined) this.lined = was.title;
 		this.host.change((d) => ({ ...d, read: next }));
 		if (next.title !== s.readTitle) {
 			s.readTitle = next.title;
@@ -180,60 +213,36 @@ export class ReadDesk {
 		void this.writeNote();
 	}
 
-	/** The boxes on the screen, when they are the ones being typed in. */
+	/** The boxes on the screen, when they are the ones being typed in (some are not there until unfolded). */
 	private take(): void {
 		const el = this.el;
 		if (!el || !el.isConnected || this.float.open || this.host.again()) return;
 		const v = (c: string) => el.querySelector<HTMLInputElement | HTMLTextAreaElement>(c)?.value;
 		const title = v(".mlmo-read-t");
 		if (title === undefined) return;
-		this.pending = { ...this.pending, title, from: parsePage(v(".mlmo-read-from") ?? "") ?? 0, to: parsePage(v(".mlmo-read-to") ?? "") ?? 0, quote: v(".mlmo-read-quote") ?? "", sum: v(".mlmo-read-sum") ?? "", think: v(".mlmo-read-think") ?? "" };
+		const next: Partial<Read> = { title, from: parsePage(v(".mlmo-read-from") ?? "") ?? 0, to: parsePage(v(".mlmo-read-to") ?? "") ?? 0 };
+		for (const k of ["quote", "sum", "think"] as const) {
+			const x = v(`.mlmo-read-${k}`);
+			if (x !== undefined) next[k] = x;
+		}
+		this.pending = { ...this.pending, ...next };
 	}
 
-	/** The day into the book's note (a new note, a new entry on top, or today's entry again), and its line into the wheel's record. */
+	/** The day into the book's note and its line into the wheel's record. */
 	private writeNote(): Promise<void> {
 		this.writing = this.writing
 			.then(async () => {
 				const r = this.host.day().read;
 				if (this.host.again() || !r) return;
-				const e = await this.where();
-				const date = this.host.date;
-				if (hasNote(r)) {
-					const path = normalizePath(notePath(e.folder, r.title));
-					if (!path) return;
-					const info = this.info(r.title);
-					const f = this.app.vault.getAbstractFileByPath(path);
-					if (f instanceof TFile) await this.app.vault.process(f, (text) => withEntry(text, r, date, info));
-					else {
-						await this.folder(path);
-						await this.app.vault.create(path, withEntry(null, r, date, info));
-					}
-					if (r.note !== path) this.host.change((d) => (d.read ? { ...d, read: { ...d.read, note: path } } : d));
-				}
-				// the wheel counts a day by its line in the element's record of the month
-				const line = readRecordLine(this.host.day().read);
-				if (!line || !e.id) return;
-				const rec = normalizePath(recordPath(e, date.slice(0, 7)));
-				const rf = this.app.vault.getAbstractFileByPath(rec);
-				if (rf instanceof TFile) await this.app.vault.process(rf, (text) => (text.includes(line) ? text : upsertSummary(text, date, line, READ_PREFIX)));
-				else {
-					await this.folder(rec);
-					await this.app.vault.create(rec, upsertSummary(recordSkeleton(e, date.slice(0, 7)), date, line, READ_PREFIX));
-				}
+				const path = await writeReading(this.app, await this.where(), r, this.host.date, this.info(r.title), this.lined);
+				this.lined = r.title;
+				if (path && r.note !== path) this.host.change((d) => (d.read ? { ...d, read: { ...d.read, note: path } } : d));
 			})
 			.catch((e) => {
 				console.error("[MyLogs] 아침 시작 독서 노트", e);
 				new Notice(T.doNoteFailed, 10000);
 			});
 		return this.writing;
-	}
-
-	private async folder(path: string): Promise<void> {
-		let cur = "";
-		for (const part of path.slice(0, path.lastIndexOf("/")).split("/")) {
-			cur = cur ? `${cur}/${part}` : part;
-			if (!(this.app.vault.getAbstractFileByPath(cur) instanceof TFolder)) await this.app.vault.createFolder(cur);
-		}
 	}
 
 	// ───────── 책 찾기 ─────────
@@ -247,16 +256,18 @@ export class ReadDesk {
 			this.el?.querySelector<HTMLInputElement>(".mlmo-read-t")?.focus();
 			return void this.host.say(T.doBookNoTitle);
 		}
-		this.found = { state: "busy", books: [] };
+		this.found = { state: "busy", books: [], of: title };
 		this.paintInfo();
 		let books: BookInfo[] = [];
+		let down = false;
 		try {
-			books = (await findBooks(title)).books;
+			({ books, down } = await findBooks(title));
 		} catch (e) {
+			down = true;
 			console.error("[MyLogs] 책 찾기", e);
 		}
 		if (this.closed) return;
-		this.found = books.length ? { state: "list", books: books.slice(0, 6) } : { state: "none", books: [] };
+		this.found = books.length ? { state: "list", books: books.slice(0, 6), of: title } : { state: down ? "down" : "none", books: [], of: title };
 		this.paintInfo();
 	}
 
@@ -270,8 +281,53 @@ export class ReadDesk {
 		this.repaint();
 	}
 
+	/** A book read before, picked by a rough name: its title as it was, and its facts. */
+	private resume(b: ReadBook): void {
+		const x = this.el?.querySelector<HTMLInputElement>(".mlmo-read-t");
+		if (x) x.value = b.title;
+		this.found = null;
+		if (b.info) {
+			this.host.plugin.settings.morning.readBook = { ...b.info, title: b.title };
+			void this.host.plugin.saveSettingsQuiet().catch((e) => console.error("[MyLogs] 아침 시작", e));
+		}
+		this.pending = { ...this.pending, title: b.title };
+		const carried = readFrom(this.host.plugin.settings.morningDays, this.host.date, b.title);
+		if (carried && !this.now().to) this.pending.from = carried;
+		this.flush();
+		this.repaint();
+	}
+
+	/** The books already read whose name is like what is in the title box. */
+	private paintMine(): void {
+		const box = this.el?.querySelector<HTMLElement>(".mlmo-read-mine");
+		if (!box) return;
+		box.empty();
+		if (this.host.again() || this.float.open) return;
+		const typed = this.el!.querySelector<HTMLInputElement>(".mlmo-read-t")?.value.trim() ?? "";
+		const recent = [...this.known].sort((a, b) => lastDate(b).localeCompare(lastDate(a)));
+		const same = typed && recent.some((b) => b.title === typed);
+		const like = same ? [] : (typed ? findByName(recent, typed, (b) => b.title) : recent).slice(0, 3);
+		if (!like.length) return;
+		box.createSpan({ cls: "mlmo-muted", text: typed ? T.doBookMine : T.doBookRecent });
+		for (const b of like) {
+			const it = box.createEl("button", { cls: "mlmo-read-again", text: b.title, attr: { type: "button" } });
+			it.addEventListener("click", () => this.resume(b));
+		}
+	}
+
+	private paintCover(): void {
+		const box = this.el?.querySelector<HTMLElement>(".mlmo-read-cover");
+		if (!box) return;
+		box.empty();
+		const title = this.now().title.trim();
+		if (!title) return;
+		const b = this.info(title);
+		drawCover(box, { key: bookKey(title), title, ...(b ? { author: b.author, cover: b.cover } : {}) });
+	}
+
 	/** Under the title: the book that is meant, or the books to pick from. */
 	private paintInfo(): void {
+		this.paintCover();
 		const box = this.el?.querySelector<HTMLElement>(".mlmo-read-info");
 		if (!box) return;
 		box.empty();
@@ -300,7 +356,6 @@ export class ReadDesk {
 		const b = this.info(r.title);
 		if (b) {
 			const row = box.createDiv({ cls: "mlmo-read-is" });
-			if (b.cover) row.createEl("img", { attr: { src: b.cover, alt: "", loading: "lazy", referrerpolicy: "no-referrer" } });
 			const t = row.createDiv();
 			t.createDiv({ cls: "mlmo-read-facts", text: infoLine(b) });
 			const far = bookFar(b, r.to || r.from || readFrom(this.host.plugin.settings.morningDays, this.host.date, r.title) || 0);
@@ -313,7 +368,7 @@ export class ReadDesk {
 			return;
 		}
 		if (again || this.float.open) return;
-		if (found?.state === "none") box.createSpan({ cls: "mlmo-muted", text: T.doBookNoMatch });
+		if (found?.state === "none" || found?.state === "down") box.createSpan({ cls: "mlmo-muted", text: found.state === "down" ? T.doBookLookupDown : T.doBookNoMatch });
 		button(box, T.doBookFind, () => void this.search(), "mlmo-read-find", "search");
 	}
 
@@ -326,14 +381,22 @@ export class ReadDesk {
 			{ name: T.doFloatName, from: T.doReadFrom, to: T.doReadTo, page: T.doPage, quote: T.doReadQuote, quoteHint: T.doReadQuoteHint, sum: T.doReadSum, think: T.doReadThink, done: T.doFloatDone, fold: T.doFloatFold, close: T.doFloatClose, saved: T.doFloatSaved, noTitle: T.doFloatNoTitle },
 		);
 		if (this.closed) return void this.float.close();
-		if (!ok) new Notice(T.doFloatFailed, 8000);
+		if (!ok) {
+			this.unfolded = true;
+			new Notice(T.doFloatFailed, 8000);
+		}
 		else this.host.active();
 		this.repaint();
 	}
 
 	draw(el: HTMLElement): void {
 		this.el = el.createDiv({ cls: "mlmo-read" });
+		// a button under a box would be drawn anew as the box is left, and the click lost
+		this.el.addEventListener("mousedown", (e) => {
+			if ((e.target as HTMLElement).closest(".mlmo-read-info button, .mlmo-read-mine button")) e.preventDefault();
+		});
 		this.paint();
+		void this.look().catch((e) => console.error("[MyLogs] 아침 시작 독서 노트", e));
 	}
 
 	private repaint(focus = false): void {
@@ -342,20 +405,17 @@ export class ReadDesk {
 		this.host.repaint();
 	}
 
-	/** While the window is open: show here what is typed there. */
+	/** While the window is open: show here the pages typed there. */
 	private mirror(): void {
 		const el = this.el;
 		if (!el || !el.isConnected) return;
 		const r = this.now();
 		const set = (c: string, v: string) => {
-			const x = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(c);
+			const x = el.querySelector<HTMLInputElement>(c);
 			if (x && x.value !== v) x.value = v;
 		};
 		set(".mlmo-read-from", r.from ? String(r.from) : "");
 		set(".mlmo-read-to", r.to ? String(r.to) : "");
-		set(".mlmo-read-quote", r.quote ?? "");
-		set(".mlmo-read-sum", r.sum ?? "");
-		set(".mlmo-read-think", r.think ?? "");
 		this.mark();
 	}
 
@@ -375,13 +435,33 @@ export class ReadDesk {
 		const again = this.host.again();
 		const out = this.float.open;
 		const locked = again || out;
-		const s = this.host.plugin.settings.morning;
+		const float = floatAvailable();
 		const r = this.now();
 
-		const title = el.createEl("input", { cls: "mlmo-read-t", attr: { type: "text", placeholder: T.doReadTitle, "aria-label": T.doReadTitle, maxlength: "120" } });
+		const now = el.createDiv({ cls: "mlmo-read-now" });
+		now.createDiv({ cls: "mlmo-read-cover" });
+		const side = now.createDiv({ cls: "mlmo-read-side" });
+		const title = side.createEl("input", { cls: "mlmo-read-t", attr: { type: "text", placeholder: T.doReadTitle, "aria-label": T.doReadTitle, maxlength: "120" } });
 		title.value = r.title;
-		el.createDiv({ cls: "mlmo-read-info", attr: { "aria-live": "polite" } });
+		side.createDiv({ cls: "mlmo-read-mine" });
+		side.createDiv({ cls: "mlmo-read-info", attr: { "aria-live": "polite" } });
 		void this.readNoted(r.title);
+		if (!r.title) side.createEl("p", { cls: "mlmo-muted", text: T.doReadFirst });
+
+		el.createEl("p", { cls: "mlmo-read-cheer", text: ofTheDay(T.readCheers, this.host.date) });
+
+		if (!again) {
+			const go = el.createDiv({ cls: "mlmo-read-go" });
+			if (out) button(go, T.doFloatBack, () => this.float.close(), "mlmo-read-float", "arrow-down-left");
+			else
+				button(go, T.doReadStart, () => {
+					this.host.active();
+					if (float) void this.openFloat();
+					else el.querySelector<HTMLInputElement>(".mlmo-read-to")?.scrollIntoView({ block: "center", behavior: "smooth" });
+				}, "is-main mlmo-read-start", "book-open");
+			go.createEl("p", { cls: "mlmo-muted", text: out ? T.doFloatOut : float ? T.doFloatSay : T.doFloatNone });
+		}
+
 		const pages = el.createDiv({ cls: "mlmo-read-p" });
 		const num = (cls: string, word: string, v: number) => {
 			const x = pages.createEl("input", { cls, attr: { type: "text", inputmode: "numeric", placeholder: word, "aria-label": word, maxlength: "5" } });
@@ -394,13 +474,6 @@ export class ReadDesk {
 		const to = num("mlmo-read-to", T.doReadTo, r.to);
 		pages.createSpan({ text: T.doPage });
 		pages.createSpan({ cls: "mlmo-read-m", attr: { "aria-live": "polite" } });
-		if (!again && floatAvailable()) {
-			if (out) button(pages, T.doFloatBack, () => this.float.close(), "mlmo-read-float", "arrow-down-left");
-			else button(pages, T.doFloatOpen, () => void this.openFloat(), "is-main mlmo-read-float", "book-open");
-		}
-		if (out) el.createEl("p", { cls: "mlmo-read-out", text: T.doFloatOut });
-		else if (!again && !floatAvailable()) el.createEl("p", { cls: "mlmo-muted", text: T.doFloatNone });
-		else if (!again) el.createEl("p", { cls: "mlmo-muted", text: s.readTitle || r.title ? T.doFloatSay : T.doReadFirst });
 
 		const keep = () => {
 			if (locked) return;
@@ -408,36 +481,12 @@ export class ReadDesk {
 			this.flush();
 			this.mark();
 			// the title may be another book now
-			if (this.found?.state !== "busy") this.paintInfo();
-			void this.readNoted(this.now().title);
+			const t = this.now().title.trim();
+			if (this.found && this.found.state !== "busy" && this.found.of !== t) this.found = null;
+			this.paintInfo();
+			void this.readNoted(t);
 		};
-		const inputs = [title, from, to];
-		const area = (cls: string, word: string, hint: string, v: string) => {
-			el.createEl("label", { cls: "mlmo-read-l", text: word, attr: { for: cls } });
-			const x = el.createEl("textarea", { cls: `mlmo-read-box ${cls}`, attr: { id: cls, placeholder: hint, spellcheck: "false" } });
-			x.value = v;
-			x.readOnly = locked;
-			// the box is as tall as its words (from a roomy least to most of the screen)
-			const fit = () => {
-				x.style.height = "auto";
-				x.style.height = `${Math.min(Math.max(x.scrollHeight + 4, 170), Math.round(window.innerHeight * 0.7))}px`;
-			};
-			window.setTimeout(fit, 0);
-			watch(x, {
-				typed: () => {
-					fit();
-					if (locked) return;
-					this.put({ [cls === "mlmo-read-sum" ? "sum" : cls === "mlmo-read-quote" ? "quote" : "think"]: x.value }, true);
-					this.host.active();
-				},
-				left: keep,
-			});
-			return x;
-		};
-		area("mlmo-read-quote", T.doReadQuote, T.doReadQuoteHint, r.quote ?? "");
-		const sum = area("mlmo-read-sum", T.doReadSum, T.doReadSumHint(this.goal), r.sum ?? "");
-		area("mlmo-read-think", T.doReadThink, T.doReadThinkHint, r.think ?? "");
-		for (const x of inputs) {
+		for (const x of [title, from, to]) {
 			x.disabled = locked;
 			x.addEventListener("blur", keep);
 			x.addEventListener("change", keep);
@@ -446,8 +495,52 @@ export class ReadDesk {
 				e.preventDefault();
 				e.stopPropagation();
 				keep();
-				(x === title ? from : x === from ? to : sum).focus();
+				if (x === title) from.focus();
+				else if (x === from) to.focus();
+				else x.blur();
 			});
+		}
+		title.addEventListener("input", () => this.paintMine());
+
+		// 원문 · 요약 · 내 생각 are written elsewhere; here only the way there
+		const way = el.createDiv({ cls: "mlmo-read-way" });
+		if (!again && !out)
+			button(way, this.unfolded ? T.doReadFold : T.doReadWrite, () => {
+				if (float) return void this.openFloat();
+				this.take();
+				this.flush();
+				this.unfolded = !this.unfolded;
+				this.repaint(this.unfolded);
+			}, "is-plain mlmo-read-write", "pencil");
+		if ((r.sum ?? "").trim() || (r.think ?? "").trim() || this.filed.words) way.createSpan({ cls: "mlmo-muted", text: T.doReadKept });
+
+		let sum: HTMLTextAreaElement | null = null;
+		if (this.unfolded && !float) {
+			const area = (cls: string, k: "quote" | "sum" | "think", word: string, hint: string) => {
+				el.createEl("label", { cls: "mlmo-read-l", text: word, attr: { for: cls } });
+				const x = el.createEl("textarea", { cls: `mlmo-read-box ${cls}`, attr: { id: cls, placeholder: hint, spellcheck: "false" } });
+				x.value = r[k] ?? "";
+				x.readOnly = locked;
+				// the box is as tall as its words (from a roomy least to most of the screen)
+				const fit = () => {
+					x.style.height = "auto";
+					x.style.height = `${Math.min(Math.max(x.scrollHeight + 4, 170), Math.round(window.innerHeight * 0.7))}px`;
+				};
+				window.setTimeout(fit, 0);
+				watch(x, {
+					typed: () => {
+						fit();
+						if (locked) return;
+						this.put({ [k]: x.value }, true);
+						this.host.active();
+					},
+					left: keep,
+				});
+				return x;
+			};
+			area("mlmo-read-quote", "quote", T.doReadQuote, T.doReadQuoteHint);
+			sum = area("mlmo-read-sum", "sum", T.doReadSum, T.doReadSumHint(this.goal));
+			area("mlmo-read-think", "think", T.doReadThink, T.doReadThinkHint);
 		}
 		const old = (this.host.day().book ?? []).filter((b) => b.trim());
 		if (old.length) {
@@ -459,6 +552,7 @@ export class ReadDesk {
 		if (note) el.createEl("p", { cls: "mlmo-muted mlmo-read-note", text: T.doNoteAt(note) });
 		this.mark();
 		this.paintInfo();
-		if (focus && !locked) sum.focus({ preventScroll: true });
+		this.paintMine();
+		if (focus) sum?.focus({ preventScroll: true });
 	}
 }
