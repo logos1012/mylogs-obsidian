@@ -1,5 +1,0 @@
-{
-	"extends": "../tsconfig.json",
-	"compilerOptions": { "target": "ES2022", "lib": ["DOM", "DOM.Iterable", "ES2023"], "useDefineForClassFields": false, "baseUrl": ".." },
-	"include": ["server/**/*.ts", "client/**/*.ts", "shared/**/*.ts", "test/**/*.ts"]
-}

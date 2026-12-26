@@ -1,4 +1,0 @@
-#!/bin/zsh
-# 지금 노트를 터미널에서 읽고 고친다. 쓰는 법: note help
-export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
-exec node "${0:A:h}/note.mjs" "$@"
