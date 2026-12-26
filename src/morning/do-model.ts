@@ -19,7 +19,7 @@ export function mustLeft(plan: readonly StepSetting[], d: MorningDay): { id: Ste
 	return plan.filter((s) => MUST.includes(s.id) && d.log[s.id]?.state !== "done").map((s) => ({ id: s.id, ...(d.log[s.id] ? { log: d.log[s.id]! } : {}) }));
 }
 
-// ───────────────────────── 글쓰기: 파일과 편집기 사이 ─────────────────────────
+// ───────────────────────── 글쓰기: 노트에서 읽는 것 ─────────────────────────
 
 const FM_RE = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)*/;
 
@@ -27,35 +27,6 @@ const FM_RE = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)(?:[ \t]*\
 export function splitNote(text: string): { head: string; body: string } {
 	const head = FM_RE.exec(text)?.[0] ?? "";
 	return { head, body: text.slice(head.length) };
-}
-
-/**
- * A text box keeps only `\n`. "\n" or "\r\n" when the body can go through one and come back the same;
- * null when its line ends are mixed (then it is not edited here).
- */
-export function lineEnds(body: string): "\n" | "\r\n" | null {
-	const crlf = (body.match(/\r\n/g) ?? []).length;
-	const cr = (body.match(/\r/g) ?? []).length;
-	const lf = (body.match(/\n/g) ?? []).length;
-	if (!cr) return "\n";
-	return cr === crlf && lf === crlf ? "\r\n" : null;
-}
-export const toBox = (body: string) => body.replace(/\r\n/g, "\n");
-export const fromBox = (text: string, sep: "\n" | "\r\n") => (sep === "\n" ? text : text.replace(/\n/g, "\r\n"));
-
-/**
- * What saving has to do. `base`: the file as it was loaded (or saved last), `disk`: as it is now,
- * `mine`: as the screen has it.
- * - `none`: nothing was written here and nothing changed there
- * - `reload`: nothing was written here, the file changed: take it in
- * - `write`: the file is as it was: write
- * - `conflict`: both changed: nothing is written, the writer chooses
- */
-export type SaveKind = "none" | "reload" | "write" | "conflict";
-export function saveKind(base: string, disk: string, mine: string): SaveKind {
-	if (mine === disk) return "none";
-	if (mine === base) return "reload";
-	return disk === base ? "write" : "conflict";
 }
 
 /** Where the writing stopped: the last 소제목 and the last line of words. */
@@ -248,7 +219,7 @@ export function withEntry(text: string | null, r: Read, date: string, info?: Boo
 
 /** `status` words of a chapter still to be written. Any other word (「초고」 · 「퇴고」 · 「완료」 …) says it is written. */
 export const NOT_WRITTEN: readonly string[] = ["쓰기 전", "쓰는 중", "작성 중", "진행"];
-/** What 「다 썼어요」 writes into the chapter, and what taking it back writes. */
+/** What 「다 썼어요」 (in 「책 쓰기」) writes into the chapter, and what taking it back writes. */
 export const WRITTEN = "초고";
 export const UNWRITTEN = "쓰기 전";
 
@@ -282,36 +253,4 @@ export function chapterToOpen<C extends ChapterLike>(chapters: readonly C[], las
 		if (!chapterDone(c)) return c;
 	}
 	return chapters[Math.max(0, at)];
-}
-
-/** The picker: chapters to write in book order, then the written ones. */
-export function chapterOrder<C extends ChapterLike>(chapters: readonly C[]): C[] {
-	return [...chapters.filter((c) => !chapterDone(c)), ...chapters.filter(chapterDone)];
-}
-
-/** The later of two paths by when each was worked on (0 = never). */
-export function laterOf(a: { path: string; at: number }, b: { path: string; at: number }): string {
-	if (!a.path) return b.path;
-	if (!b.path) return a.path;
-	return b.at > a.at ? b.path : a.path;
-}
-
-// ───────────────────────── 글 옆의 마인드맵 ─────────────────────────
-
-export interface MapSidePrefs {
-	open: boolean;
-	/** 「이 꼭지」 · 「책 전체」 */
-	scope: string;
-}
-
-/** Whether the mind map was open beside the text, as kept between mornings. Anything unreadable = closed. */
-export function parseMapSide(raw: unknown): MapSidePrefs {
-	let v: unknown = raw;
-	try {
-		if (typeof raw === "string") v = JSON.parse(raw);
-	} catch {
-		v = null;
-	}
-	const o = (v && typeof v === "object" ? v : {}) as Partial<MapSidePrefs>;
-	return { open: o.open === true, scope: typeof o.scope === "string" ? o.scope : "" };
 }

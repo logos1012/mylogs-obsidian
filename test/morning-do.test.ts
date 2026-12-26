@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chapterOf } from "../src/book/model.ts";
-import { fromBox, lineEnds, MUST, mustLeft, pagesRead, parsePage, reached, readFrom, readWord, saveKind, signed, splitNote, stoppedAt, toBox, wroteBefore, wroteToday } from "../src/morning/do-model.ts";
+import { MUST, mustLeft, pagesRead, parsePage, reached, readFrom, readWord, signed, splitNote, stoppedAt, wroteBefore, wroteToday } from "../src/morning/do-model.ts";
 import { DEFAULT_MORNING, mergeMorning, type MorningDay, planOf } from "../src/morning/model.ts";
 import { recordLines, reportOf, withRecord } from "../src/morning/record.ts";
 
@@ -61,29 +61,9 @@ test("the day before: its writing reaches to this morning's start, in the same b
 	assert.deepEqual(wroteBefore(days, "2026-12-24", { book: "다른 책", start: 950, now: 950 }), { date: "2026-12-21", chars: 950 });
 });
 
-test("a chapter goes through the text box and comes back byte for byte", () => {
-	for (const text of ["---\ntitle: 가\n---\n\n# 가\n\n글\n", "\uFEFF---\r\ntitle: 가\r\n---\r\n\r\n# 가\r\n\r\n글\r\n", "속성 없는 글\n\n둘째 줄", "", "---\ntitle: 가\n---\n"]) {
-		const { head, body } = splitNote(text);
-		const sep = lineEnds(body);
-		assert.ok(sep);
-		assert.equal(head + fromBox(toBox(body), sep!), text);
-		assert.ok(!toBox(body).includes("\r"));
-	}
+test("the properties block is left out of where the writing stopped", () => {
 	assert.deepEqual(splitNote("---\ntitle: 가\n---\n\n\n글"), { head: "---\ntitle: 가\n---\n\n\n", body: "글" });
 	assert.equal(splitNote("--- 줄\n글").head, "");
-	assert.equal(lineEnds("가\r\n나\n다"), null, "섞인 줄바꿈은 여기서 고치지 않는다");
-	assert.equal(lineEnds("가\r나"), null);
-});
-
-test("saving never writes over a file that changed elsewhere", () => {
-	const base = "---\na: 1\n---\n\n글";
-	assert.equal(saveKind(base, base, base), "none");
-	assert.equal(saveKind(base, base, `${base} 더`), "write");
-	assert.equal(saveKind(base, `${base} 남이`, base), "reload", "내가 쓴 것이 없으면 바뀐 글을 받는다");
-	assert.equal(saveKind(base, `${base} 남이`, `${base} 내가`), "conflict", "둘 다 바뀌면 쓰지 않는다");
-	assert.equal(saveKind(base, `${base} 같이`, `${base} 같이`), "none", "같은 글이면 쓸 것이 없다");
-	// a change of the properties alone (sync, 「책 쓰기」) is a change too
-	assert.equal(saveKind(base, base.replace("a: 1", "a: 2"), `${base} 내가`), "conflict");
 });
 
 test("where the writing stopped", () => {

@@ -353,6 +353,29 @@ export function chapterOf(path: string, text: string): Chapter {
 	};
 }
 
+// ───────────────────────── 하루의 시작 분량 ─────────────────────────
+
+/** Kept as `{ date, start: { manuscript folder: characters } }`; anything unreadable or of another day is empty. */
+function dayStarts(raw: unknown, date: string): Record<string, number> {
+	try {
+		const v = (typeof raw === "string" ? JSON.parse(raw) : raw) as { date?: unknown; start?: Record<string, number> } | null;
+		return v?.date === date && v.start && typeof v.start === "object" ? v.start : {};
+	} catch {
+		return {};
+	}
+}
+
+export function dayStartIn(raw: unknown, date: string, book: string): number | null {
+	const n = dayStarts(raw, date)[book];
+	return typeof n === "number" ? n : null;
+}
+
+/** What to keep after a save: null when the day's start of this book is noted already. */
+export function withDayStart(raw: unknown, date: string, book: string, chars: number): string | null {
+	const start = dayStarts(raw, date);
+	return typeof start[book] === "number" ? null : JSON.stringify({ date, start: { ...start, [book]: chars } });
+}
+
 // ───────────────────────── 밖에서 바뀐 파일 ─────────────────────────
 
 /** The one region where `b` differs from `a`: a[from,aTo) became b[from,bTo). */

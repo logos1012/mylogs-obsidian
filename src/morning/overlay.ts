@@ -216,6 +216,7 @@ export class MorningOverlay {
 			again: () => false,
 			say: (text) => this.say(text),
 			left: (id) => this.minutes(id) * 60 - this.spent(id),
+			open: (go) => void this.openScreen(go),
 		}));
 	}
 	private inside(id: StepId | null): id is StepId {
@@ -419,7 +420,7 @@ export class MorningOverlay {
 
 	// ───────── 2부 ─────────
 
-	private async openScreen(): Promise<void> {
+	private async openScreen(go?: () => Promise<void>): Promise<void> {
 		const id = this.step;
 		if (!id) return;
 		// what was typed here is in the file before the other screen reads it
@@ -427,7 +428,7 @@ export class MorningOverlay {
 		this.run(true);
 		this.shrink();
 		try {
-			await this.host.openStep(id);
+			await (go ? go() : this.host.openStep(id));
 		} catch (e) {
 			console.error("[MyLogs] 아침 시작", e);
 			new Notice(T.openFailed);
@@ -578,7 +579,7 @@ export class MorningOverlay {
 		this.paintClock();
 		const h = el.querySelector<HTMLElement>("h1");
 		h?.setAttr("tabindex", "-1");
-		if (focus && this.page !== "paste" && !this.root.contains(this.doc.activeElement?.closest(".mlmo-write") ?? null)) h?.focus({ preventScroll: true });
+		if (focus && this.page !== "paste") h?.focus({ preventScroll: true });
 		if (this.page === "step" && this.slide === 0) {
 			const plan = this.plan();
 			this.say(`${T.stepCount(plan.findIndex((s) => s.id === this.step) + 1, plan.length)}, ${T.steps[this.step!]}`);
@@ -1068,8 +1069,7 @@ export class MorningOverlay {
 		const say = this.day.log[id]?.state === "done" ? T.doDone : (T.doingIn[id] ?? "");
 		el.createEl("p", { cls: "mlmo-muted mlmo-do-say", text: [say, this.day.must ? `${T.must}: ${this.day.must}` : ""].filter(Boolean).join("  ·  ") });
 		this.desk.draw(el, id);
-		if (id === "write" && Platform.isPhone) el.createEl("p", { cls: "mlmo-muted", text: T.doPhone });
-		const open = { write: T.openBook, topic: T.openWriting, english: T.openEnglish }[id as string];
+		const open = { english: T.openEnglish }[id as string];
 		if (open) this.button(el.createDiv({ cls: "mlmo-acts mlmo-do-more" }), open, () => void this.openScreen(), "is-plain mlmo-open", "arrow-up-right");
 		this.paintRun();
 	}
@@ -1242,8 +1242,6 @@ export class MorningOverlay {
 		e.stopPropagation();
 		if (e.isComposing) return;
 		const at = e.target as HTMLElement;
-		// the mind map has its own keys (Tab · Enter · arrows · Esc): none of them is the screen's
-		if (at.closest?.(".mlmo-map-body")) return;
 		const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName);
 		if (e.key === "Escape") {
 			e.preventDefault();
