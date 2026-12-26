@@ -132,6 +132,19 @@ def duplicate(vid: str, title: str, sec: int, entries: list[dict]) -> tuple[str,
     return None
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """임시 파일에 다 쓰고 바꿔치기: 중간에 멈춰도 반만 쓰인 파일이 남지 않는다. 권한은 그대로 둔다."""
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 # ───────────────────────── 음성 · 받아쓰기 ─────────────────────────
 
 def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -244,7 +257,7 @@ SYSTEM = """너는 한국어 화자의 영어 듣기 코치다. 미국 시트콤
 def ask_ai(title: str, sents: list[dict]) -> dict:
     prompt = f"{SYSTEM}\n\n장면: Friends 「{title}」\n\n문장:\n" + "\n".join(f"{i + 1}. {s['text']}" for i, s in enumerate(sents))
     with tempfile.TemporaryDirectory() as cwd:
-        p = subprocess.run(["claude", "-p", "--output-format", "text"], input=prompt, capture_output=True, text=True, cwd=cwd, timeout=600)
+        p = subprocess.run(["claude", "-p", "--output-format", "text", "--strict-mcp-config", "--tools", ""], input=prompt, capture_output=True, text=True, cwd=cwd, timeout=600)
     if p.returncode != 0:
         raise RuntimeError(f"claude -p 실패: {p.stderr.strip()[:200]}")
     t = re.sub(r"```(?:json)?", "", p.stdout)
@@ -313,22 +326,24 @@ def check(sents: list[dict], ai: dict, dur: float) -> list[str]:
 
 # ───────────────────────── 한 클립 ─────────────────────────
 
-def make_one(link: str, vault: Path, model: Path, today: str, stats: dict, keep: Path | None) -> str:
+def make_one(link: str, vault: Path, model: Path, today: str, stats: dict, keep: Path | None, skip_similar: bool = False) -> str:
     vid = video_id(link)
     if not vid:
         return f"링크를 알아보지 못함: {link}"
     reg = vault / REGISTRY
     if not reg.exists():
         reg.parent.mkdir(parents=True, exist_ok=True)
-        reg.write_text(registry_skeleton(today), encoding="utf-8")
+        write_atomic(reg, registry_skeleton(today))
     entries, _ = parse_registry(reg.read_text(encoding="utf-8"))
     d = duplicate(vid, "", 0, entries)
     if d:
-        reg.write_text(without_links(reg.read_text(encoding="utf-8"), [vid]), encoding="utf-8")
+        write_atomic(reg, without_links(reg.read_text(encoding="utf-8"), [vid]))
         return f"이미 있음: {d[1]['title']} ({d[1]['added']})"
     m = meta(vid)
     note = ""
     d = duplicate(vid, m["title"], m["sec"], entries)
+    if d and skip_similar:
+        return f"비슷한 것 있어 넣지 않음: {m['title']} ({vid}) ↔ {d[1]['title']} ({d[1]['id']})"
     if d:
         note = f" · 비슷한 것 있음: {d[1]['title']} ({d[1]['id']}, {d[1]['added']})"
     with tempfile.TemporaryDirectory(prefix="mylogs-listen-") as t:
@@ -360,9 +375,9 @@ def make_one(link: str, vault: Path, model: Path, today: str, stats: dict, keep:
     name = note_name(m["title"], vid)
     path = vault / LESSONS / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(lesson_text(m, sents, ai, today, dur), encoding="utf-8")
+    write_atomic(path, lesson_text(m, sents, ai, today, dur))
     e = {"id": vid, "title": m["title"], "sec": int(round(dur)), "added": today}
-    reg.write_text(with_entry(reg.read_text(encoding="utf-8"), entry_line(e, f"{LESSONS}/{name}"), [vid], today), encoding="utf-8")
+    write_atomic(reg, with_entry(reg.read_text(encoding="utf-8"), entry_line(e, f"{LESSONS}/{name}"), [vid], today))
     return f"만듦: {m['title']} ({vid}) · 문장 {len(sents)}개 · {dur:.0f}초{note}"
 
 
