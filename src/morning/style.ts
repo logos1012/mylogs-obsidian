@@ -162,6 +162,25 @@ export const MORNING_CSS = `
 .mlmo-card-x { font-size: 14px; color: var(--cream-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .mlmo-card-m { font-size: 13px; color: var(--cream-2); font-variant-numeric: tabular-nums; }
 .mlmo-read { display: grid; gap: 10px; }
+.mlmo-read-now { display: flex; align-items: flex-start; gap: 20px; }
+.mlmo-read-side { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.mlmo-read-cover:empty { display: none; }
+.mlmo-read-cover .mlbk-cover { width: 116px; height: 170px; flex: none; }
+.mlmo-read-cheer { margin: 14px 0 6px; font-family: ${SERIF}; font-size: 24px; line-height: 1.55; color: var(--cream); text-wrap: balance; }
+.mlmo-read-go { display: grid; gap: 6px; }
+.mlmo .mlmo-read-go button.mlmo-btn.is-main { min-height: 64px; width: 100%; font-size: 21px; border-radius: 32px; }
+.mlmo-read-go p { margin: 0; text-align: center; }
+.mlmo-read-way { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mlmo .mlmo-read-way button.mlmo-btn { min-height: 34px; padding: 4px 8px; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+.mlmo-read-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14.5px; }
+.mlmo-read-mine:empty { display: none; }
+.mlmo .mlmo-read-again { padding: 3px 12px; border-radius: 16px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25); }
+.mlmo .mlmo-read-again:hover { border-color: var(--honey); }
+.mlbk-cover { position: relative; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-radius: 3px 8px 8px 3px; box-shadow: inset 5px 0 0 rgba(0, 0, 0, .2), 0 6px 18px rgba(0, 0, 0, .35); padding: 14px 10px 10px 15px; color: #f6efe0; background: #6c292e; word-break: keep-all; overflow-wrap: anywhere; }
+.mlbk-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mlbk-cover-t { font-family: ${SERIF}; font-weight: 700; font-size: 15px; line-height: 1.4; }
+.mlbk-cover-a { font-size: 11px; line-height: 1.4; opacity: .8; }
+.mlbk-t1 { background: #26355a; } .mlbk-t2 { background: #2c503a; } .mlbk-t3 { background: #3a3a37; } .mlbk-t4 { background: #4b5a74; } .mlbk-t5 { background: #8a6a2a; } .mlbk-t6 { background: #5a3a5f; } .mlbk-t7 { background: #a5482a; }
 .mlmo-read-p { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .mlmo .mlmo-read-p input[type="text"] { width: 104px; text-align: center; font-variant-numeric: tabular-nums; }
 .mlmo-read-m { margin-left: 6px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--line); color: var(--cream-2); font-size: 15.5px; font-variant-numeric: tabular-nums; }
@@ -171,7 +190,6 @@ export const MORNING_CSS = `
 .mlmo .mlmo-eng-tabs button.mlmo-btn { min-height: 38px; padding: 6px 15px; font-size: 15px; border-radius: 20px; }
 .mlmo .mlmo-eng-tabs button.mlmo-btn.is-on { background: var(--honey); border-color: var(--honey); color: #2b1c0e; font-weight: 700; }
 .mlmo .mlmo-eng-tabs button.mlmo-btn.is-done:not(.is-on) { color: var(--cream-2); border-color: var(--line); }
-.mlmo .mlmo-read-p button.mlmo-btn { min-height: 40px; padding: 6px 16px; font-size: 15.5px; margin-left: auto; }
 .mlmo-read-l { display: block; margin: 12px 0 0; font-size: 15px; color: var(--honey); font-weight: 600; }
 .mlmo textarea.mlmo-read-box { min-height: 170px; max-height: none; height: 170px; padding: 14px 16px; font-size: 17px; line-height: 1.8; white-space: pre-wrap; resize: vertical; background: rgba(20, 13, 9, .66); }
 .mlmo textarea.mlmo-read-box[readonly] { opacity: .85; }
@@ -179,7 +197,7 @@ export const MORNING_CSS = `
 .mlmo-read-info { display: grid; gap: 8px; font-size: 15px; }
 .mlmo-read-info:empty { display: none; }
 .mlmo-read-is { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.mlmo-read-is img, .mlmo-read-book img { width: 38px; height: 54px; object-fit: cover; border-radius: 4px; flex: none; background: rgba(0, 0, 0, .3); }
+.mlmo-read-book img { width: 38px; height: 54px; object-fit: cover; border-radius: 4px; flex: none; background: rgba(0, 0, 0, .3); }
 .mlmo-read-is > div { flex: 1; min-width: 200px; }
 .mlmo-read-facts { color: var(--cream-2); }
 .mlmo-read-far { display: inline-block; vertical-align: middle; width: 160px; height: 6px; margin-right: 10px; border-radius: 3px; background: rgba(248, 239, 223, .18); overflow: hidden; }
@@ -287,8 +305,6 @@ export const MORNING_CSS = `
 .mlmo-foot > button { white-space: nowrap; flex: none; }
 .mlmo-foot .is-gap { flex: 1; }
 .mlmo-foot button.mlmo-btn.is-main { min-width: 132px; }
-.mlmo-why { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.mlmo-why > span { width: 100%; font-size: 15px; color: var(--cream-2); }
 .mlmo-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .mlmo-unknown { font-size: 15px; color: #ffdca0; }
 
@@ -332,7 +348,9 @@ export const MORNING_CSS = `
 	.mlmo-read-m { margin-left: 0; }
 	.mlmo-eng-card { padding: 16px; }
 	.mlmo textarea.mlmo-read-box { min-height: 130px; font-size: 16.5px; }
-	.mlmo .mlmo-read-p button.mlmo-btn { margin-left: 0; }
+	.mlmo-read-now { gap: 12px; }
+	.mlmo-read-cover .mlbk-cover { width: 84px; height: 124px; padding: 8px 6px 6px 10px; }
+	.mlmo-read-cheer { font-size: 20px; }
 	.mlmo-eng-group { grid-template-columns: 1fr; }
 }
 @media (max-height: 560px) {

@@ -275,7 +275,7 @@ export function briefNote({ morning, plan, day, src, now }: BriefInput): string 
 		const log = day.log[step.id];
 		out.push("", `## ${i + 1}. ${T.steps[step.id]}`, "");
 		if (log) {
-			out.push(log.state === "done" ? "이미 한 단계예요. 다음으로 넘어가요." : `오늘은 건너뛴 단계예요. 이유: ${speak(log.note || T.whys[log.why ?? "other"])}`);
+			out.push(log.state === "done" ? "이미 한 단계예요. 다음으로 넘어가요." : log.why ? `오늘은 건너뛴 단계예요. 이유: ${speak(log.note || T.whys[log.why])}` : "오늘은 건너뛴 단계예요.");
 			return;
 		}
 		out.push(`시간: 약 ${step.minutes}분`, "");

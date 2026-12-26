@@ -21,7 +21,9 @@ export function spentWord(sec: number): string {
 	if (m < 1) return sec > 0 ? "1분 미만" : "";
 	return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
 }
-export const whyWord = (l: StepLog) => (l.why === "other" && l.note ? l.note : T.whys[l.why ?? "other"]);
+/** Why a step was skipped, when something said so (a spoken result, older days); "" otherwise. */
+export const whyWord = (l: StepLog) => (l.why === "other" && l.note ? l.note : l.why ? T.whys[l.why] : "");
+const because = (l: StepLog) => (whyWord(l) ? `(${flat(whyWord(l))})` : "");
 
 export interface Report {
 	done: { id: StepId; log: StepLog }[];
@@ -65,7 +67,7 @@ export function reportOf(day: MorningDay, plan: readonly StepSetting[] = []): Re
 }
 
 /** 「글쓰기(시간이 없어요)」, or the step alone when it was never reached. */
-export const leftWord = (x: { id: StepId; log?: StepLog }) => `${T.steps[x.id]}${x.log ? `(${flat(whyWord(x.log))})` : ""}`;
+export const leftWord = (x: { id: StepId; log?: StepLog }) => `${T.steps[x.id]}${x.log ? because(x.log) : ""}`;
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const named = (s: string) => (flat(s) ? ` (「${flat(s)}」)` : "");
@@ -78,7 +80,7 @@ export function recordLines(day: MorningDay, plan: readonly StepSetting[] = []):
 	if (r.must) out.push(`- ${T.must}: ${flat(r.must)}`);
 	// 1부 is only seen; what was made is worth its own time
 	if (r.done.length) out.push(`- ${T.done}: ${r.done.map((x) => T.steps[x.id] + (PART_OF[x.id] === 2 ? took(x.log) : "")).join(", ")}${spentWord(r.sec) ? ` (모두 ${spentWord(r.sec)})` : ""}`);
-	if (r.skipped.length) out.push(`- ${T.skipped}: ${r.skipped.map((x) => `${T.steps[x.id]}(${flat(whyWord(x.log))})`).join(", ")}`);
+	if (r.skipped.length) out.push(`- ${T.skipped}: ${r.skipped.map((x) => `${T.steps[x.id]}${because(x.log)}`).join(", ")}`);
 	if (r.left.length) out.push(`- ${T.undone}: ${r.left.map(leftWord).join(", ")}`);
 	if (r.wrote) out.push(`- ${T.wrote}: ${signed(r.wrote)}자${named(r.wroteIn)}`);
 	if (r.piece) out.push(`- ${T.wrotePiece}: ${signed(r.piece)}자${named(r.pieceTopic)}`);
