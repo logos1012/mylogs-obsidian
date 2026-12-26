@@ -324,7 +324,7 @@ const ko = {
 	doFloatNone: "읽고 돌아와 끝 쪽을 적고, 「요약 · 내 생각 적기」를 눌러요.",
 	doFloatFailed: "메모 창을 띄우지 못했어요. 아래 칸에 적어 주세요.",
 	doFloatName: "책 읽기 메모",
-	doFloatDone: "다 읽었어요",
+	doFloatDone: "오늘은 여기까지",
 	doFloatFold: "접기 / 펴기",
 	doFloatClose: "창 닫기",
 	doFloatSaved: "저장됨",
