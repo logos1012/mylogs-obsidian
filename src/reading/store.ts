@@ -8,7 +8,7 @@ import { recordPath, recordSkeleton, RECORD_DIR } from "../flywheel/wheel.ts";
 import type { BookInfo } from "../morning/book-info.ts";
 import { hasNote, notePath, READ_ELEMENT, READ_OUT, readRecordLine, withEntry } from "../morning/do-model.ts";
 import type { Read } from "../morning/model.ts";
-import { bookKey, parseBookNote, parseReadLines, type ReadBook, type ReadEntry, upsertReadLine } from "./model.ts";
+import { bookKey, parseBookNote, parseReadLines, type ReadBook, type ReadEntry, upsertReadLine, moveKept, withFinished } from "./model.ts";
 
 export interface ReadElement {
 	id: string;
@@ -83,4 +83,26 @@ export async function writeReading(app: App, e: ReadElement, r: Read, date: stri
 		await app.vault.create(rec, upsertReadLine(recordSkeleton(e, date.slice(0, 7)), date, line, title, was));
 	}
 	return path;
+}
+
+/**
+ * 「다 읽었어요」 (`date`) or taking it back ("") in the book's notes. False when the book has none:
+ * a note is only made for words, so the caller keeps the day in the settings until there is one.
+ */
+export async function markFinished(app: App, e: ReadElement, key: string, date: string): Promise<boolean> {
+	const notes = (await loadNotes(app, e)).filter((n) => n.key === key);
+	// taking it back clears every note of the book; marking needs one
+	for (const n of date ? notes.slice(0, 1) : notes) {
+		const f = app.vault.getAbstractFileByPath(n.path);
+		if (f instanceof TFile) await app.vault.process(f, (text) => withFinished(text, date));
+	}
+	return notes.length > 0;
+}
+
+/** The finished days kept in the settings, into the notes that exist by now (`moveKept`). */
+export function moveFinished(app: App, notes: readonly { key: string; path: string }[], kept: Record<string, string>): Promise<Record<string, string> | null> {
+	return moveKept(notes, kept, async (path, edit) => {
+		const f = app.vault.getAbstractFileByPath(path);
+		return f instanceof TFile ? app.vault.process(f, edit) : null;
+	});
 }

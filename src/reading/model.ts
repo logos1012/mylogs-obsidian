@@ -37,6 +37,8 @@ export interface ReadBook {
 	info: BookInfo | null;
 	/** Newest first. */
 	entries: ReadEntry[];
+	/** Said to be read to the end (「다 읽었어요」): the note's `finished`, or what the settings keep for a book without a note. */
+	finished?: string;
 }
 
 export const bookKey = (title: string) => foldName(noteName(title));
@@ -88,6 +90,56 @@ export function parseEntries(text: string): ReadEntry[] {
 	return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
+const FINISHED_RE = /^finished:[ \t]*["']?(\d{4}-\d{2}-\d{2})["']?[ \t]*$/m;
+
+/**
+ * A book's note with `finished: date` in its properties, or without that line when `date` is "".
+ * No other line is touched; a text with no properties block is left as it is.
+ */
+export function withFinished(text: string, date: string): string {
+	const eol = text.includes("\r\n") ? "\r\n" : "\n";
+	const lines = text.split(/\r?\n/);
+	if (lines[0].replace(/^\uFEFF/, "") !== "---") return text;
+	const end = lines.indexOf("---", 1);
+	if (end < 0) return text;
+	const at = lines.findIndex((l, i) => i > 0 && i < end && /^finished:/.test(l));
+	if (!date) {
+		if (at < 0) return text;
+		lines.splice(at, 1);
+	} else if (at >= 0) lines[at] = `finished: ${date}`;
+	else {
+		// before `created`/`updated`, so the note's own dates stay last
+		const dates = lines.findIndex((l, i) => i > 0 && i < end && /^(created|updated):/.test(l));
+		lines.splice(dates > 0 ? dates : end, 0, `finished: ${date}`);
+	}
+	return lines.join(eol);
+}
+
+/** The `finished` day of a note's properties; "" when it has none. */
+export function finishedOfNote(text: string): string {
+	const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+	return (fm && FINISHED_RE.exec(fm.replace(/\r/g, ""))?.[1]) || "";
+}
+
+/**
+ * The finished days kept in the settings, into the notes that exist by now. `edit` rewrites a file
+ * and returns its new text (null = no such file). Returns what is still to be kept, or null when
+ * nothing moved. A note that says a day itself keeps its own.
+ */
+export async function moveKept(notes: readonly { key: string; path: string }[], kept: Record<string, string>, edit: (path: string, change: (text: string) => string) => Promise<string | null>): Promise<Record<string, string> | null> {
+	let left: Record<string, string> | null = null;
+	for (const n of notes) {
+		const date = (left ?? kept)[n.key];
+		if (!date || !n.path) continue;
+		const text = await edit(n.path, (t) => (finishedOfNote(t) ? t : withFinished(t, date)));
+		// no properties to write in: the settings go on keeping it
+		if (text === null || !finishedOfNote(text)) continue;
+		left ??= { ...kept };
+		delete left[n.key];
+	}
+	return left;
+}
+
 /** A book's note; null when the text is not one (`type: reading-note`). */
 export function parseBookNote(path: string, text: string): ReadBook | null {
 	const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
@@ -100,7 +152,7 @@ export function parseBookNote(path: string, text: string): ReadBook | null {
 		// as written
 	}
 	title = title.normalize("NFC") || name;
-	return { key: bookKey(title), title, path, info: infoOfNote(text, title), entries: parseEntries(text) };
+	return { key: bookKey(title), title, path, info: infoOfNote(text, title), entries: parseEntries(text), finished: finishedOfNote(text) };
 }
 
 // ───────────────────────── the records ─────────────────────────
@@ -148,6 +200,8 @@ export interface Sources {
 	days: Record<string, MorningDay>;
 	/** The book 「아침 시작」 has named now, and its facts from the search. */
 	current?: { title: string; info: BookInfo | null };
+	/** The finished days kept in the settings for books without a note (`bookKey` → date). */
+	finished?: Record<string, string>;
 }
 
 const entryOfRead = (date: string, r: Read): ReadEntry => ({ date, from: r.from, to: r.to, quote: r.quote ?? "", sum: r.sum ?? "", think: r.think ?? "", rest: "" });
@@ -157,7 +211,10 @@ export function collectBooks(s: Sources): ReadBook[] {
 	const books = new Map<string, ReadBook>();
 	for (const n of s.notes) {
 		const had = books.get(n.key);
-		if (had) had.entries.push(...n.entries.filter((e) => !had.entries.some((x) => x.date === e.date)));
+		if (had) {
+			had.entries.push(...n.entries.filter((e) => !had.entries.some((x) => x.date === e.date)));
+			had.finished ||= n.finished;
+		}
 		else books.set(n.key, { ...n, entries: [...n.entries] });
 	}
 	const book = (title: string) => {
@@ -186,7 +243,11 @@ export function collectBooks(s: Sources): ReadBook[] {
 		// what was picked or found for the book now read goes before what an older note says
 		if (b) b.info = mergeInfo(s.current.info, b.info);
 	}
-	for (const b of books.values()) b.entries.sort((a, z) => z.date.localeCompare(a.date));
+	for (const b of books.values()) {
+		b.entries.sort((a, z) => z.date.localeCompare(a.date));
+		// the note's word wins over the settings'
+		b.finished ||= s.finished?.[b.key] ?? "";
+	}
 	return [...books.values()];
 }
 
@@ -195,8 +256,9 @@ export function collectBooks(s: Sources): ReadBook[] {
 export const lastDate = (b: ReadBook) => b.entries[0]?.date ?? "";
 export const reachedPage = (b: ReadBook) => b.entries.reduce((n, e) => Math.max(n, e.to), 0);
 
-/** The day the last page was reached; "" while it is being read (or its pages are not known). */
+/** The day it was said to be finished, else the day the last page was reached; "" while it is being read. */
 export function finishedOn(b: ReadBook): string {
+	if (b.finished) return b.finished;
 	const pages = b.info?.pages ?? 0;
 	if (!pages) return "";
 	return b.entries.reduce((first, e) => (e.to >= pages && (!first || e.date < first) ? e.date : first), "");
@@ -224,9 +286,9 @@ export interface YearBook {
 	last: string;
 }
 
-/** Years with a day of reading, newest first. */
+/** Years with a day of reading or a book said to be finished, newest first. */
 export function yearsOf(books: readonly ReadBook[]): number[] {
-	return [...new Set(books.flatMap((b) => b.entries.map((e) => +e.date.slice(0, 4))))].sort((a, b) => b - a);
+	return [...new Set(books.flatMap((b) => [...b.entries.map((e) => e.date), ...(b.finished ? [b.finished] : [])].map((d) => +d.slice(0, 4))))].sort((a, b) => b - a);
 }
 
 /** The books read in a year, in the order they were taken up (the first at the bottom of the pile). */
@@ -235,8 +297,10 @@ export function booksOfYear(books: readonly ReadBook[], year: number): YearBook[
 	return books
 		.flatMap((book) => {
 			const days = book.entries.filter((e) => e.date.startsWith(y));
-			if (!days.length) return [];
-			return [{ book, done: finishedOn(book).startsWith(y), days: days.length, pages: days.reduce((n, e) => n + pagesOfEntry(e), 0), first: days[days.length - 1].date, last: days[0].date }];
+			// finished in a year with no day of reading (marked later): it lies in that year's pile too
+			const marked = book.finished?.startsWith(y) ? book.finished : "";
+			if (!days.length && !marked) return [];
+			return [{ book, done: finishedOn(book).startsWith(y), days: days.length, pages: days.reduce((n, e) => n + pagesOfEntry(e), 0), first: days[days.length - 1]?.date ?? marked, last: days[0]?.date ?? marked }];
 		})
 		.sort((a, b) => a.first.localeCompare(b.first) || a.book.title.localeCompare(b.book.title, "ko"));
 }

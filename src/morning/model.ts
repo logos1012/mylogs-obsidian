@@ -49,6 +49,8 @@ export interface MorningSettings {
 	readGoal: number;
 	/** The book picked for `readTitle` from the search (ISBN, 지은이, 쪽수 …); null when none was. */
 	readBook: BookInfo | null;
+	/** 「다 읽었어요」 on a book that has no note yet: `bookKey` → `YYYY-MM-DD`. Moved into the note once there is one. */
+	readFinished: Record<string, string>;
 	/** 「위키에 넣기」: the wiki chosen last. */
 	askWiki: string;
 	/** 영어 듣기: the lessons heard, in the order they were (YouTube ids). */
@@ -74,7 +76,7 @@ export const DEFAULT_STEPS: StepSetting[] = [
 	{ id: "read", on: true, minutes: 20, days: ALL },
 	{ id: "english", on: true, minutes: 10, days: ALL },
 ];
-export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, readBook: null, askWiki: "", heard: [], };
+export const DEFAULT_MORNING: MorningSettings = { auto: true, startAt: "08:00", steps: DEFAULT_STEPS, book: "", briefOn: true, briefFolder: "11 Toolbox/아침 시작", padOn: false, askWeb: true, readTitle: "", readGoal: 10, readBook: null, readFinished: {}, askWiki: "", heard: [], };
 
 const isStep = (v: unknown): v is StepId => typeof v === "string" && v in PART_OF;
 
@@ -111,11 +113,15 @@ export function mergeMorning(saved: unknown): MorningSettings {
 		readTitle: str(s.readTitle, "").slice(0, 120),
 		readGoal: clampPages(s.readGoal),
 		readBook: bookInfo(s.readBook),
+		readFinished: datesByKey(s.readFinished),
 		askWiki: str(s.askWiki, ""),
 		// 0.97 kept the clips watched in the embedded player (with `badClips` beside them): those were not lessons
 		heard: "badClips" in s ? [] : ids11(s.heard),
 	};
 }
+
+const datesByKey = (v: unknown): Record<string, string> =>
+	Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter((x): x is [string, string] => !!x[0] && typeof x[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x[1])));
 
 const ids11 = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{11}$/.test(x)))];
 
