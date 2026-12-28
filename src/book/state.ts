@@ -5,8 +5,9 @@
  * comments) are hidden and locked: no typing, cutting or select-all on the paper can change them.
  */
 
+import { isolateHistory } from "@codemirror/commands";
 import { EditorSelection, EditorState, type Extension, type StateCommand, type Text, type TransactionSpec } from "@codemirror/state";
-import { type Block, type Layout, layoutOf, slotLabel } from "./model.ts";
+import { type Block, type Layout, layoutOf, type Note, noteText, parseNote, quoteOf, slotLabel } from "./model.ts";
 
 export interface DocInfo {
 	layout: Layout;
@@ -111,6 +112,94 @@ const guard: Extension = [
 	}),
 ];
 
+// ───────────────────────── 퇴고 메모 ─────────────────────────
+
+/** Last line (from 0) of the 퇴고 메모 written right under line `i`; `i` itself when there is none. */
+function afterNotes(doc: Text, i: number): number {
+	const { blockOf } = docInfo(doc);
+	while (blockOf(i + 1)?.note) i++;
+	return i;
+}
+
+/** The paragraph a note made at `pos` belongs to (lines from 0), null when nothing is written yet. */
+export function noteTarget(doc: Text, pos: number): { from: number; to: number } | null {
+	const { blockOf, layout } = docInfo(doc);
+	const hidden = (i: number) => layout.hidden.some((h) => i >= h.from && i <= h.to);
+	let i = doc.lineAt(Math.min(pos, doc.length)).number - 1;
+	while (i >= 0 && (blockOf(i)?.kind === "blank" || hidden(i))) i--;
+	const b = blockOf(i);
+	if (!b) return null;
+	let to = b.to;
+	// a comment line inside a quotation would cut it in two
+	if (b.kind === "quote") while (blockOf(to + 1)?.kind === "quote") to++;
+	return { from: b.from, to };
+}
+
+/** A note changes hidden lines on purpose (`filter: false`), as one step to undo. */
+const noteChange = (changes: { from: number; to?: number; insert?: string }): TransactionSpec => ({ changes, filter: false, userEvent: "input.revision", annotations: isolateHistory.of("full") });
+
+/** Write a new note under the paragraph at `pos`, after the ones already there. */
+export function addNote(state: EditorState, pos: number, text: string, selected = ""): TransactionSpec | null {
+	const doc = state.doc;
+	const at = noteTarget(doc, pos);
+	if (!at || !text.trim()) return null;
+	const line = doc.line(afterNotes(doc, at.to) + 1);
+	return noteChange({ from: line.to, insert: `${state.lineBreak}${noteText({ text, quote: quoteOf(selected), done: false })}` });
+}
+
+/** The line of a note seen as `raw` at line `n` (from 0): it may have moved since. */
+function findNote(doc: Text, n: number, raw: string) {
+	const { blockOf } = docInfo(doc);
+	const is = (i: number) => i >= 0 && i < doc.lines && !!blockOf(i)?.note && doc.line(i + 1).text === raw;
+	for (let d = 0; d < doc.lines; d++) for (const i of [n - d, n + d]) if (is(i)) return doc.line(i + 1);
+	return null;
+}
+
+export function changeNote(state: EditorState, n: number, raw: string, change: Partial<Note>): TransactionSpec | null {
+	const line = findNote(state.doc, n, raw);
+	if (!line || (change.text !== undefined && !change.text.trim())) return null;
+	return noteChange({ from: line.from, to: line.to, insert: noteText({ ...parseNote(raw)!, ...change }) });
+}
+
+/** Take the note's line out, with one line break: exactly what `addNote` put in. */
+export function removeNote(state: EditorState, n: number, raw: string): TransactionSpec | null {
+	const line = findNote(state.doc, n, raw);
+	if (!line) return null;
+	return noteChange(line.number > 1 ? { from: line.from - 1, to: line.to } : { from: line.from, to: Math.min(state.doc.length, line.to + 1) });
+}
+
+/**
+ * Join line `cur` (from 0) to the paragraph `prev` when only 퇴고 메모 lie between them: the words
+ * move up, the notes stay under the joined paragraph.
+ */
+function joinAcross(state: EditorState, prev: number, cur: number): TransactionSpec | "stay" | null {
+	const doc = state.doc;
+	const { blocked, layout, blockOf } = docInfo(doc);
+	let notes = false;
+	for (let i = prev + 1; i < cur; i++) {
+		const b = blockOf(i)!;
+		if (!blocked[i] || (b.kind !== "blank" && !b.note)) return null;
+		notes ||= !!b.note;
+	}
+	if (!notes) return null;
+	const a = blockOf(prev)!.kind;
+	const b = blockOf(cur)!.kind;
+	if (!["para", "list", "quote", "heading", "blank"].includes(a) || (b !== "para" && b !== "blank")) return "stay";
+	const top = doc.line(prev + 1);
+	const line = doc.line(cur + 1);
+	const last = line.number === doc.lines;
+	const next = last ? 0 : line.number + (layout.seps.has(cur + 1) && line.number + 1 < doc.lines ? 2 : 1);
+	const out = last ? { from: line.from - 1, to: line.to } : { from: line.from, to: doc.line(next).from };
+	return { changes: [{ from: top.to, insert: line.text }, out], selection: { anchor: top.to }, filter: false, scrollIntoView: true, userEvent: "delete" };
+}
+
+/** The nearest line without a block in the way, going `d` from line `i`; -1 when there is none. */
+function openLine(doc: Text, i: number, d: 1 | -1): number {
+	const { blocked } = docInfo(doc);
+	for (i += d; i >= 0 && i < blocked.length; i += d) if (!blocked[i]) return i;
+	return -1;
+}
+
 /** Enter: a new paragraph (an empty line between), or the next item of a list / quote. */
 export const enter: StateCommand = ({ state, dispatch }) => {
 	const r = state.selection.main;
@@ -120,6 +209,17 @@ export const enter: StateCommand = ({ state, dispatch }) => {
 		dispatch(state.update({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: "input" }));
 		return true;
 	};
+	// at the end of a paragraph with 퇴고 메모: the new line opens under the notes, which stay with their words
+	const under = r.from >= line.from && r.to === line.to && line.length > (b?.mark ?? 0) ? afterNotes(state.doc, line.number - 1) : line.number - 1;
+	if (under >= line.number) {
+		const end = state.doc.line(under + 1).to;
+		const li = b?.kind === "list" ? /^(\s*)([-*+]|(\d+)([.)]))(\s+)(\[.\]\s+)?/.exec(line.text)! : null;
+		const nl = state.lineBreak;
+		const insert = li ? `${nl}${li[1]}${li[3] ? `${Number(li[3]) + 1}${li[4]}` : li[2]}${li[5]}${li[6] ? "[ ] " : ""}` : b?.kind === "quote" || b?.kind === "box" ? `${nl}> ` : nl + nl;
+		const changes = state.changes([{ from: r.from, to: r.to }, { from: end, insert }]);
+		dispatch(state.update({ changes, selection: { anchor: changes.mapPos(end, 1) }, filter: false, scrollIntoView: true, userEvent: "input" }));
+		return true;
+	}
 	if (b?.kind === "table" || b?.kind === "code") return put("\n");
 	if (b?.kind === "box") return put("\n> ");
 	if (b?.mark && r.from <= line.from + b.mark && r.empty) {
@@ -155,6 +255,12 @@ export const joinBack: StateCommand = ({ state, dispatch }) => {
 	if (r.head !== line.from || line.number === 1) return false;
 	const above = line.number - 2;
 	if (!info.blocked[above]) return false;
+	const prev = openLine(doc, line.number - 1, -1);
+	const across = prev < 0 ? null : joinAcross(state, prev, line.number - 1);
+	if (across) {
+		if (across !== "stay") dispatch(state.update(across));
+		return true;
+	}
 	if (!info.layout.seps.has(above)) return true; // a picture or a memo is above: nothing to join
 	if (above === 0) return true;
 	return info.blocked[above - 1] ? true : cut(doc.line(above).to, line.from);
@@ -170,6 +276,12 @@ export const joinNext: StateCommand = ({ state, dispatch }) => {
 	if (r.head !== line.to || line.number === doc.lines) return false;
 	const below = line.number;
 	if (!info.blocked[below]) return false;
+	const after = openLine(doc, line.number - 1, 1);
+	const across = after < 0 ? null : joinAcross(state, line.number - 1, after);
+	if (across) {
+		if (across !== "stay") dispatch(state.update(across));
+		return true;
+	}
 	if (!info.layout.seps.has(below) || below + 1 >= doc.lines || info.blocked[below + 1]) return true;
 	const next = doc.line(below + 2);
 	const mark = info.blockOf(below + 1)?.mark ?? 0;
@@ -191,13 +303,16 @@ export function insertBlock(state: EditorState, md: string, pos = state.selectio
 	}
 	const b = docInfo(doc).blockOf(line.number - 1);
 	// inside a table, code or box: after its last line
-	const end = b && b.to > b.from ? doc.line(b.to + 1) : line;
-	const empty = !line.text.trim();
+	const last = b && b.to > b.from ? b.to : line.number - 1;
+	const under = afterNotes(doc, last);
+	const end = doc.line(under + 1);
+	const empty = !line.text.trim() && under === last;
 	const from = empty ? line.from : end.to;
 	const rest = doc.sliceString(end.to);
 	const before = empty ? "" : "\n\n";
 	const after = !rest.trim() ? "\n".repeat(Math.max(0, 2 - (rest.match(/\n/g)?.length ?? 0))) : rest.startsWith("\n\n") || /^\n[ \t]+\n/.test(rest) ? "" : "\n";
-	return { changes: { from, to: end.to, insert: before + md + after }, selection: { anchor: from + before.length + md.length }, userEvent: "input.block", scrollIntoView: true };
+	// past the notes is past a locked line: placed on purpose
+	return { changes: { from, to: end.to, insert: before + md + after }, selection: { anchor: from + before.length + md.length }, userEvent: "input.block", scrollIntoView: true, ...(under > last ? { filter: false } : {}) };
 }
 
 /** Replace a `[그림: …]` line with a picture. Null when the slot is not there any more. */

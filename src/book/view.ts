@@ -1,6 +1,6 @@
 /**
  * 책 쓰기 (`mylogs-book`) — a project's manuscript as a book: chapters on the left, the paper in the
- * middle, 쓰기 메모 · 마인드맵 on the side when asked for. The writer writes; nothing here writes for them.
+ * middle, 개요 · 퇴고 메모 · 쓰기 메모 · 마인드맵 on the side. The writer writes; nothing here writes for them.
  *
  * Saving: every pause writes the file, only when it still holds what the paper started from. A change
  * from elsewhere on other lines is taken in; on the same lines the writer chooses and the other
@@ -21,7 +21,8 @@ import { mimeOf } from "../studio/s3.ts";
 import { obsidianSend, s3Config } from "../studio/settings.ts";
 import { canPdf } from "../writing/work/compile.ts";
 import { BookEditor } from "./editor.ts";
-import { branchesToMarkdown, type Chapter, chapterOf, type Manuscript, mergeText, parseBlocks } from "./model.ts";
+import { branchesToMarkdown, type Chapter, chapterOf, type Heading, headingAt, type Manuscript, mergeText, openingSide, outlineOf, parseBlocks, type PlacedNote, revisionNotes, type Side } from "./model.ts";
+import { addNote, changeNote, noteTarget, removeNote } from "./state.ts";
 import { type Page, type PageChapter, paginate, piecesOf, spreadOf, spreadPages } from "./pages.ts";
 import { PhotoCache, PhotoError, storePhoto, withoutSignedAddress } from "./photos.ts";
 import { allMaps, bookMap, ConflictError, fileOf, keepVersion, loadPrefs, manuscriptsOf, mapsFolder, noteDayStart, readChapters, resolveMap, sameMap, savePdf, savePrefs, saveText, setBookMap, today, touchUpdated, withFm } from "./store.ts";
@@ -33,8 +34,9 @@ export const VIEW_TYPE_BOOK = "mylogs-book";
 const SAVE_MS = 900;
 const FONT_PAGE = "https://www.kopus.org/biz-electronic-font2/";
 const CSS_ID = "mylogs-book-type";
-
-type Side = "memo" | "map" | null;
+/** The side panels follow the typing this long after it pauses. */
+const FOLLOW_MS = 200;
+const NOTE_KEY = Platform.isMacOS ? "⌘⇧M" : "Ctrl+Shift+M";
 
 export class BookView extends ItemView {
 	plugin: MyLogsPlugin;
@@ -46,12 +48,18 @@ export class BookView extends ItemView {
 	private chapters: Chapter[] = [];
 	private at = 0;
 	private side: Side = null;
+	/** The writer chose a side in this view: the width no longer decides. */
+	private sidePicked = false;
+	private followTimer: number | null = null;
+	/** The box a 퇴고 메모 is typed in. */
+	private noteBox: HTMLElement | null = null;
+	private outline: Heading[] = [];
 	private mapScope: "chapter" | "book" = "chapter";
 	private mode: "write" | "read" = "write";
 	private prefs: ReturnType<typeof loadPrefs>;
 
 	private root!: HTMLElement;
-	private els: { list?: HTMLElement; desk?: HTMLElement; paper?: HTMLElement; side?: HTMLElement; read?: HTMLElement; bar?: HTMLElement; status?: HTMLElement; count?: HTMLElement; memo?: HTMLElement; focusBar?: HTMLElement; foot?: HTMLElement } = {};
+	private els: { list?: HTMLElement; desk?: HTMLElement; paper?: HTMLElement; side?: HTMLElement; read?: HTMLElement; bar?: HTMLElement; status?: HTMLElement; count?: HTMLElement; memo?: HTMLElement; focusBar?: HTMLElement; foot?: HTMLElement; main?: HTMLElement; revs?: HTMLElement } = {};
 	private ed: BookEditor | null = null;
 	/** Undo history of the chapters seen, as long as their file is unchanged. */
 	private states = new Map<string, EditorState>();
@@ -161,6 +169,7 @@ export class BookView extends ItemView {
 		this.photos.clear();
 		this.memoComponent?.unload();
 		if (this.focusTimer) window.clearTimeout(this.focusTimer);
+		if (this.followTimer) window.clearTimeout(this.followTimer);
 	}
 
 	// ─────────── 원고 ───────────
@@ -220,6 +229,7 @@ export class BookView extends ItemView {
 		this.opening = true;
 		try {
 			if (!force && !(await this.leave())) return;
+			this.dropNoteBox();
 			const f = fileOf(this.app, c.path);
 			if (!f) return void new Notice("꼭지 파일을 찾지 못했어요");
 			const text = await this.app.vault.read(f);
@@ -474,6 +484,7 @@ export class BookView extends ItemView {
 		row?.querySelector(".bk-li-t")?.setText(c.title);
 		this.els.list?.querySelector(".bk-list-sum")?.setText(this.sumText());
 		if (this.els.memo) this.els.memo.setText(c.memos ? `메모 ${c.memos}` : "메모");
+		if (this.els.revs) this.els.revs.setText(c.notes ? `퇴고 ${c.notes}` : "퇴고");
 	}
 
 	private sumText(): string {
@@ -485,6 +496,7 @@ export class BookView extends ItemView {
 	private render(): void {
 		const root = this.root;
 		this.closeMap();
+		this.dropNoteBox();
 		this.ed?.destroy();
 		this.ed = null;
 		this.file = null;
@@ -519,9 +531,15 @@ export class BookView extends ItemView {
 		this.els.count = top.createSpan({ cls: "bk-count" });
 		tip(this.els.count, "책에 들어가는 글자 수 (공백 포함, 메모 빼고)");
 		const tools = top.createDiv({ cls: "bk-tools" });
+		btn(tools, "list-tree", "개요", "이 장의 소제목", () => this.setSide("outline"), "is-write is-outline");
 		btn(tools, "image", "사진", "커서가 있는 문단 아래에 넣어요. 끌어 놓거나 붙여넣어도 돼요", () => void this.ed?.choosePhoto(), "is-write");
 		const memo = btn(tools, "sticky-note", "메모", "책에 안 들어가는 쓰기 메모", () => this.setSide("memo"), "is-write is-memo");
 		this.els.memo = memo.t!;
+		const ask = btn(tools, "message-square-plus", "", `커서가 있는 문단에 퇴고 메모 (${NOTE_KEY})`, () => this.askNote(), "is-write");
+		// the selection on the paper is what the note quotes
+		ask.b.addEventListener("mousedown", (e) => e.preventDefault());
+		const revs = btn(tools, "list-checks", "퇴고", "고칠 곳 목록", () => this.setSide("revs"), "is-write is-revs");
+		this.els.revs = revs.t!;
 		btn(tools, "git-fork", "마인드맵", "", () => this.setSide("map"), "is-write is-map");
 		btn(tools, "book-open", "책으로 보기", "", () => void this.toggleRead(), "is-read-btn");
 		btn(tools, "maximize", "집중", "종이만 남겨요. Esc로 돌아와요", () => this.enterFocus(), "is-write");
@@ -530,6 +548,7 @@ export class BookView extends ItemView {
 		this.els.bar = root.createDiv({ cls: "bk-conflict" });
 		this.els.bar.hide();
 		const main = root.createDiv({ cls: "bk-main" });
+		this.els.main = main;
 		this.els.list = main.createDiv({ cls: "bk-list" });
 		const desk = main.createDiv({ cls: "bk-desk" });
 		this.els.desk = desk;
@@ -546,6 +565,7 @@ export class BookView extends ItemView {
 				pasted: withoutSignedAddress,
 				notice: (s) => void new Notice(s),
 				part: () => this.chapter?.part ?? "",
+				moved: (docChanged) => this.follow(docChanged),
 			},
 			sheet,
 		);
@@ -565,8 +585,15 @@ export class BookView extends ItemView {
 	}
 
 	private key(e: KeyboardEvent): void {
-		if (e.isComposing) return;
 		const mod = e.metaKey || e.ctrlKey;
+		// by key position, and also mid-syllable: a Korean keyboard is composing most of the time
+		if (mod && e.shiftKey && !e.altKey && e.code === "KeyM") {
+			e.preventDefault();
+			e.stopPropagation();
+			this.askNote();
+			return;
+		}
+		if (e.isComposing) return;
 		if (mod && e.key.toLowerCase() === "s") {
 			e.preventDefault();
 			this.ed?.settle();
@@ -629,6 +656,7 @@ export class BookView extends ItemView {
 	private fit(): void {
 		const desk = this.els.desk;
 		if (!desk) return;
+		this.sideForWidth();
 		const t = TRIMS[this.prefs.trim];
 		const width = desk.clientWidth;
 		this.root.toggleClass("is-tight", this.root.clientWidth < 900);
@@ -648,6 +676,9 @@ export class BookView extends ItemView {
 		root.toggleClass("has-list", this.prefs.list);
 		root.toggleClass("has-side", !!this.side && this.mode === "write");
 		root.toggleClass("is-reading", this.mode === "read");
+		root.toggleClass("has-slim-side", this.side === "outline" || this.side === "revs");
+		root.querySelector(".is-outline")?.toggleClass("is-on", this.side === "outline");
+		root.querySelector(".is-revs")?.toggleClass("is-on", this.side === "revs");
 		root.querySelector(".is-memo")?.toggleClass("is-on", this.side === "memo");
 		root.querySelector(".is-map")?.toggleClass("is-on", this.side === "map");
 		root.querySelector(".is-read-btn .bk-btn-t")?.setText(this.mode === "read" ? "쓰기로" : "책으로 보기");
@@ -736,13 +767,26 @@ export class BookView extends ItemView {
 		this.ed?.focus();
 	}
 
-	// ─────────── 옆 칸: 메모 · 마인드맵 ───────────
+	// ─────────── 옆 칸: 개요 · 퇴고 · 메모 · 마인드맵 ───────────
 
 	private setSide(s: Side): void {
+		this.sidePicked = true;
 		this.side = this.side === s ? null : s;
+		this.prefs.side = this.side;
+		savePrefs(this.plugin, this.prefs);
 		this.layoutSides();
 		this.renderSide();
 		this.fit();
+	}
+
+	private sideForWidth(): void {
+		const width = this.root.clientWidth;
+		if (this.sidePicked || !width) return;
+		const side = openingSide(this.prefs.side, width);
+		if (side === this.side) return;
+		this.side = side;
+		this.layoutSides();
+		this.renderSide();
 	}
 
 	private renderSide(): void {
@@ -756,7 +800,10 @@ export class BookView extends ItemView {
 		el.empty();
 		this.memoComponent?.unload();
 		this.memoComponent = null;
-		if (this.side !== "memo" || !this.ed || !this.file) return;
+		if (!this.ed || !this.file) return;
+		if (this.side === "outline") return this.renderOutline(el);
+		if (this.side === "revs") return this.renderRevs(el);
+		if (this.side !== "memo") return;
 		this.memoComponent = new Component();
 		this.memoComponent.load();
 		this.sideHead(el, "쓰기 메모");
@@ -771,6 +818,169 @@ export class BookView extends ItemView {
 			const md = lines.slice(b.from + 1, b.to + 1).map((l) => l.replace(/^\s{0,3}>\s?/, "")).join("\n");
 			void MarkdownRenderer.render(this.app, md, d.createDiv({ cls: "bk-memo-body" }), this.file!.path, this.memoComponent!);
 		});
+	}
+
+	/** 개요 and 퇴고 are read from the text: redraw after a pause, and move the mark with the cursor. */
+	private follow(docChanged: boolean): void {
+		if (!docChanged) return this.markHere();
+		if (this.side !== "outline" && this.side !== "revs") return;
+		if (this.followTimer) window.clearTimeout(this.followTimer);
+		this.followTimer = window.setTimeout(() => {
+			// a note being edited in the panel is not pulled from under the writer
+			if (this.els.side?.querySelector(".bk-rev-edit")) return;
+			if (this.side === "outline" || this.side === "revs") this.renderSide();
+		}, FOLLOW_MS);
+	}
+
+	private renderOutline(el: HTMLElement): void {
+		const scroll = el.querySelector(".bk-outline")?.scrollTop ?? 0;
+		this.sideHead(el, "개요");
+		const box = el.createDiv({ cls: "bk-outline" });
+		const lines = this.ed!.text.split(/\r\n|\n/);
+		this.outline = outlineOf(lines);
+		if (!this.outline.length) box.createDiv({ cls: "bk-muted", text: "이 장에는 아직 소제목이 없어요. # 로 시작하는 줄이 여기에 모여요." });
+		const top = Math.min(...this.outline.map((h) => h.level));
+		this.outline.forEach((h, i) => {
+			const b = box.createEl("button", { cls: `bk-ol-row is-h${h.level}`, text: h.title, attr: { type: "button" } });
+			b.style.setProperty("--depth", String(h.level - top));
+			b.addEventListener("click", () => this.jump(() => this.ed!.view!.state.doc.line(this.outline[i].line + 1).to));
+		});
+		box.scrollTop = scroll;
+		this.markHere();
+	}
+
+	private markHere(): void {
+		if (this.side !== "outline" || !this.ed) return;
+		const here = headingAt(this.outline, this.ed.cursorLine);
+		this.els.side?.querySelectorAll(".bk-ol-row").forEach((r, i) => r.toggleClass("is-on", i === here));
+	}
+
+	/** Go to a place on the paper; a side lying over the paper gets out of the way. */
+	private jump(where: () => number): void {
+		if (!this.ed?.view) return;
+		const pos = where();
+		if (this.root.hasClass("is-tight")) {
+			this.sidePicked = true;
+			this.side = null;
+			this.layoutSides();
+			this.renderSide();
+		}
+		this.ed.goTo(pos);
+	}
+
+	// ─────────── 퇴고 메모 ───────────
+
+	/** A small box for one note about the paragraph the cursor is in. */
+	private askNote(): void {
+		const ed = this.ed;
+		const main = this.els.main;
+		const state = ed?.view?.state;
+		if (!ed || !main || !state || !this.file || this.mode !== "write") return;
+		const r = state.selection.main;
+		const pos = r.from;
+		if (!noteTarget(state.doc, pos)) return void new Notice("메모할 문단이 없어요. 글을 먼저 써 주세요.");
+		const selected = state.sliceDoc(r.from, r.to);
+		this.dropNoteBox();
+		const box = main.createDiv({ cls: "bk-ask" });
+		this.noteBox = box;
+		box.createSpan({ cls: "bk-ask-t", text: "퇴고 메모" });
+		const input = box.createEl("input", { attr: { type: "text", placeholder: "고칠 점을 적고 Enter", "aria-label": "퇴고 메모" } });
+		const x = box.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": "그만두기" } });
+		setIcon(x, "x");
+		const done = () => {
+			this.dropNoteBox();
+			ed.focus();
+		};
+		x.addEventListener("click", done);
+		input.addEventListener("keydown", (e) => {
+			e.stopPropagation();
+			if (e.isComposing) return;
+			if (e.key === "Escape") {
+				e.preventDefault();
+				done();
+			} else if (e.key === "Enter") {
+				e.preventDefault();
+				if (input.value.trim() && ed.view) ed.run(addNote(ed.view.state, ed.noting ?? pos, input.value, selected));
+				done();
+			}
+		});
+		ed.setNoting(pos);
+		input.focus();
+	}
+
+	private dropNoteBox(): void {
+		if (!this.noteBox) return;
+		this.noteBox.remove();
+		this.noteBox = null;
+		this.ed?.setNoting(null);
+	}
+
+	private renderRevs(el: HTMLElement): void {
+		const scroll = el.querySelector(".bk-revs")?.scrollTop ?? 0;
+		this.sideHead(el, "퇴고");
+		const box = el.createDiv({ cls: "bk-revs" });
+		const lines = this.ed!.text.split(/\r\n|\n/);
+		const notes = revisionNotes(lines);
+		if (!notes.length) box.createDiv({ cls: "bk-muted", text: `메모가 없어요. 고칠 문단에 커서를 두고 ${NOTE_KEY} 를 눌러요.` });
+		for (const n of notes) this.revRow(box, n, lines[n.line]);
+		box.scrollTop = scroll;
+	}
+
+	private revRow(box: HTMLElement, n: PlacedNote, raw: string): void {
+		const row = box.createDiv({ cls: `bk-rev${n.done ? " is-done" : ""}` });
+		const check = row.createEl("input", { attr: { type: "checkbox", "aria-label": "고쳤음" } });
+		check.checked = n.done;
+		const write = (spec: (state: EditorState) => Parameters<BookEditor["run"]>[0]) => {
+			const state = this.ed?.view?.state;
+			if (!state) return;
+			this.ed!.run(spec(state));
+			this.renderSide(); // rows hold the line as it was
+		};
+		check.addEventListener("change", () => write((s) => changeNote(s, n.line, raw, { done: check.checked })));
+		const go = row.createEl("button", { cls: "bk-rev-go", attr: { type: "button" } });
+		go.createSpan({ cls: "bk-rev-text", text: n.text });
+		if (n.where) go.createSpan({ cls: "bk-rev-where", text: n.where });
+		go.addEventListener("click", () => {
+			const at = n.at;
+			if (!at) return;
+			this.jump(() => {
+				const doc = this.ed!.view!.state.doc;
+				for (let i = at.from; n.quote && i <= at.to; i++) {
+					const k = doc.line(i + 1).text.indexOf(n.quote);
+					if (k >= 0) return doc.line(i + 1).from + k;
+				}
+				return doc.line(at.to + 1).to;
+			});
+		});
+		const tool = (icon: string, label: string, fn: () => void) => {
+			const b = row.createEl("button", { cls: "clickable-icon bk-rev-tool", attr: { type: "button", "aria-label": label } });
+			setIcon(b, icon);
+			b.addEventListener("click", fn);
+		};
+		tool("pencil", "메모 고치기", () => {
+			if (!go.isConnected) return;
+			const input = createEl("input", { cls: "bk-rev-edit", attr: { type: "text", "aria-label": "메모 고치기" } });
+			input.value = n.text;
+			go.replaceWith(input);
+			let over = false;
+			const end = (keep: boolean) => {
+				if (over) return;
+				over = true;
+				input.removeClass("bk-rev-edit");
+				if (keep && input.value.trim() && input.value !== n.text) write((s) => changeNote(s, n.line, raw, { text: input.value }));
+				else this.renderSide();
+			};
+			input.addEventListener("keydown", (e) => {
+				e.stopPropagation();
+				if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
+				e.preventDefault();
+				end(e.key === "Enter");
+			});
+			// leaving the box keeps what was typed
+			input.addEventListener("blur", () => window.setTimeout(() => input.isConnected && end(true)));
+			input.focus();
+		});
+		tool("trash-2", "메모 지우기", () => write((s) => removeNote(s, n.line, raw)));
 	}
 
 	private sideHead(el: HTMLElement, title: string): HTMLElement {
@@ -1015,6 +1225,7 @@ export class BookView extends ItemView {
 			return;
 		}
 		this.ed?.settle();
+		this.dropNoteBox();
 		void this.flush();
 		this.mode = "read";
 		this.layoutSides();

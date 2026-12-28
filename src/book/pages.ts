@@ -3,7 +3,7 @@
  * printed to PDF, so a line never lands on another page in the PDF.
  */
 
-import { type Block, type Figure, isHidden, layoutOf, parseFigure } from "./model.ts";
+import { type Block, type Figure, isHidden, layoutOf, parseFigure, withoutNotes } from "./model.ts";
 import { escapeHtml, inlineHtml } from "../writing/work/model.ts";
 
 /** One thing to place on a page. `split`: may be cut between two lines. `keep`: stays with what follows. */
@@ -28,7 +28,8 @@ const figurePiece = (f: Figure): Piece => ({ html: `<figure style="width:${f.wid
 
 /** A chapter as printable pieces (pure). */
 export function piecesOf(text: string, part = ""): Piece[] {
-	const lines = text.split(/\r\n|\n/);
+	// 퇴고 메모 leave no trace: not even the space a hidden line would take
+	const lines = withoutNotes(text.split(/\r\n|\n/));
 	const { blocks, seps } = layoutOf(lines);
 	const shown = blocks.filter((b) => !isHidden(b.kind) && !(b.kind === "blank" && seps.has(b.from)));
 	while (shown.length && shown[shown.length - 1].kind === "blank") shown.pop();
@@ -98,7 +99,7 @@ const plainQuote = (l: string) => l.replace(/^\s*>\s?/, "").replace(/^\s*[-*+]\s
 /** The `##` right under the chapter title is its subtitle. */
 export function isSubtitle(blocks: Block[], b: Block): boolean {
 	for (let i = blocks.indexOf(b) - 1; i >= 0; i--) {
-		if (blocks[i].kind === "blank") continue;
+		if (blocks[i].kind === "blank" || blocks[i].note) continue;
 		return blocks[i].kind === "heading" && blocks[i].level === 1;
 	}
 	return false;
