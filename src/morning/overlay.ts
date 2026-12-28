@@ -1275,16 +1275,13 @@ export class MorningOverlay {
 		else this.app.keymap.popScope(this.scope);
 	}
 
+	/**
+	 * The layer covers the window as it is. It used to ask for the page's full screen, which on macOS moves
+	 * the whole Obsidian window into a full-screen Space: there the window's title bar drops over the tabs
+	 * whenever the pointer reaches the top, and the window stayed that way if Obsidian quit meanwhile.
+	 */
 	private async goFull(): Promise<void> {
-		if (Platform.isMobile || !this.doc.fullscreenEnabled || this.doc.fullscreenElement) return;
-		// The window fills the screen already (macOS full screen): the layer covers it as it is. Asking for
-		// the page's own full screen on top of that and leaving it again leaves the macOS menu bar down
-		// over Obsidian's tabs until the window leaves full screen.
-		if (this.doc.body.classList.contains("is-fullscreen")) return;
-		await this.doc.documentElement.requestFullscreen().then(() => {
-			this.ownFull = true;
-			if (this.closed) this.leaveFull();
-		}, () => undefined);
+		return;
 	}
 	private leaveFull(): void {
 		if (this.ownFull && this.doc.fullscreenElement) void this.doc.exitFullscreen().catch(() => undefined);
