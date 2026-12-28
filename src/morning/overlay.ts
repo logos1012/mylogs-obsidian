@@ -1277,6 +1277,10 @@ export class MorningOverlay {
 
 	private async goFull(): Promise<void> {
 		if (Platform.isMobile || !this.doc.fullscreenEnabled || this.doc.fullscreenElement) return;
+		// The window fills the screen already (macOS full screen): the layer covers it as it is. Asking for
+		// the page's own full screen on top of that and leaving it again leaves the macOS menu bar down
+		// over Obsidian's tabs until the window leaves full screen.
+		if (this.doc.body.classList.contains("is-fullscreen")) return;
 		await this.doc.documentElement.requestFullscreen().then(() => {
 			this.ownFull = true;
 			if (this.closed) this.leaveFull();
