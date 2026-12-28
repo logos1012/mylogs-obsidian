@@ -5,6 +5,7 @@
  * line blocks only to decide what the paper shows:
  *
  *   책에 안 들어가는 것   frontmatter, 접힌 콜아웃 `> [!info]- 쓰기 메모`, `<!-- -->` · `%% %%`
+ *                       퇴고 메모 `%%퇴고: 글 %%` (고칠 문단 바로 아래 한 줄)
  *   책에 들어가는 것      # 꼭지 제목, ## 소제목, 한 줄 = 한 문단, 목록, 인용, 표, 그림
  *
  *   ![설명|60%](s3://버킷/키)   S3 사진 (폭 = 글 폭의 %)
@@ -80,6 +81,8 @@ export interface Block {
 	fig?: Figure;
 	/** slot: what the picture should show · memo / box: title. */
 	label?: string;
+	/** comment: a 퇴고 메모 line. */
+	note?: boolean;
 }
 
 /** Not part of the book: never on the paper, never lost from the file. */
@@ -189,7 +192,7 @@ export function parseBlocks(lines: readonly string[]): Block[] {
 		if (/^\s*%%/.test(line)) {
 			const end = /%%.*%%\s*$/.test(line) ? i : /%%.*%%/.test(line) ? -1 : until(i + 1, /%%/);
 			if (end >= 0 && /%%\s*$/.test(lines[end])) {
-				out.push({ kind: "comment", from: i, to: end });
+				out.push({ kind: "comment", from: i, to: end, ...(end === i && parseNote(line) ? { note: true } : {}) });
 				i = end + 1;
 				continue;
 			}
@@ -307,6 +310,8 @@ export interface Chapter {
 	status: string;
 	memos: number;
 	slots: number;
+	/** 퇴고 메모 still open. */
+	notes: number;
 }
 
 /** Words of a line as printed: no markers, links as their text. */
@@ -350,7 +355,112 @@ export function chapterOf(path: string, text: string): Chapter {
 		status: valueToString(data["status"]).trim(),
 		memos: blocks.filter((b) => b.kind === "memo").length,
 		slots: blocks.filter((b) => b.kind === "slot").length,
+		notes: blocks.filter((b) => b.note && !parseNote(lines[b.from])!.done).length,
 	};
+}
+
+// ───────────────────────── 퇴고 메모 ─────────────────────────
+
+export interface Note {
+	text: string;
+	/** A few words of what was selected, "" when nothing was. */
+	quote: string;
+	done: boolean;
+}
+
+export interface PlacedNote extends Note {
+	/** The note's own line, from 0. */
+	line: number;
+	/** First and last line of the paragraph it belongs to; null when nothing is above it. */
+	at: { from: number; to: number } | null;
+	/** A few words that tell where it is. */
+	where: string;
+}
+
+/** `%%퇴고: 글 %%` · `%%퇴고 「고른 말」: 글 %%` · `%%퇴고 완료: 글 %%` */
+const NOTE_RE = /^\s*%%[ \t]*퇴고([ \t]+완료)?(?:[ \t]*「([^」]*)」)?[ \t]*:[ \t]*((?:(?!%%).)*?)[ \t]*%%\s*$/;
+const QUOTE_MAX = 20;
+const WHERE_MAX = 24;
+
+export function parseNote(line: string): Note | null {
+	const m = NOTE_RE.exec(line);
+	return m ? { done: !!m[1], quote: m[2] ?? "", text: m[3] } : null;
+}
+
+/** One line whatever is typed: nothing that would end the comment or turn it into a table row. */
+const oneLine = (s: string) => s.replace(/\s+/g, " ").replace(/%%/g, "％％").replace(/\|/g, "｜").trim();
+
+/** The words kept from a selection. They must stay as written, so anything unsafe ends the quote. */
+export const quoteOf = (selected: string): string => [...(selected.trim().split(/[\r\n「」|]|%%/)[0] ?? "")].slice(0, QUOTE_MAX).join("").trim();
+
+export function noteText(n: Note): string {
+	const quote = quoteOf(n.quote);
+	return `%%퇴고${n.done ? " 완료" : ""}${quote ? ` 「${quote}」` : ""}: ${oneLine(n.text)} %%`;
+}
+
+/** The chapter's 퇴고 메모 in order, each with the paragraph above it. */
+export function revisionNotes(lines: readonly string[], blocks: Block[] = parseBlocks(lines)): PlacedNote[] {
+	const out: PlacedNote[] = [];
+	let at: PlacedNote["at"] = null;
+	for (const b of blocks) {
+		if (b.note) {
+			const n = parseNote(lines[b.from])!;
+			let where = "";
+			if (at) {
+				const words = [...plainLine(lines[at.from].replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, ""))];
+				const head = words.slice(0, WHERE_MAX).join("") + (words.length > WHERE_MAX ? "…" : "");
+				where = n.quote && lines.slice(at.from, at.to + 1).some((l) => l.includes(n.quote)) ? n.quote : head;
+			}
+			out.push({ ...n, line: b.from, at, where });
+		} else if (b.kind !== "blank" && !isHidden(b.kind)) at = { from: b.from, to: b.to };
+	}
+	return out;
+}
+
+/** The lines as they would be had no 퇴고 메모 ever been written (the book is cut from these). */
+export function withoutNotes(lines: readonly string[]): string[] {
+	const drop = new Set(parseBlocks(lines).filter((b) => b.note).map((b) => b.from));
+	return lines.filter((_, i) => !drop.has(i));
+}
+
+// ───────────────────────── 옆 칸 ─────────────────────────
+
+export type Side = "outline" | "memo" | "revs" | "map" | null;
+
+/** Narrower than this, no side panel opens by itself. */
+const SIDE_ROOM = 1100;
+
+/**
+ * The side shown before the writer touches the panels: the one chosen last time (null = closed it),
+ * the 개요 when never chosen; nothing where there is no room.
+ */
+export function openingSide(saved: Side | undefined, width: number): Side {
+	if (width < SIDE_ROOM) return null;
+	return saved === undefined ? "outline" : saved;
+}
+
+// ───────────────────────── 개요 ─────────────────────────
+
+export interface Heading {
+	/** Line number from 0. */
+	line: number;
+	level: number;
+	title: string;
+}
+
+/** `#`–`####` headings of the chapter; code, frontmatter, memos and comments are other blocks already. */
+export function outlineOf(lines: readonly string[], blocks: Block[] = parseBlocks(lines)): Heading[] {
+	return blocks
+		.filter((b) => b.kind === "heading" && b.level! <= 4)
+		.map((b) => ({ line: b.from, level: b.level!, title: plainLine(lines[b.from].slice(b.mark)) }))
+		.filter((h) => h.title);
+}
+
+/** Which heading a line is under (index in the outline), -1 above the first. */
+export function headingAt(outline: readonly Heading[], line: number): number {
+	let i = -1;
+	while (i + 1 < outline.length && outline[i + 1].line <= line) i++;
+	return i;
 }
 
 // ───────────────────────── 하루의 시작 분량 ─────────────────────────

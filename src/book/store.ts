@@ -8,7 +8,7 @@ import { printHtml } from "../writing/work/compile.ts";
 import { parseMindmap, serializeMindmap, setFmRaw } from "../mindmap/model.ts";
 import { setFrontmatterScalar } from "../writer.ts";
 import { getFmValue } from "../projects/ops.ts";
-import { type Chapter, chapterOf, dayStartIn, findManuscripts, linkTarget, type Manuscript, withDayStart } from "./model.ts";
+import { type Chapter, chapterOf, dayStartIn, findManuscripts, linkTarget, type Manuscript, type Side, withDayStart } from "./model.ts";
 import { type Trim, TRIMS } from "./style.ts";
 
 export { ConflictError, fileOf };
@@ -141,6 +141,8 @@ export interface BookPrefs {
 	/** Paper zoom, percent. */
 	zoom: number;
 	list: boolean;
+	/** Side panel last chosen; null = closed, absent = never chosen. */
+	side?: Side;
 	/** Chosen manuscript folder by project folder. */
 	folders: Record<string, string>;
 	/** Last chapter by manuscript folder. */
@@ -155,6 +157,7 @@ export function loadPrefs(plugin: MyLogsPlugin): BookPrefs {
 		const out = { ...d, ...(v ?? {}) };
 		if (!TRIMS[out.trim]) out.trim = d.trim;
 		if (!(out.zoom >= 80 && out.zoom <= 220)) out.zoom = d.zoom;
+		if (out.side !== undefined && ![null, "outline", "memo", "revs", "map"].includes(out.side)) delete out.side;
 		return out;
 	} catch {
 		return d;

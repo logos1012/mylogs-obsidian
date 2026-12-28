@@ -11,9 +11,9 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type TransactionSpec, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { setIcon } from "obsidian";
-import { changedSpan, type Figure, figureLine, lineSepOf, parseFigure } from "./model.ts";
+import { changedSpan, type Figure, figureLine, lineSepOf, parseFigure, parseNote } from "./model.ts";
 import { isSubtitle } from "./pages.ts";
-import { bookState, docInfo, endPlace, enter, fileText, fillSlot, insertBlock, joinBack, joinNext, standAt } from "./state.ts";
+import { bookState, docInfo, endPlace, enter, fileText, fillSlot, insertBlock, joinBack, joinNext, noteTarget, standAt } from "./state.ts";
 
 export interface EditorHost {
 	/** Words changed (typing, pictures, undo). */
@@ -28,6 +28,8 @@ export interface EditorHost {
 	notice(msg: string): void;
 	/** frontmatter `part` over the chapter title. */
 	part(): string;
+	/** The cursor moved or the text changed, from here or from elsewhere (side panels follow). */
+	moved(docChanged: boolean): void;
 }
 
 const WIDTHS: [number, string][] = [[40, "작게"], [60, "보통"], [80, "크게"], [100, "꽉"]];
@@ -58,6 +60,17 @@ const uploads = StateField.define<Upload[]>({
 	},
 });
 
+/** Where a 퇴고 메모 is being typed for; follows edits, null when none is. */
+const setNoting = StateEffect.define<number | null>();
+const noting = StateField.define<number | null>({
+	create: () => null,
+	update(pos, tr) {
+		let out = pos === null || !tr.docChanged ? pos : tr.changes.mapPos(pos, -1);
+		for (const e of tr.effects) if (e.is(setNoting)) out = e.value;
+		return out;
+	},
+});
+
 // ───────────────────────── 꾸밈 ─────────────────────────
 
 const LINE_CLS: Record<string, string> = { para: "bk-p", list: "bk-li", quote: "bk-quote", hr: "bk-hr", table: "bk-raw", code: "bk-raw", box: "bk-raw", blank: "bk-p" };
@@ -77,6 +90,15 @@ function decorate(state: EditorState, ed: BookEditor): DecorationSet {
 	for (const h of layout.hidden) out.push(Decoration.replace({ block: true, widget: hiddenWidget }).range(doc.line(h.from + 1).from, doc.line(h.to + 1).to));
 	const isIn = (i: number) => layout.hidden.some((h) => i >= h.from && i <= h.to);
 	let slots = 0;
+	// first lines of the paragraphs with an open note, and of the one a note is being typed for
+	const noted = new Set<number>();
+	let above = -1;
+	for (const b of layout.blocks) {
+		if (b.note && above >= 0 && !parseNote(doc.line(b.from + 1).text)!.done) noted.add(above);
+		else if (b.kind !== "blank" && !isIn(b.from)) above = b.from;
+	}
+	const asked = state.field(noting);
+	const asking = asked === null ? -1 : (noteTarget(doc, asked)?.from ?? -1);
 	for (const b of layout.blocks) {
 		if (isIn(b.from)) continue;
 		for (let i = b.from; i <= b.to; i++) {
@@ -98,6 +120,8 @@ function decorate(state: EditorState, ed: BookEditor): DecorationSet {
 			}
 			if (b.kind === "list") attributes.style = `--lv:${b.level ?? 0}`;
 			if (layout.seps.has(i)) cls = "bk-sep";
+			if (i === b.from && noted.has(i)) cls += " bk-noted";
+			if (b.from === asking) cls += " bk-noting";
 			if (i + 1 === active) cls += " is-active";
 			out.push(Decoration.line({ class: cls, attributes }).range(line.from));
 			if (b.mark && line.length) out.push(Decoration.mark({ class: `bk-tok bk-tok-${b.kind}${b.ordered ? " is-num" : ""}` }).range(line.from, line.from + Math.min(b.mark, line.length)));
@@ -275,6 +299,7 @@ export class BookEditor {
 		this.ext = [
 			history(),
 			uploads,
+			noting,
 			deco,
 			keymap.of([
 				{ key: "Enter", run: enter },
@@ -294,6 +319,7 @@ export class BookEditor {
 			EditorView.scrollMargins.of(() => ({ top: 90, bottom: 150 })),
 			EditorView.updateListener.of((u) => {
 				if (u.docChanged && !u.transactions.every((t) => t.annotation(Transaction.remote))) this.host.changed();
+				if (u.docChanged || u.selectionSet) this.host.moved(u.docChanged);
 			}),
 			EditorView.domEventHandlers({
 				paste: (e, v) => {
@@ -356,6 +382,32 @@ export class BookEditor {
 
 	focus(): void {
 		this.view?.focus();
+	}
+
+	/** Line of the cursor, from 0. */
+	get cursorLine(): number {
+		return this.view ? this.view.state.doc.lineAt(this.view.state.selection.main.head).number - 1 : 0;
+	}
+
+	/** Put the cursor at `pos` and bring that line near the top of the paper. */
+	goTo(pos: number): void {
+		const v = this.view;
+		if (!v) return;
+		v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 90 }), userEvent: "select.pointer" });
+		v.focus();
+	}
+
+	run(spec: TransactionSpec | null): void {
+		if (spec) this.view?.dispatch(spec);
+	}
+
+	get noting(): number | null {
+		return this.view?.state.field(noting, false) ?? null;
+	}
+
+	/** Show which paragraph a note is being typed for (null = none). */
+	setNoting(pos: number | null): void {
+		if (this.noting !== pos) this.view?.dispatch({ effects: setNoting.of(pos) });
 	}
 
 	/** Click on the empty paper under the text: write at the end (a new line when there is none). */
