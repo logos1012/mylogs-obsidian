@@ -363,8 +363,12 @@ export function chapterOf(path: string, text: string): Chapter {
 
 export interface Note {
 	text: string;
-	/** A few words of what was selected, "" when nothing was. */
+	/** The selected words, or their beginning when `tail` is there; "" when nothing was selected. */
 	quote: string;
+	/** The end of a long selection. */
+	tail?: string;
+	/** Which occurrence of `quote` in the paragraph, when not the first. */
+	nth?: number;
 	done: boolean;
 }
 
@@ -377,42 +381,115 @@ export interface PlacedNote extends Note {
 	where: string;
 }
 
-/** `%%퇴고: 글 %%` · `%%퇴고 「고른 말」: 글 %%` · `%%퇴고 완료: 글 %%` */
-const NOTE_RE = /^\s*%%[ \t]*퇴고([ \t]+완료)?(?:[ \t]*「([^」]*)」)?[ \t]*:[ \t]*((?:(?!%%).)*?)[ \t]*%%\s*$/;
-const QUOTE_MAX = 20;
+/**
+ * `%%퇴고: 글 %%` · `%%퇴고 완료: 글 %%`, and with a selection `%%퇴고 「고른 말」: 글 %%`,
+ * `%%퇴고 「앞머리」…「끝말」: 글 %%` (long), `「말」#2` (its second appearance in the paragraph).
+ */
+const NOTE_RE = /^\s*%%[ \t]*퇴고([ \t]+완료)?(?:[ \t]*「([^」]*)」(?:…「([^」]*)」)?(?:#(\d{1,4}))?)?[ \t]*:[ \t]*((?:(?!%%).)*?)[ \t]*%%\s*$/;
+/** A selection up to this long is kept whole. */
+const QUOTE_FULL = 60;
+/** Characters kept from each end of a longer one. */
+const QUOTE_END = 20;
 const WHERE_MAX = 24;
+/** What a stored quote cannot hold: its closing bracket, a line break, a table bar, the comment's end. */
+const UNSAFE = /[\r\n」|]|%%/;
 
 export function parseNote(line: string): Note | null {
 	const m = NOTE_RE.exec(line);
-	return m ? { done: !!m[1], quote: m[2] ?? "", text: m[3] } : null;
+	if (!m) return null;
+	return { done: !!m[1], quote: m[2] ?? "", text: m[5], ...(m[3] ? { tail: m[3] } : {}), ...(Number(m[4]) > 1 ? { nth: Number(m[4]) } : {}) };
 }
 
 /** One line whatever is typed: nothing that would end the comment or turn it into a table row. */
 const oneLine = (s: string) => s.replace(/\s+/g, " ").replace(/%%/g, "％％").replace(/\|/g, "｜").trim();
 
-/** The words kept from a selection. They must stay as written, so anything unsafe ends the quote. */
-export const quoteOf = (selected: string): string => [...(selected.trim().split(/[\r\n「」|]|%%/)[0] ?? "")].slice(0, QUOTE_MAX).join("").trim();
+/**
+ * What is kept of a selection so it can be found again: all of it when short and plain, else how it
+ * begins and how it ends (the parts before the first and after the last unsafe character).
+ */
+export function quoteSelection(selected: string): { quote: string; tail?: string } {
+	const sel = selected.trim();
+	const parts = sel.split(UNSAFE).map((p) => p.trim()).filter(Boolean);
+	if (!parts.length) return { quote: "" };
+	const first = [...parts[0]];
+	if (parts.length === 1 && first.length <= QUOTE_FULL) return { quote: parts[0] };
+	const quote = first.slice(0, QUOTE_END).join("").trim();
+	// one long stretch: the two ends must not overlap
+	const last = parts.length === 1 ? first.slice(QUOTE_END) : [...parts[parts.length - 1]];
+	const after = sel.indexOf(quote) + quote.length;
+	let n = Math.min(QUOTE_END, last.length);
+	let tail = last.slice(-n).join("").trim();
+	// long enough that its first appearance after the beginning is the end of the selection
+	while (n < last.length && sel.indexOf(tail, after) < sel.lastIndexOf(tail)) tail = last.slice(-++n).join("").trim();
+	return { quote, tail };
+}
 
 export function noteText(n: Note): string {
-	const quote = quoteOf(n.quote);
-	return `%%퇴고${n.done ? " 완료" : ""}${quote ? ` 「${quote}」` : ""}: ${oneLine(n.text)} %%`;
+	const safe = (s: string) => s.split(UNSAFE)[0];
+	const quote = safe(n.quote);
+	const tail = safe(n.tail ?? "");
+	const words = quote ? ` 「${quote}」${tail ? `…「${tail}」` : ""}${n.nth && n.nth > 1 ? `#${n.nth}` : ""}` : "";
+	return `%%퇴고${n.done ? " 완료" : ""}${words}: ${oneLine(n.text)} %%`;
+}
+
+/** Where `word` appears in `text`, overlapping ones too. */
+export function placesOf(text: string, word: string): number[] {
+	const out: number[] = [];
+	for (let i = word ? text.indexOf(word) : -1; i >= 0; i = text.indexOf(word, i + 1)) out.push(i);
+	return out;
+}
+
+/** The selected words of a note inside its paragraph, null when they are not there (any more). */
+export function findQuote(text: string, n: Pick<Note, "quote" | "tail" | "nth">): { from: number; to: number } | null {
+	const places = placesOf(text, n.quote);
+	const from = places[(n.nth ?? 1) - 1] ?? places[0];
+	if (from === undefined) return null;
+	if (!n.tail) return { from, to: from + n.quote.length };
+	const end = text.indexOf(n.tail, from + n.quote.length);
+	return end < 0 ? null : { from, to: end + n.tail.length };
+}
+
+export interface Spot {
+	/** Line from 0. */
+	line: number;
+	ch: number;
+}
+
+/** What to paint for a note: the words it was made about, within its own paragraph. */
+export function quoteRange(lines: readonly string[], n: PlacedNote): { from: Spot; to: Spot } | null {
+	if (!n.at) return null;
+	const own = lines.slice(n.at.from, n.at.to + 1);
+	const r = findQuote(own.join("\n"), n);
+	if (!r) return null;
+	const spot = (offset: number): Spot => {
+		let i = 0;
+		while (i < own.length - 1 && offset > own[i].length) offset -= own[i++].length + 1;
+		return { line: n.at!.from + i, ch: offset };
+	};
+	return { from: spot(r.from), to: spot(r.to) };
 }
 
 /** The chapter's 퇴고 메모 in order, each with the paragraph above it. */
 export function revisionNotes(lines: readonly string[], blocks: Block[] = parseBlocks(lines)): PlacedNote[] {
 	const out: PlacedNote[] = [];
 	let at: PlacedNote["at"] = null;
+	let last: BlockKind | null = null;
 	for (const b of blocks) {
 		if (b.note) {
 			const n = parseNote(lines[b.from])!;
 			let where = "";
 			if (at) {
 				const words = [...plainLine(lines[at.from].replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, ""))];
-				const head = words.slice(0, WHERE_MAX).join("") + (words.length > WHERE_MAX ? "…" : "");
-				where = n.quote && lines.slice(at.from, at.to + 1).some((l) => l.includes(n.quote)) ? n.quote : head;
+				const cut = (w: string[]) => w.slice(0, WHERE_MAX).join("") + (w.length > WHERE_MAX ? "…" : "");
+				where = findQuote(lines.slice(at.from, at.to + 1).join("\n"), n) ? cut([...(n.tail ? `${n.quote}…${n.tail}` : n.quote)]) : cut(words);
 			}
 			out.push({ ...n, line: b.from, at, where });
-		} else if (b.kind !== "blank" && !isHidden(b.kind)) at = { from: b.from, to: b.to };
+		} else if (b.kind !== "blank" && !isHidden(b.kind)) {
+			// the lines of one quotation are one paragraph for a note: it is written under the last
+			const run: boolean = b.kind === "quote" && last === "quote" && at!.to === b.from - 1;
+			at = { from: run ? at!.from : b.from, to: b.to };
+			last = b.kind;
+		}
 	}
 	return out;
 }

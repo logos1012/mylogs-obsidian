@@ -22,7 +22,7 @@ import { obsidianSend, s3Config } from "../studio/settings.ts";
 import { canPdf } from "../writing/work/compile.ts";
 import { BookEditor } from "./editor.ts";
 import { BookIllust } from "./illust.ts";
-import { branchesToMarkdown, type Chapter, chapterOf, type Heading, headingAt, type Manuscript, mergeText, openingSide, outlineOf, parseBlocks, type PlacedNote, revisionNotes, type Side } from "./model.ts";
+import { branchesToMarkdown, type Chapter, chapterOf, type Heading, headingAt, type Manuscript, mergeText, openingSide, outlineOf, parseBlocks, type PlacedNote, quoteRange, revisionNotes, type Side } from "./model.ts";
 import { addNote, changeNote, noteTarget, removeNote } from "./state.ts";
 import { type Page, type PageChapter, paginate, piecesOf, spreadOf, spreadPages } from "./pages.ts";
 import { PhotoCache, PhotoError, storePhoto, withoutSignedAddress } from "./photos.ts";
@@ -960,13 +960,14 @@ export class BookView extends ItemView {
 			if (!at) return;
 			this.jump(() => {
 				const doc = this.ed!.view!.state.doc;
-				for (let i = at.from; n.quote && i <= at.to; i++) {
-					const k = doc.line(i + 1).text.indexOf(n.quote);
-					if (k >= 0) return doc.line(i + 1).from + k;
-				}
-				return doc.line(at.to + 1).to;
+				const r = quoteRange(this.ed!.text.split(/\r\n|\n/), n);
+				return r ? doc.line(r.from.line + 1).from + r.from.ch : doc.line(at.to + 1).to;
 			});
 		});
+		// pointing at a row makes its words on the paper stand out
+		const point = (on: boolean) => this.els.paper?.querySelectorAll<HTMLElement>(`.bk-hl[data-note="${n.line}"]`).forEach((h) => h.toggleClass("is-pointed", on));
+		row.addEventListener("mouseenter", () => point(true));
+		row.addEventListener("mouseleave", () => point(false));
 		const tool = (icon: string, label: string, fn: () => void) => {
 			const b = row.createEl("button", { cls: "clickable-icon bk-rev-tool", attr: { type: "button", "aria-label": label } });
 			setIcon(b, icon);
