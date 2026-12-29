@@ -235,8 +235,21 @@ class FigureWidget extends WidgetType {
 			ed.view?.requestMeasure();
 		};
 		show();
-		const cap = el.createEl("input", { cls: "bk-fig-cap", attr: { type: "text", placeholder: "설명글", "aria-label": "사진 설명글", spellcheck: "false" } });
+		// A long caption wraps and the box grows with it (a one-line input cut it off). Still one line in the file.
+		const cap = el.createEl("textarea", { cls: "bk-fig-cap", attr: { rows: "1", placeholder: "설명글", "aria-label": "사진 설명글", spellcheck: "false" } });
 		cap.value = f.caption;
+		const fit = () => {
+			cap.style.height = "auto";
+			cap.style.height = `${cap.scrollHeight}px`;
+			ed.view?.requestMeasure();
+		};
+		cap.addEventListener("input", () => {
+			if (/[\r\n]/.test(cap.value)) cap.value = cap.value.replace(/\s*[\r\n]+\s*/g, " ");
+			fit();
+		});
+		// its width is known only once it is on the paper
+		const seen = new ResizeObserver(fit);
+		seen.observe(cap);
 		const commit = () => {
 			if (cap.value.trim() !== f.caption) ed.editFigure(el, f, { caption: cap.value });
 		};
