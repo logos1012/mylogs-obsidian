@@ -14347,10 +14347,10 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .bk-sheet .bk-fig-frame.is-loading { min-height: 160px; background: rgba(120, 100, 70, .08); border-radius: 3px; }
 .bk-sheet .bk-fig-frame.is-error { padding: 28px 12px; border: 1px dashed #b9ad99; border-radius: 4px; font-size: 13px; line-height: 1.6; color: #7d6a4e; box-sizing: border-box; }
 .bk-sheet .bk-fig-frame img { display: block; width: 100%; height: auto; max-height: calc((var(--bh) - var(--mt) - var(--mb)) * .82 * var(--mm)); object-fit: contain; border-radius: 0; margin: 0; }
-.bk-sheet input.bk-fig-cap { display: block; width: 100%; height: auto; margin: calc(var(--mm) * 1.2) 0 0; padding: 2px 6px; border: 0; background: transparent; box-shadow: none; text-align: center; font-family: var(--font-interface); font-size: calc(var(--pt) * 8); line-height: 1.5; color: #6b655b; }
-.bk-sheet input.bk-fig-cap::placeholder { color: transparent; }
-.bk-sheet .bk-fig:hover input.bk-fig-cap::placeholder, .bk-sheet input.bk-fig-cap:focus::placeholder { color: #b9ad99; }
-.bk-sheet input.bk-fig-cap:focus { background: rgba(120, 100, 70, .07); }
+.bk-sheet textarea.bk-fig-cap { resize: none; overflow: hidden; min-height: 0; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; display: block; width: 100%; height: auto; margin: calc(var(--mm) * 1.2) 0 0; padding: 2px 6px; border: 0; background: transparent; box-shadow: none; text-align: center; font-family: var(--font-interface); font-size: calc(var(--pt) * 8); line-height: 1.5; color: #6b655b; }
+.bk-sheet textarea.bk-fig-cap::placeholder { color: transparent; }
+.bk-sheet .bk-fig:hover textarea.bk-fig-cap::placeholder, .bk-sheet textarea.bk-fig-cap:focus::placeholder { color: #b9ad99; }
+.bk-sheet textarea.bk-fig-cap:focus { background: rgba(120, 100, 70, .07); }
 .bk-sheet .bk-fig-bar { position: absolute; top: calc(var(--lead) * .6 + 8px); left: 50%; transform: translateX(-50%); display: flex; gap: 1px; padding: 3px; border-radius: 8px; background: rgba(40, 36, 30, .88); opacity: 0; pointer-events: none; transition: opacity .12s; }
 .bk-sheet .bk-fig:hover .bk-fig-bar, .bk-sheet .bk-fig:focus-within .bk-fig-bar { opacity: 1; pointer-events: auto; }
 .bk-sheet .bk-fig-bar button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: #f3efe6; font-family: var(--font-interface); font-size: 12px; cursor: pointer; }
