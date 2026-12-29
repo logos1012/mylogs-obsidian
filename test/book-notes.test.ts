@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { history, redo, undo } from "@codemirror/commands";
 import { type EditorState, type StateCommand, type Transaction, type TransactionSpec } from "@codemirror/state";
-import { chapterOf, headingAt, lineSepOf, noteText, openingSide, outlineOf, parseBlocks, parseNote, revisionNotes, withoutNotes } from "../src/book/model.ts";
+import { chapterOf, headingAt, findQuote, lineSepOf, noteText, openingSide, outlineOf, parseBlocks, parseNote, quoteRange, quoteSelection, revisionNotes, withoutNotes } from "../src/book/model.ts";
 import { piecesOf } from "../src/book/pages.ts";
 import { addNote, bookState, changeNote, docInfo, endPlace, enter, fileText, insertBlock, joinBack, joinNext, removeNote } from "../src/book/state.ts";
 
@@ -146,4 +146,90 @@ test("옆 칸: 고른 적 없으면 넓은 창에서 개요, 좁으면 아무것
 	assert.equal(openingSide("revs", 1400), "revs");
 	assert.equal(openingSide("revs", 900), null);
 	assert.equal(openingSide(null, 1400), null);
+});
+
+/** What the paper paints for each note: the words between the two spots. */
+const painted = (t: string) => {
+	const l = t.split(/\r\n|\n/);
+	return revisionNotes(l).map((n) => {
+		const r = quoteRange(l, n);
+		return r && l.slice(r.from.line, r.to.line + 1).join("\n").slice(r.from.ch, l.slice(r.from.line, r.to.line).join("\n").length + (r.to.line > r.from.line ? 1 : 0) + r.to.ch);
+	});
+};
+/** A note made with `selected` dragged from its `k`th appearance. */
+const drag = (t: string, selected: string, k = 1) => {
+	const s = open(t);
+	const flat = s.doc.toString();
+	let pos = -1;
+	for (let i = 0; i < k; i++) pos = flat.indexOf(selected.replace(/\r\n/g, "\n"), pos + 1);
+	return fileText(apply(s, addNote(s, pos, "고침", selected)));
+};
+const stored = (t: string) => t.split(/\r\n|\n/).find((l) => l.startsWith("%%"));
+
+test("고른 말: 짧으면 통째로, 길면 앞머리와 끝말로 적고 고른 만큼 칠한다", () => {
+	const short = "가장 먼저 해야 할 일은 기출을 보는 것이다";
+	const a = drag(`앞. ${short}. 뒤.`, short);
+	assert.equal(stored(a), `%%퇴고 「${short}」: 고침 %%`);
+	assert.deepEqual(painted(a), [short]);
+
+	const long = "당신은 멍청하지 않다. 단지 멍청하다고 믿을 뿐이다. 그로 인해 당신은 가능성을 잃는다. 생각했던 것보다 더 많은 일을 해낼 수 있다.";
+	const b = drag(`서두. ${long} 마무리.`, long);
+	assert.match(stored(b)!, /^%%퇴고 「당신은 멍청하지 않다\. 단지 멍청하다」…「[^」]+해낼 수 있다\.」: 고침 %%$/);
+	assert.ok(stored(b)!.length < long.length);
+	assert.deepEqual(painted(b), [long]);
+
+	// 끝말이 고른 글 안에 또 있으면, 끝까지 칠할 만큼 길게 적는다
+	const rep = `처음 ${"그리고 다시 한 번 더 반복하는 말이다. ".repeat(4)}`.trim();
+	assert.deepEqual(painted(drag(rep, rep)), [rep]);
+	assert.deepEqual(quoteSelection("  "), { quote: "" });
+	const x = "가".repeat(61);
+	assert.deepEqual(painted(drag(x, x)), [x]);
+});
+
+test("고른 말: 두 번째 말, 「」와 | 가 든 말, 여러 문단, 표와 인용", () => {
+	const second = drag("그리고 하나, 그리고 둘.", "그리고", 2);
+	assert.equal(stored(second), "%%퇴고 「그리고」#2: 고침 %%");
+	const l = second.split("\n");
+	assert.equal(quoteRange(l, revisionNotes(l)[0])!.from.ch, 8);
+
+	const brackets = "앞 「용어」 를 설명한 뒤";
+	const b = drag(`${brackets}.`, brackets);
+	assert.equal(stored(b), "%%퇴고 「앞 「용어」…「를 설명한 뒤」: 고침 %%");
+	assert.deepEqual(painted(b), [brackets]);
+
+	// 여러 문단을 고르면 첫 문단 몫만
+	const two = drag("첫 문단 끝말.\n\n둘째 문단.", "끝말.\n\n둘째");
+	assert.equal(two, "첫 문단 끝말.\n%%퇴고 「끝말.」: 고침 %%\n\n둘째 문단.");
+	assert.deepEqual(painted(two), ["끝말."]);
+	// 앞 줄바꿈부터 끌었으면 고른 말이 있는 문단에
+	const lead = drag("가.\n\n나다.", "\n\n나다");
+	assert.equal(lead, "가.\n\n나다.\n%%퇴고 「나다」: 고침 %%");
+
+	const table = drag("| a | b |\n|---|---|\n| 하나 | 둘 |", "하나 | 둘");
+	assert.deepEqual(painted(table), ["하나 | 둘"]);
+	const quote = drag("> 첫 줄 말\n> 둘째 줄", "첫 줄 말");
+	assert.equal(quote, "> 첫 줄 말\n> 둘째 줄\n%%퇴고 「첫 줄 말」: 고침 %%");
+	assert.deepEqual(painted(quote), ["첫 줄 말"]);
+	assert.equal(drag("가나\r\n\r\n다라", "다라"), "가나\r\n\r\n다라\r\n%%퇴고 「다라」: 고침 %%");
+});
+
+test("고른 말: 예전 메모도 칠하고, 글이 바뀌면 점만 남긴다", () => {
+	assert.deepEqual(painted("가나다 라마.\n%%퇴고 「나다」: ㄱ %%\n%%퇴고: ㄴ %%\n%%퇴고 완료 「라마」: ㄷ %%"), ["나다", null, "라마"]);
+	assert.deepEqual(painted("바뀐 글.\n%%퇴고 「나다」: ㄱ %%"), [null]);
+	assert.deepEqual(painted("처음만 남음.\n%%퇴고 「처음」…「끝」: ㄱ %%"), [null]);
+	// 다른 문단의 같은 말은 칠하지 않는다
+	assert.deepEqual(painted("나다.\n\n라마.\n%%퇴고 「나다」: ㄱ %%"), [null]);
+	assert.deepEqual(painted("%%퇴고 「나다」: ㄱ %%"), [null]);
+	assert.equal(findQuote("말 하나", { quote: "말", nth: 5 })!.from, 0);
+	// 완료를 눌러도 고른 말은 그대로 적혀 있다
+	const n = { text: "ㄱ", quote: "앞", tail: "끝", nth: 3, done: true };
+	assert.equal(noteText(n), "%%퇴고 완료 「앞」…「끝」#3: ㄱ %%");
+	assert.deepEqual(parseNote(noteText(n)), n);
+});
+
+test("고른 말이 적힌 메모도 책과 글자 수를 바꾸지 않는다", () => {
+	const bare = "# 제목\n\n그리고 그리고 긴 문단이다.\n\n끝.";
+	const marked = drag(bare, "그리고 긴 문단");
+	assert.deepEqual(piecesOf(marked), piecesOf(bare));
+	assert.equal(chapterOf("a/01 x.md", marked).chars, chapterOf("a/01 x.md", bare).chars);
 });

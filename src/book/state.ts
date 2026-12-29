@@ -7,7 +7,7 @@
 
 import { isolateHistory } from "@codemirror/commands";
 import { EditorSelection, EditorState, type Extension, type StateCommand, type Text, type TransactionSpec } from "@codemirror/state";
-import { type Block, type Layout, layoutOf, type Note, noteText, parseNote, quoteOf, slotLabel } from "./model.ts";
+import { type Block, type Layout, layoutOf, type Note, noteText, parseNote, placesOf, quoteSelection, slotLabel } from "./model.ts";
 
 export interface DocInfo {
 	layout: Layout;
@@ -138,13 +138,36 @@ export function noteTarget(doc: Text, pos: number): { from: number; to: number }
 /** A note changes hidden lines on purpose (`filter: false`), as one step to undo. */
 const noteChange = (changes: { from: number; to?: number; insert?: string }): TransactionSpec => ({ changes, filter: false, userEvent: "input.revision", annotations: isolateHistory.of("full") });
 
+/**
+ * What the note keeps of a selection starting at `pos`: only what lies in the paragraph it starts
+ * in, and which appearance of those words it was.
+ */
+function quoted(doc: Text, pos: number, selected: string): Pick<Note, "quote" | "tail" | "nth"> {
+	const all = selected.replace(/\r\n/g, "\n");
+	pos += all.length - all.trimStart().length;
+	const at = noteTarget(doc, pos);
+	if (!at) return { quote: "" };
+	const { blockOf } = docInfo(doc);
+	let first = at.from;
+	if (blockOf(first)?.kind === "quote") while (blockOf(first - 1)?.kind === "quote") first--;
+	const start = doc.line(first + 1).from;
+	const end = doc.line(at.to + 1).to;
+	const q = quoteSelection(all.trimStart().slice(0, Math.max(0, end - pos)));
+	const places = placesOf(doc.sliceString(start, end), q.quote);
+	const mine = places.findIndex((i) => i >= pos - start);
+	return mine > 0 ? { ...q, nth: mine + 1 } : q;
+}
+
 /** Write a new note under the paragraph at `pos`, after the ones already there. */
 export function addNote(state: EditorState, pos: number, text: string, selected = ""): TransactionSpec | null {
 	const doc = state.doc;
-	const at = noteTarget(doc, pos);
+	// a drag may begin on the line break before the words
+	const sel = selected.replace(/\r\n/g, "\n");
+	const lead = sel.length - sel.trimStart().length;
+	const at = noteTarget(doc, sel.trim() ? pos + lead : pos);
 	if (!at || !text.trim()) return null;
 	const line = doc.line(afterNotes(doc, at.to) + 1);
-	return noteChange({ from: line.to, insert: `${state.lineBreak}${noteText({ text, quote: quoteOf(selected), done: false })}` });
+	return noteChange({ from: line.to, insert: `${state.lineBreak}${noteText({ text, done: false, ...quoted(doc, pos, selected) })}` });
 }
 
 /** The line of a note seen as `raw` at line `n` (from 0): it may have moved since. */

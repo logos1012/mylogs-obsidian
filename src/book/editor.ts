@@ -11,7 +11,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type TransactionSpec, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { setIcon } from "obsidian";
-import { changedSpan, type Figure, figureLine, lineSepOf, parseFigure, parseNote } from "./model.ts";
+import { changedSpan, type Figure, figureLine, lineSepOf, parseFigure, parseNote, quoteRange, revisionNotes } from "./model.ts";
 import { isSubtitle } from "./pages.ts";
 import { bookState, docInfo, endPlace, enter, fileText, fillSlot, insertBlock, joinBack, joinNext, noteTarget, standAt } from "./state.ts";
 
@@ -69,6 +69,31 @@ const noting = StateField.define<number | null>({
 		for (const e of tr.effects) if (e.is(setNoting)) out = e.value;
 		return out;
 	},
+});
+
+// ───────────────────────── 퇴고 하이라이트 ─────────────────────────
+
+/** The selected words of the open notes. */
+function paint(state: EditorState): DecorationSet {
+	const doc = state.doc;
+	const lines: string[] = [];
+	for (const l of doc.iterLines()) lines.push(l);
+	const out: Range<Decoration>[] = [];
+	for (const n of revisionNotes(lines, docInfo(doc).layout.blocks)) {
+		const r = n.done ? null : quoteRange(lines, n);
+		if (!r) continue;
+		const from = doc.line(r.from.line + 1).from + r.from.ch;
+		const to = doc.line(r.to.line + 1).from + r.to.ch;
+		if (to > from) out.push(Decoration.mark({ class: "bk-hl", attributes: { "data-note": String(n.line) } }).range(from, to));
+	}
+	return Decoration.set(out, true);
+}
+
+const highlights = StateField.define<DecorationSet>({
+	create: paint,
+	// mid-syllable the tint only moves along: taking it off the letters being composed would break the IME
+	update: (d, tr) => (tr.isUserEvent("input.type.compose") ? d.map(tr.changes) : tr.docChanged || tr.selection ? paint(tr.state) : d),
+	provide: (f) => EditorView.decorations.from(f),
 });
 
 // ───────────────────────── 꾸밈 ─────────────────────────
@@ -300,6 +325,7 @@ export class BookEditor {
 			history(),
 			uploads,
 			noting,
+			highlights,
 			deco,
 			keymap.of([
 				{ key: "Enter", run: enter },
