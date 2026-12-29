@@ -318,13 +318,21 @@ export const joinNext: StateCommand = ({ state, dispatch }) => {
  */
 export function insertBlock(state: EditorState, md: string, pos = state.selection.main.head): TransactionSpec {
 	const doc = state.doc;
-	const line = doc.lineAt(standAt(doc, Math.min(pos, doc.length), -1));
-	if (docInfo(doc).blocked[line.number - 1]) {
+	const { blocked, blockOf, layout } = docInfo(doc);
+	const hidden = (i: number) => layout.hidden.some((h) => i >= h.from && i <= h.to);
+	// written with `\n`; a CRLF file splits an inserted string by its own break only
+	const own = (text: string) => text.replace(/\n/g, state.lineBreak);
+	const asked = doc.lineAt(Math.min(pos, doc.length));
+	const n = asked.number - 1;
+	// an empty line or a picture at `pos` is the place itself: walking up from it could pass a memo
+	const here = !hidden(n) && ["blank", "figure", "slot"].includes(blockOf(n)?.kind ?? "");
+	const line = here ? asked : doc.lineAt(standAt(doc, asked.from === pos ? pos : Math.min(pos, doc.length), -1));
+	if (!here && blocked[line.number - 1]) {
 		// nowhere to stand: after everything
 		const gap = doc.length ? "\n\n" : "";
-		return { changes: { from: doc.length, insert: `${gap}${md}\n\n` }, selection: { anchor: doc.length + gap.length + md.length + 2 }, filter: false, userEvent: "input.block", scrollIntoView: true };
+		return { changes: { from: doc.length, insert: own(`${gap}${md}\n\n`) }, selection: { anchor: doc.length + gap.length + md.length + 2 }, filter: false, userEvent: "input.block", scrollIntoView: true };
 	}
-	const b = docInfo(doc).blockOf(line.number - 1);
+	const b = blockOf(line.number - 1);
 	// inside a table, code or box: after its last line
 	const last = b && b.to > b.from ? b.to : line.number - 1;
 	const under = afterNotes(doc, last);
@@ -332,10 +340,18 @@ export function insertBlock(state: EditorState, md: string, pos = state.selectio
 	const empty = !line.text.trim() && under === last;
 	const from = empty ? line.from : end.to;
 	const rest = doc.sliceString(end.to);
-	const before = empty ? "" : "\n\n";
-	const after = !rest.trim() ? "\n".repeat(Math.max(0, 2 - (rest.match(/\n/g)?.length ?? 0))) : rest.startsWith("\n\n") || /^\n[ \t]+\n/.test(rest) ? "" : "\n";
-	// past the notes is past a locked line: placed on purpose
-	return { changes: { from, to: end.to, insert: before + md + after }, selection: { anchor: from + before.length + md.length }, userEvent: "input.block", scrollIntoView: true, ...(under > last ? { filter: false } : {}) };
+	const before = !empty ? "\n\n" : line.number > 1 && doc.line(line.number - 1).text.trim() ? "\n" : "";
+	let after = !rest.trim() ? "\n".repeat(Math.max(0, 2 - (rest.match(/\n/g)?.length ?? 0))) : rest.startsWith("\n\n") || /^\n[ \t]+\n/.test(rest) ? "" : "\n";
+	// only memos and comments follow the line written on: an empty one stays under the picture
+	if (empty && rest.trim() && !layout.blocks.some((x) => x.from > under && x.kind !== "blank" && !hidden(x.from))) after += "\n\n";
+	// past the notes, or right under a memo, is next to a locked line: placed on purpose
+	const onPurpose = under > last || (empty && line.number > 1 && hidden(line.number - 2));
+	const changes = { from, to: end.to, insert: own(before + md + after) };
+	const written = from + before.length + md.length;
+	if (!onPurpose) return { changes, selection: { anchor: written }, userEvent: "input.block", scrollIntoView: true };
+	// nothing moves the cursor off the picture's line when the locks are not asked
+	const made = state.update({ changes, filter: false }).newDoc;
+	return { changes, selection: { anchor: standAt(made, written, 1) }, userEvent: "input.block", scrollIntoView: true, filter: false };
 }
 
 /** Replace a `[그림: …]` line with a picture. Null when the slot is not there any more. */
