@@ -14748,7 +14748,7 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .bk-root button.bk-btn.is-illust { position: relative; }
 .bk-root button.bk-btn.is-illust.has-dot::after { content: ""; position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--interactive-accent); }
 .bk-illust-title { margin-right: auto; font-size: 13px; font-weight: 600; }
-.bk-illust { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 20px; }
+.bk-illust { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 110px; }
 .bk-illust > * { flex: none; }
 .bk-illust label { font-size: 12.5px; font-weight: 600; margin-top: 4px; }
 .bk-illust textarea, .bk-illust input[type="text"], .bk-illust select { width: 100%; box-sizing: border-box; }
