@@ -14398,6 +14398,8 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .bk-focus .bk-ask { bottom: 56px; }
 .bk-sheet .cm-line.bk-noted::after { content: ""; position: absolute; top: calc(var(--lead) / 2 - 3px); right: -1.3em; width: 6px; height: 6px; border-radius: 50%; background: rgba(214, 128, 46, .75); }
 .bk-sheet .cm-line.bk-h1.bk-noted::after { top: auto; bottom: calc(var(--lead) * .8); }
+.bk-sheet .bk-hl { background: rgba(244, 176, 54, .3); border-radius: 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.bk-sheet .bk-hl.is-pointed { background: rgba(240, 156, 30, .55); }
 .bk-sheet .cm-line.bk-noting { background: rgba(236, 200, 110, .22); }
 .bk-root .bk-map { flex: 1; min-height: 0; position: relative; }
 .bk-root .bk-map-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--bk-line); }
