@@ -30,13 +30,13 @@ export interface FlowActions {
 	redraw(): void;
 }
 
-const button = (parent: HTMLElement, text: string, fn: () => void, cta = false) => {
+export const button = (parent: HTMLElement, text: string, fn: () => void, cta = false) => {
 	const b = parent.createEl("button", { text, cls: cta ? "mod-cta" : "", attr: { type: "button" } });
 	b.addEventListener("click", fn);
 	return b;
 };
 
-const area = (parent: HTMLElement, label: string, value: string, rows: number, changed: (v: string) => void, placeholder = "") => {
+export const area = (parent: HTMLElement, label: string, value: string, rows: number, changed: (v: string) => void, placeholder = "") => {
 	parent.createEl("label", { text: label });
 	const t = parent.createEl("textarea", { attr: { rows: String(rows), "aria-label": label, placeholder } });
 	t.value = value;
@@ -52,7 +52,7 @@ export function backButton(head: HTMLElement, label: string, fn: () => void): vo
 }
 
 /** The one line that says where the picture goes. Redrawn alone while the writer types. */
-export function renderPlace(el: HTMLElement, a: FlowActions): void {
+export function renderPlace(el: HTMLElement, a: Pick<FlowActions, "placeView" | "showPlace" | "retarget">): void {
 	const p = a.placeView();
 	el.empty();
 	el.toggleClass("is-lost", !p.ok);
@@ -63,16 +63,17 @@ export function renderPlace(el: HTMLElement, a: FlowActions): void {
 
 const WAITING: Record<Waiting, string> = { ask: "생각하는 중이에요.", draw: "그리는 중이에요.", fetch: "그림을 받는 중이에요.", insert: "원고에 넣는 중이에요." };
 
-class LargePicture extends Modal {
+export class LargePicture extends Modal {
 	constructor(
 		app: App,
 		private readonly src: string,
+		private readonly alt = "그린 삽화",
 	) {
 		super(app);
 	}
 	onOpen(): void {
 		this.containerEl.addClass("mylogs-illust-large");
-		this.contentEl.createEl("img", { attr: { src: this.src, alt: "그린 삽화" } });
+		this.contentEl.createEl("img", { attr: { src: this.src, alt: this.alt } });
 	}
 }
 

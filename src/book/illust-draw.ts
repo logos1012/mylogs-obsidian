@@ -13,6 +13,8 @@ import { type ArtSettings, illustArgs } from "./illust-model.ts";
 export interface DrawDeps {
 	/** Bytes of a private `s3://` picture. */
 	load(link: string): Promise<{ bytes: ArrayBuffer; type: string }>;
+	/** Pictures sent before the references (도표: the chart to draw again). */
+	lead?: { bytes: ArrayBuffer; type: string }[];
 	run?: typeof runHiggs;
 	tmp?: string;
 }
@@ -26,6 +28,11 @@ export async function generateImage(cli: string, s: ArtSettings, prompt: string,
 	const dir = await mkdtemp(join(deps.tmp ?? tmpdir(), "mylogs-illust-"));
 	try {
 		const files: string[] = [];
+		for (const [i, pic] of (deps.lead ?? []).entries()) {
+			const file = join(dir, `lead-${i + 1}.${EXT[pic.type] ?? "png"}`);
+			await writeFile(file, new Uint8Array(pic.bytes));
+			files.push(file);
+		}
 		for (const [i, link] of s.refs.entries()) {
 			stopped();
 			// a missing reference stops here: a paid picture in another tone is no use

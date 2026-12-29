@@ -14772,4 +14772,31 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .bk-illust-ref img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: #fff; }
 .mylogs-illust-large .modal { width: min(1100px, 94vw); }
 .mylogs-illust-large img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto; background: #fff; }
+
+/* ── 책 쓰기: 도표 (begin) ── */
+.bk-root button.bk-btn.is-chart { position: relative; }
+.bk-root button.bk-btn.is-chart.has-dot::after { content: ""; position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--interactive-accent); }
+.bk-chart-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bk-chart-pair > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.bk-chart-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--background-modifier-border); border-radius: 8px; user-select: text; }
+.bk-chart-card.is-new { border-color: var(--interactive-accent); }
+.bk-chart-claim { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; line-height: 1.6; word-break: keep-all; }
+.bk-chart-claim span { flex: 1; min-width: 0; }
+.bk-chart-claim button.is-on { color: var(--interactive-accent); }
+.bk-chart-claim button.is-on svg { fill: currentColor; }
+.bk-chart-card table, table.bk-chart-check-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.bk-chart-card td, table.bk-chart-check-table td { padding: 2px 6px; border-bottom: 1px solid var(--background-modifier-border); }
+.bk-chart-card td:last-child, table.bk-chart-check-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.bk-chart-card a { font-size: 12px; }
+.bk-chart-card details { font-size: 12px; color: var(--text-muted); }
+.bk-chart-card blockquote { margin: 6px 0; padding-left: 8px; border-left: 2px solid var(--background-modifier-border); overflow-wrap: anywhere; }
+.bk-chart-raw pre { max-height: 200px; overflow: auto; font-size: 11px; white-space: pre-wrap; user-select: text; }
+.bk-chart-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 4px; align-items: center; }
+.bk-chart-row.is-mixed { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1fr) auto; }
+.bk-chart-mark { margin-top: -4px; }
+.bk-chart-notes { display: flex; flex-direction: column; gap: 4px; }
+.bk-chart-notes .is-soft { color: var(--text-warning); }
+.bk-illust label.bk-chart-check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+/* ── 책 쓰기: 도표 (end) ── */
 /* ───────── 삽화 (책 쓰기) 끝 ───────── */

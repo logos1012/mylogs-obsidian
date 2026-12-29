@@ -8,8 +8,8 @@ import { privateText } from "../projects/cover-model.ts";
 
 export { privateText };
 
-/** What the dialog can make. 도표 joins here later, with its own requests and prompt rules. */
-export const ART_KINDS = { illustration: { label: "삽화" } } as const;
+/** What can be made for a book. 도표 has its own requests and records (`chart-model.ts`). */
+export const ART_KINDS = { illustration: { label: "삽화" }, chart: { label: "도표" } } as const;
 export type ArtKind = keyof typeof ART_KINDS;
 
 export const SETTINGS_PATH = "99 작업실/삽화 설정.md";
@@ -182,7 +182,7 @@ export function promptRequest(a: Ask, proposal: string): string {
 }
 
 /** Every `{…}` or `[…]` in a text that reads as JSON, outermost first. */
-function jsonIn(text: string): unknown[] {
+export function jsonIn(text: string): unknown[] {
 	const out: unknown[] = [];
 	for (let i = 0; i < text.length; i++) {
 		if (text[i] !== "{" && text[i] !== "[") continue;

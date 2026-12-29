@@ -502,7 +502,7 @@ export function withoutNotes(lines: readonly string[]): string[] {
 
 // ───────────────────────── 옆 칸 ─────────────────────────
 
-export type Side = "outline" | "memo" | "revs" | "map" | "illust" | null;
+export type Side = "outline" | "memo" | "revs" | "map" | "illust" | "chart" | null;
 
 /** Narrower than this, no side panel opens by itself. */
 const SIDE_ROOM = 1100;
