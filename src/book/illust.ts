@@ -3,50 +3,20 @@
  * the paper. One picture at a time per view; it stays here while other sides or chapters are shown.
  */
 
-import { StateEffect, StateField } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
-import { FileSystemAdapter, Notice, Platform, requestUrl } from "obsidian";
+import { Notice } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
 import { ampText } from "../studio/amp-ai.ts";
-import { headerOf, mimeOf } from "../studio/s3.ts";
-import type { BookEditor } from "./editor.ts";
-import { type Figure, plainLine, slotLabel } from "./model.ts";
+import type { Figure } from "./model.ts";
 import { PhotoCache, PhotoError, photoProblem } from "./photos.ts";
-import { IllustFlow, type Place } from "./illust-flow.ts";
+import { IllustFlow } from "./illust-flow.ts";
 import { addRecord, addRef, type ArtSettings, DEFAULT_STYLE, findRecord, isModelId, MAX_REFS, removeRef } from "./illust-model.ts";
-import { backButton, type FlowActions, notice, type PlaceView, renderFlow, renderPlace, renderSettings } from "./illust-panel.ts";
-import { type Anchor, findPlace, keepingCursor, placePicture, subjectAt, subjectOfLine } from "./illust-place.ts";
+import { backButton, type FlowActions, notice, renderFlow, renderPlace, renderSettings } from "./illust-panel.ts";
+import { type Anchor, subjectAt, subjectOfLine } from "./illust-place.ts";
 import { IllustSession } from "./illust-session.ts";
 import { readSettings, updateSettings } from "./illust-store.ts";
+import { type BookSide, desktop, fetchPicture, folderOf, insertPicture, loadPrivate, nameOf, type Pin, placeAt, placeAtCursor, placeView, scrollToPlace } from "./side-shared.ts";
 import { today } from "./store.ts";
 
-export interface BookSide {
-	/** Hub path of the project. */
-	project(): string;
-	/** Path of the chapter on the paper. */
-	path(): string;
-	editor(): BookEditor | null;
-	/** The writer has to choose between two versions first. */
-	locked(): boolean;
-	/** Store a picture in private S3; resolves the `s3://` link. */
-	store(f: File): Promise<string>;
-	/** The 삽화 side is on screen. */
-	shown(): boolean;
-	show(): void;
-	toggle(): void;
-	/** Draw the side again (when it is this one) and the mark on the button. */
-	redraw(): void;
-	/** A side lying over the paper gets out of the way. */
-	uncover(): void;
-}
-
-type Pin = StateField<number>;
-
-const folderOf = (project: string) => project.slice(0, project.lastIndexOf("/"));
-const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
-const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-
-const desktop = (plugin: MyLogsPlugin) => Platform.isDesktopApp && plugin.app.vault.adapter instanceof FileSystemAdapter;
 const MOBILE = "삽화 그리기는 데스크톱 앱에서만 할 수 있어요.";
 
 export class BookIllust {
@@ -156,17 +126,8 @@ export class BookIllust {
 			.catch(notice);
 	}
 
-	/** Remember a line of the paper and follow it through the edits. */
-	private placeAt(anchor: Anchor, pos: number): Place<Pin> | null {
-		const view = this.side.editor()?.view;
-		if (!view) return null;
-		const pin = StateField.define<number>({ create: () => pos, update: (p, tr) => (tr.docChanged ? tr.changes.mapPos(p, 1) : p) });
-		view.dispatch({ effects: StateEffect.appendConfig.of(pin) });
-		return { path: this.side.path(), anchor, pin };
-	}
-
 	private start(anchor: Anchor, pos: number, o: { subject: string; wish?: string; caption?: string }): IllustFlow<Pin> | null {
-		const place = this.placeAt(anchor, pos);
+		const place = placeAt(this.side, anchor, pos);
 		if (!place) return null;
 		const project = this.side.project();
 		const flow: IllustFlow<Pin> = new IllustFlow<Pin>(project, place, this.session(folderOf(project)), o, () => this.flow === flow && this.side.redraw());
@@ -182,19 +143,9 @@ export class BookIllust {
 			ask: (prompt, o) => ampText(this.plugin, prompt, o),
 			generate: async (settings, prompt, signal) => {
 				const { generateImage } = await import("./illust-draw.ts");
-				return generateImage(this.plugin.settings.higgsfieldPath, settings, prompt, signal, {
-					load: async (link) => {
-						const blob = await this.plugin.privateImages.load(link);
-						return { bytes: await blob.arrayBuffer(), type: blob.type };
-					},
-				});
+				return generateImage(this.plugin.settings.higgsfieldPath, settings, prompt, signal, { load: loadPrivate(this.plugin) });
 			},
-			download: async (url) => {
-				const r = await requestUrl({ url, throw: false }).catch(() => null);
-				if (!r || r.status !== 200) throw new Error("그림을 받아 오지 못했어요. 인터넷 연결을 확인해 주세요.");
-				const type = headerOf(r.headers, "content-type").split(";")[0];
-				return { bytes: r.arrayBuffer, type: EXT[type] ? type : mimeOf(url.split("?")[0]) };
-			},
+			download: fetchPicture,
 		});
 	}
 
@@ -263,30 +214,8 @@ export class BookIllust {
 		});
 	}
 
-	/** Where the flow's picture goes now, on this paper; null when it has to be picked again. */
-	private locate(flow: IllustFlow<Pin>): number | null {
-		const view = this.side.editor()?.view;
-		const { place } = flow;
-		if (!view || this.side.path() !== place.path) return null;
-		return findPlace(view.state, place.anchor, place.pin ? view.state.field(place.pin, false) : undefined);
-	}
-
-	private placeView(flow: IllustFlow<Pin>): PlaceView {
-		const { anchor, path } = flow.place;
-		if (this.side.path() !== path) return { ok: false, text: `「${nameOf(path)}」 꼭지에 넣으려던 그림이에요. 그 꼭지를 열거나 자리를 다시 골라 주세요.`, move: "이 꼭지의 커서 문단으로" };
-		if (this.locate(flow) === null) return { ok: false, text: "넣을 자리가 바뀌었어요. 넣을 문단에 커서를 두고 다시 골라 주세요.", move: "커서 문단으로 고르기" };
-		const words = anchor.kind === "slot" ? (slotLabel(anchor.text) ?? "") : anchor.kind === "paragraph" ? plainLine(anchor.text.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, "")) : "";
-		const short = [...words].length > 18 ? `${[...words].slice(0, 18).join("")}…` : words;
-		const text =
-			anchor.kind === "figure" ? "이 그림을 바꿔요." : anchor.kind === "slot" ? `빈 그림 칸${short ? ` 「${short}」` : ""}에 들어가요.` : short ? `「${short}」 문단 아래에 들어가요.` : "이 문단 아래에 들어가요.";
-		return { ok: true, text, move: "커서 문단으로 바꾸기" };
-	}
-
 	private retarget(flow: IllustFlow<Pin>): void {
-		const state = this.side.editor()?.view?.state;
-		if (!state) return;
-		const { anchor } = subjectAt(state);
-		const place = this.placeAt(anchor, state.doc.line(anchor.line + 1).from);
+		const place = placeAtCursor(this.side);
 		if (!place) return;
 		flow.place = place;
 		flow.problem = "";
@@ -338,11 +267,8 @@ export class BookIllust {
 				this.side.redraw();
 			},
 			retarget: () => this.retarget(flow),
-			showPlace: () => {
-				const pos = this.locate(flow);
-				if (pos !== null) this.side.editor()?.view?.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "center" }) });
-			},
-			placeView: () => this.placeView(flow),
+			showPlace: () => scrollToPlace(this.side, flow.place),
+			placeView: () => placeView(this.side, flow.place),
 			preview: () => this.preview(flow),
 			redraw: () => this.side.redraw(),
 		};
@@ -354,30 +280,15 @@ export class BookIllust {
 		const s = flow.session;
 		const picture = s.picture;
 		if (!picture) return false;
-		const place = () => {
-			const view = this.side.editor()?.view;
-			if (this.side.locked()) throw new Error("먼저 화면 위에서 어느 글을 남길지 골라 주세요.");
-			const pos = this.side.project() === flow.project ? this.locate(flow) : null;
-			if (!view || pos === null) throw new Error("넣을 자리를 다시 골라 주세요. 그림은 그대로 있어요.");
-			return { view, pos };
-		};
-		place();
-		if (flow.sent?.bytes !== picture.bytes) flow.sent = { bytes: picture.bytes, link: await this.side.store(new File([picture.bytes], `illust.${EXT[picture.type] ?? "png"}`, { type: picture.type })) };
-		const link = flow.sent.link;
-		// the writer may be in the middle of a syllable on the paper
-		for (let i = 0; this.side.editor()?.composing && i < 50; i++) await sleep(100);
-		if (this.disposed || this.flow !== flow) return false;
-		const { view, pos } = place();
-		const spec = placePicture(view.state, flow.place.anchor.kind, pos, link, flow.caption);
-		if (!spec) throw new Error("넣을 자리를 다시 골라 주세요. 그림은 그대로 있어요.");
-		const record = { kind: s.kind, link, prompt: s.prompt.trim(), proposal: s.chosen.trim(), model: s.model, date: today() };
-		view.dispatch(keepingCursor(view.state, spec, pos));
+		const link = await insertPicture(this.side, flow, picture, "illust", flow.caption, () => !this.disposed && this.flow === flow);
+		if (!link) return false;
+		const made = { kind: s.kind, link, prompt: s.prompt.trim(), proposal: s.chosen.trim(), model: s.model, date: today() };
 		this.flow = null;
 		this.freeShot();
 		this.note = "원고에 넣었어요.";
 		this.side.redraw();
 		this.side.uncover();
-		await updateSettings(this.plugin.app, folderOf(flow.project), (x) => addRecord(x, record)).catch((e: Error) => new Notice(`그림은 넣었어요. 프롬프트는 남기지 못했어요: ${e.message}`, 8000));
+		await updateSettings(this.plugin.app, folderOf(flow.project), (x) => addRecord(x, made)).catch((e: Error) => new Notice(`그림은 넣었어요. 프롬프트는 남기지 못했어요: ${e.message}`, 8000));
 		return true;
 	}
 

@@ -136,6 +136,8 @@ export interface MyLogsSettings {
 	studio: { s3Bucket: string; s3Region: string; s3Prefix: string };
 	/** Higgsfield CLI (a node script): 프로젝트 대표 이미지 그리기. */
 	higgsfieldPath: string;
+	/** 책 「도표」: the Aside account to search with (`u1`), "" for the CLI's own default. */
+	asideAccount: string;
 	/** 「아침 시작」: steps, start time, where it writes. */
 	morning: MorningSettings;
 	/** 「아침 시작」: what was done, by day; days older than a month are dropped. */
@@ -218,6 +220,7 @@ export const DEFAULT_SETTINGS: MyLogsSettings = {
 	studioAiHash: {},
 	studio: { s3Bucket: "", s3Region: "ap-northeast-2", s3Prefix: DEFAULT_S3_PREFIX },
 	higgsfieldPath: DEFAULT_HIGGSFIELD,
+	asideAccount: "",
 	morning: DEFAULT_MORNING,
 	morningDays: {},
 	morningAsks: { date: "", list: [] },
@@ -402,6 +405,15 @@ export class MyLogsSettingTab extends PluginSettingTab {
 			.addText((t) =>
 				t.setValue(s.higgsfieldPath).onChange(async (v) => {
 					s.higgsfieldPath = v.trim();
+					await this.plugin.saveSettings();
+				}),
+			);
+		new Setting(containerEl)
+			.setName("Aside 계정")
+			.setDesc("책 「도표」의 자료 찾기에 쓸 계정 (예: u1). 비워 두면 Aside 기본 계정을 써요.")
+			.addText((t) =>
+				t.setValue(s.asideAccount).onChange(async (v) => {
+					s.asideAccount = /^(u\d+(:\S+)?)?$/.test(v.trim()) ? v.trim() : s.asideAccount;
 					await this.plugin.saveSettings();
 				}),
 			);

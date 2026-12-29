@@ -74,29 +74,54 @@ export function accountFromError(stderr: string): string | null {
 
 const clip = (s: string, n = 400) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-export async function runResearch(question: string, run: Runner, o: ResearchOptions): Promise<ResearchAnswer> {
-	if (!question.trim()) throw new Error("무엇을 조사할지 질문을 적어 주세요.");
+/** The CLI could not use the account: signed out, or the default is not the signed-in one. */
+export class AsideAccountError extends Error {
+	readonly suggested: string;
+	constructor(suggested: string) {
+		super(`Aside 계정이 로그인되어 있지 않아요. 설정의 「Aside 계정」에 로그인한 계정을 적어 주세요${suggested ? ` (Aside가 알려 준 값: ${suggested})` : " (예: u1)"}.`);
+		this.suggested = suggested;
+	}
+}
+
+const SIGNED_OUT = /not (signed|logged) in|signed out|(sign|log) ?in (first|required)|please (sign|log) ?in|aside login/i;
+
+export interface AsideOptions extends ResearchOptions {
+	/** Try the account the error names. Off: stop and let the user choose. */
+	guess?: boolean;
+}
+
+/** One `aside` run with a brief of the caller's own. */
+export async function runAside(prompt: string, run: Runner, o: AsideOptions): Promise<ResearchAnswer> {
 	const minutes = Math.min(MAX_MINUTES, Math.max(1, Math.round(o.minutes ?? 8)));
-	const prompt = buildResearchPrompt(question);
 	const attempt = async (account: string) => {
 		const args = [...(account ? ["--account", account] : []), "--json", "--permission", "guard", "--timeout", `${minutes}m`, prompt];
 		return run(o.exe, args, { timeoutMs: (minutes + 1) * 60_000, signal: o.signal });
 	};
 	let account = o.account ?? "";
 	let r = await attempt(account);
-	if (r.code !== 0 && !account) {
-		const found = accountFromError(r.stderr);
-		if (found) {
+	if (r.code !== 0 && !o.signal?.aborted) {
+		const said = `${r.stderr}\n${r.stdout}`;
+		const found = accountFromError(said);
+		// stderr also carries the agent's tool log: only its end says why it stopped
+		const last = `${r.stderr.slice(-600)}\n${r.stdout.slice(-600)}`;
+		if (o.guess && !account && found) {
 			account = found;
 			r = await attempt(account);
-		}
+		} else if (!o.guess && (found || SIGNED_OUT.test(last))) throw new AsideAccountError(found && found !== account ? found : "");
 	}
 	if (r.code !== 0) {
-		const why = clip((r.stderr || r.stdout).trim()) || `종료 코드 ${r.code}`;
+		const said = (r.stderr || r.stdout).trim();
+		if (/timed? ?out/i.test(said.slice(-300))) throw new Error(`Aside가 ${minutes}분 안에 끝내지 못했어요. 무엇을 찾을지 더 좁혀서 다시 해 주세요.`);
+		const why = (said.length > 400 ? `…${said.slice(-400)}` : said) || `종료 코드 ${r.code}`;
 		throw new Error(`Aside 조사가 실패했어요: ${why}`);
 	}
 	const p = parseAsideJson(r.stdout);
 	if (p.failed) throw new Error(`Aside 조사가 실패했어요: ${clip(p.failed)}`);
 	if (!p.answer) throw new Error("Aside가 빈 답을 돌려줬어요. 질문을 더 구체적으로 적어 다시 시도해 주세요.");
 	return { answer: p.answer, account, session: p.session };
+}
+
+export async function runResearch(question: string, run: Runner, o: ResearchOptions): Promise<ResearchAnswer> {
+	if (!question.trim()) throw new Error("무엇을 조사할지 질문을 적어 주세요.");
+	return runAside(buildResearchPrompt(question), run, { ...o, guess: true });
 }

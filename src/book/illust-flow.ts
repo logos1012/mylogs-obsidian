@@ -5,6 +5,7 @@
 
 import type { Anchor } from "./illust-place.ts";
 import type { IllustSession } from "./illust-session.ts";
+import { SideJob } from "./side-job.ts";
 
 export type FlowPage = "wish" | "prompt" | "result";
 export type Waiting = "ask" | "draw" | "fetch" | "insert";
@@ -18,11 +19,8 @@ export interface Place<Pin = unknown> {
 	pin: Pin | null;
 }
 
-export class IllustFlow<Pin = unknown> {
+export class IllustFlow<Pin = unknown> extends SideJob<Waiting> {
 	page: FlowPage = "wish";
-	waiting: "" | Waiting = "";
-	since = 0;
-	problem = "";
 	/** 「바꾸고 싶은 점」 as typed. */
 	request = "";
 	caption = "";
@@ -32,18 +30,16 @@ export class IllustFlow<Pin = unknown> {
 	wide = false;
 	/** Set once uploaded, so a second try does not store it twice. */
 	sent: { bytes: ArrayBuffer; link: string } | null = null;
-	private turn = 0;
 	private readonly seed: string;
 	readonly project: string;
 	place: Place<Pin>;
 	readonly session: IllustSession;
-	private readonly changed: () => void;
 
 	constructor(project: string, place: Place<Pin>, session: IllustSession, start: { subject: string; wish?: string; caption?: string }, changed: () => void) {
+		super(changed);
 		this.project = project;
 		this.place = place;
 		this.session = session;
-		this.changed = changed;
 		session.subject = start.subject;
 		session.wish = start.wish ?? "";
 		this.seed = `${session.subject}\n${session.wish}`;
@@ -61,31 +57,9 @@ export class IllustFlow<Pin = unknown> {
 		return !this.pending && !s.proposals.length && !s.prompt && `${s.subject}\n${s.wish}` === this.seed;
 	}
 
-	/** One slow thing. False when it failed, was stopped, or another one is running. */
-	async run(kind: Waiting, work: () => Promise<unknown>): Promise<boolean> {
-		if (this.waiting) return false;
-		const mine = ++this.turn;
-		this.waiting = kind;
-		this.problem = "";
-		this.since = Date.now();
-		this.changed();
-		let ok = false;
-		try {
-			ok = (await work()) !== false && mine === this.turn;
-		} catch (e) {
-			if (mine === this.turn) this.problem = e instanceof Error ? e.message : String(e);
-		}
-		if (mine !== this.turn) return false;
-		this.waiting = "";
-		this.changed();
-		return ok;
-	}
-
 	stop(): void {
-		this.turn++;
 		this.session.cancel();
-		this.waiting = "";
-		this.changed();
+		super.stop();
 	}
 
 	/** A result has arrived: show it. */
