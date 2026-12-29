@@ -14738,3 +14738,32 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .mlrd-write-warn { color: var(--text-error); font-size: 13px; margin: 0; }
 .mlrd-write-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .mlrd-muted, .mlrd-write .mlrd-muted { color: var(--text-muted); }
+
+/* ───────── 삽화 (책 쓰기) 시작 ───────── */
+.bk-sheet .bk-fig-bar { flex-wrap: wrap; justify-content: center; width: max-content; max-width: 100%; }
+.bk-sheet .bk-slot button.bk-link + button.bk-link { margin-left: 10px; }
+.mylogs-illust .modal { width: min(620px, 94vw); max-height: 88vh; }
+.mylogs-illust .modal-content { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.mylogs-illust label { font-size: 13px; font-weight: 600; margin-top: 4px; }
+.mylogs-illust textarea, .mylogs-illust input[type="text"] { width: 100%; }
+.mylogs-illust textarea { resize: vertical; line-height: 1.6; flex: none; }
+.mylogs-illust-list { display: flex; flex-direction: column; gap: 6px; }
+.mylogs-illust-list button { height: auto; padding: 9px 12px; white-space: normal; text-align: left; justify-content: flex-start; line-height: 1.6; word-break: keep-all; }
+.mylogs-illust-list button.is-on { outline: 2px solid var(--interactive-accent); }
+.mylogs-illust-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.mylogs-illust-gap { flex: 1; }
+.mylogs-illust-muted { color: var(--text-muted); font-size: 12.5px; margin: 0; }
+.mylogs-illust-warn { color: var(--text-error); font-size: 13px; margin: 0; }
+.mylogs-illust-wait { display: flex; align-items: center; gap: 10px; }
+.mylogs-illust-spin { width: 16px; height: 16px; border: 2px solid var(--background-modifier-border); border-top-color: var(--interactive-accent); border-radius: 50%; animation: mylogs-illust-turn .8s linear infinite; }
+@keyframes mylogs-illust-turn { to { transform: rotate(360deg); } }
+.mylogs-illust-preview { display: block; max-width: 100%; max-height: 48vh; margin: 0 auto; object-fit: contain; background: #fff; flex: none; }
+.mylogs-illust-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mylogs-illust-ref { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mylogs-illust-ref img { width: 88px; height: 88px; object-fit: cover; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: #fff; }
+/* drawing: a small card in the corner, the paper stays usable */
+.mylogs-illust.is-float { pointer-events: none; }
+.mylogs-illust.is-float .modal-bg { display: none; }
+.mylogs-illust.is-float .modal { pointer-events: auto; position: fixed; right: 16px; bottom: 16px; width: min(360px, 92vw); }
+.mylogs-illust.is-keep .modal-bg { pointer-events: none; }
+/* ───────── 삽화 (책 쓰기) 끝 ───────── */

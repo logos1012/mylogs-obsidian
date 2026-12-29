@@ -30,6 +30,9 @@ export interface EditorHost {
 	part(): string;
 	/** The cursor moved or the text changed, from here or from elsewhere (side panels follow). */
 	moved(docChanged: boolean): void;
+	/** 삽화: more buttons on a picture's bar and on an empty place. */
+	figureTools?(bar: HTMLElement, el: HTMLElement, f: Figure): void;
+	slotTools?(el: HTMLElement): void;
 }
 
 const WIDTHS: [number, string][] = [[40, "작게"], [60, "보통"], [80, "크게"], [100, "꽉"]];
@@ -225,9 +228,10 @@ class FigureWidget extends WidgetType {
 			const b = bar.createEl("button", { text: label, cls: Math.abs(f.width - w) <= 2 ? "is-on" : "", attr: { type: "button" } });
 			b.addEventListener("click", () => ed.editFigure(el, f, { width: w, caption: cap.value }));
 		}
-		const swap = bar.createEl("button", { text: "바꾸기", attr: { type: "button" } });
+		const swap = bar.createEl("button", { text: "파일로 바꾸기", attr: { type: "button" } });
 		swap.addEventListener("click", () => void ed.swapFigure(el, f));
-		const del = bar.createEl("button", { text: "빼기", attr: { type: "button" } });
+		ed.host.figureTools?.(bar, el, f);
+		const del = bar.createEl("button", { text: "지우기", attr: { type: "button" } });
 		del.addEventListener("click", () => ed.editFigure(el, f, null));
 		return el;
 	}
@@ -276,6 +280,7 @@ class SlotWidget extends WidgetType {
 		setIcon(el.createDiv({ cls: "bk-slot-ic" }), "image");
 		el.createDiv({ cls: "bk-slot-t", text: this.label || "그림" });
 		btn("사진 넣기", () => void ed.chooseInto(el));
+		ed.host.slotTools?.(el);
 		return el;
 	}
 }
