@@ -12,6 +12,11 @@ import { AMP_SYSTEM, parseJsonReply } from "./amp.ts";
 export const ampAvailable = (plugin: MyLogsPlugin) => Platform.isDesktopApp && plugin.app.vault.adapter instanceof FileSystemAdapter;
 
 export async function ampAsk<T>(plugin: MyLogsPlugin, prompt: string, o: { web?: boolean; signal: AbortSignal; instructions?: string }): Promise<T> {
+	return parseJsonReply<T>(await ampText(plugin, prompt, o));
+}
+
+/** The same call with the answer as written, for a caller that reads it itself (삽화). */
+export async function ampText(plugin: MyLogsPlugin, prompt: string, o: { web?: boolean; signal: AbortSignal; instructions?: string }): Promise<string> {
 	if (!ampAvailable(plugin)) throw new Error("AI는 데스크톱 앱에서만 쓸 수 있어요.");
 	const { runLumi } = await import("../lumi/engines.ts");
 	const s = plugin.settings;
@@ -34,5 +39,5 @@ export async function ampAsk<T>(plugin: MyLogsPlugin, prompt: string, o: { web?:
 		else if (ev.type === "error") throw new Error(ev.message);
 	}
 	if (o.signal.aborted) throw new Error("멈췄어요.");
-	return parseJsonReply<T>(text);
+	return text;
 }

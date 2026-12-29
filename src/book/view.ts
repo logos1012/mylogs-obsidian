@@ -21,6 +21,7 @@ import { mimeOf } from "../studio/s3.ts";
 import { obsidianSend, s3Config } from "../studio/settings.ts";
 import { canPdf } from "../writing/work/compile.ts";
 import { BookEditor } from "./editor.ts";
+import { BookIllust } from "./illust.ts";
 import { branchesToMarkdown, type Chapter, chapterOf, type Heading, headingAt, type Manuscript, mergeText, openingSide, outlineOf, parseBlocks, type PlacedNote, quoteRange, revisionNotes, type Side } from "./model.ts";
 import { addNote, changeNote, noteTarget, removeNote } from "./state.ts";
 import { type Page, type PageChapter, paginate, piecesOf, spreadOf, spreadPages } from "./pages.ts";
@@ -82,12 +83,20 @@ export class BookView extends ItemView {
 	private hasFont = true;
 	private memoComponent: Component | null = null;
 	private loaded = false;
+	private illust: BookIllust;
 
 	constructor(leaf: WorkspaceLeaf, plugin: MyLogsPlugin) {
 		super(leaf);
 		this.plugin = plugin;
 		this.prefs = loadPrefs(plugin);
 		this.photos = new PhotoCache(plugin.privateImages);
+		this.illust = new BookIllust(plugin, {
+			project: () => this.project,
+			path: () => this.file?.path ?? "",
+			editor: () => this.ed,
+			locked: () => !!this.conflict,
+			store: (f) => this.store(f),
+		});
 	}
 
 	getViewType(): string {
@@ -161,6 +170,7 @@ export class BookView extends ItemView {
 	}
 
 	async onClose(): Promise<void> {
+		this.illust.dispose();
 		await this.leave(true);
 		this.exitFocus();
 		this.closeMap();
@@ -533,6 +543,8 @@ export class BookView extends ItemView {
 		const tools = top.createDiv({ cls: "bk-tools" });
 		btn(tools, "list-tree", "개요", "이 장의 소제목", () => this.setSide("outline"), "is-write is-outline");
 		btn(tools, "image", "사진", "커서가 있는 문단 아래에 넣어요. 끌어 놓거나 붙여넣어도 돼요", () => void this.ed?.choosePhoto(), "is-write");
+		const draw = btn(tools, "palette", "삽화", "커서가 있는 문단(또는 고른 글)으로 삽화를 만들어요", () => this.illust.fromCursor(), "is-write");
+		draw.b.addEventListener("mousedown", (e) => e.preventDefault());
 		const memo = btn(tools, "sticky-note", "메모", "책에 안 들어가는 쓰기 메모", () => this.setSide("memo"), "is-write is-memo");
 		this.els.memo = memo.t!;
 		const ask = btn(tools, "message-square-plus", "", `커서가 있는 문단에 퇴고 메모 (${NOTE_KEY})`, () => this.askNote(), "is-write");
@@ -566,6 +578,8 @@ export class BookView extends ItemView {
 				notice: (s) => void new Notice(s),
 				part: () => this.chapter?.part ?? "",
 				moved: (docChanged) => this.follow(docChanged),
+				figureTools: (bar, el, f) => this.illust.figureTools(bar, el, f),
+				slotTools: (el) => this.illust.slotTools(el),
 			},
 			sheet,
 		);
@@ -648,6 +662,7 @@ export class BookView extends ItemView {
 		m.addSeparator();
 		const c = this.chapter;
 		if (c && this.ed && !this.conflict) m.addItem((i) => i.setTitle(chapterDone(c) ? "아직 쓰는 중으로" : "이 꼭지 다 썼어요").setIcon(chapterDone(c) ? "rotate-ccw" : "check").onClick(() => this.markWritten(!chapterDone(c))));
+		m.addItem((i) => i.setTitle("삽화 설정").setIcon("palette").onClick(() => this.illust.openSettings()));
 		m.addItem((i) => i.setTitle("파일로 열기").setIcon("file-text").onClick(() => this.file && void this.app.workspace.getLeaf("tab").openFile(this.file)));
 		m.showAtMouseEvent(e);
 	}
