@@ -135,7 +135,6 @@ export class IllustSession {
 		if (!made) return false;
 		this.model = made.model;
 		this.address = made.url;
-		this.picture = null;
 		return this.fetchResult();
 	}
 
@@ -148,6 +147,11 @@ export class IllustSession {
 		this.picture = got;
 		this.address = "";
 		return true;
+	}
+
+	/** Give up a result that never arrived; the picture before it stays. */
+	dropUnfetched(): void {
+		this.address = "";
 	}
 
 	discard(): void {

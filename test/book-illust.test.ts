@@ -6,11 +6,12 @@ import { join } from "node:path";
 import { StateEffect, StateField } from "@codemirror/state";
 import { bookState, fileText } from "../src/book/state.ts";
 import { generateImage } from "../src/book/illust-draw.ts";
+import { IllustFlow } from "../src/book/illust-flow.ts";
 import {
 	addRecord, addRef, composePrompt, creditNote, DEFAULT_STYLE, defaultSettings, findRecord, illustArgs, MAX_RECORDS, MAX_REFS, parseProposals, parseScene, parseSettings,
 	promptRequest, proposalRequest, refreshPrompt, removeRef, serialiseSettings, withoutAddresses, type ArtRecord,
 } from "../src/book/illust-model.ts";
-import { findPlace, placePicture, subjectAt, subjectOfLine } from "../src/book/illust-place.ts";
+import { findPlace, keepingCursor, placePicture, subjectAt, subjectOfLine } from "../src/book/illust-place.ts";
 import { IllustSession, type SessionDeps } from "../src/book/illust-session.ts";
 
 const LINK = "s3://test-bucket/private/projects/a/book/new.png";
@@ -117,6 +118,18 @@ test("원고에 넣기: 문단 아래, 빈 칸 자리, 있던 그림 자리", ()
 	assert.equal(placePicture(state(), "figure", 0, LINK, ""), null);
 });
 
+test("넣을 때 커서는 글쓴이가 있는 곳에 둔다", () => {
+	const after = (cursor: number, kind: "paragraph" | "figure", target: number) => {
+		const s = state(cursor);
+		const next = s.update(keepingCursor(s, placePicture(s, kind, target, LINK, "새")!, target)).state;
+		return { line: next.doc.lineAt(next.selection.main.head).text, head: next.selection.main.head };
+	};
+	// elsewhere, and at the end of the very paragraph
+	assert.equal(after(at("하나"), "paragraph", at("첫 문단")).line, "- 하나");
+	assert.equal(after(at("%%퇴고") - 1, "paragraph", at("첫 문단")).line, "첫 문단 **굵게**.");
+	assert.equal(after(at("제목"), "figure", at("![옛")).line, "# 제목");
+});
+
 test("그리는 동안 글이 바뀌어도 자리를 따라가고, 없어지면 null", () => {
 	const s = state();
 	const anchor = subjectOfLine(s, at("[그림"))!.anchor;
@@ -132,6 +145,84 @@ test("그리는 동안 글이 바뀌어도 자리를 따라가고, 없어지면 
 	const para = subjectAt(state(at("첫 문단"))).anchor;
 	const reworded = pinned.update({ changes: { from: at("첫 문단"), to: at("첫 문단") + 1, insert: "한" }, filter: false }).state;
 	assert.equal(findPlace(reworded, para), null);
+});
+
+test("넣을 문단을 고치거나 지우면 다시 고르게 한다. 옮긴 문단은 따라간다", () => {
+	const s = state();
+	const anchor = subjectAt(state(at("첫 문단"))).anchor;
+	const pos = at("첫 문단");
+	assert.equal(findPlace(s, anchor, pos), pos);
+	const edited = s.update({ changes: { from: pos, insert: "덧" }, filter: false }).state;
+	assert.equal(findPlace(edited, anchor, pos), null);
+	const removed = s.update({ changes: { from: pos, to: pos + anchor.text.length }, filter: false }).state;
+	assert.equal(findPlace(removed, anchor, pos), null);
+	const moved = removed.update({ changes: { from: removed.doc.length, insert: "\n" + anchor.text }, filter: false }).state;
+	assert.equal(moved.doc.lineAt(findPlace(moved, anchor, pos)!).text, anchor.text);
+	// two alike and the followed one gone: no guess
+	const twice = moved.update({ changes: { from: moved.doc.length, insert: "\n\n" + anchor.text }, filter: false }).state;
+	assert.equal(findPlace(twice, anchor, pos), null);
+});
+
+function flowOf(over: Partial<SessionDeps> = {}) {
+	const { s } = fake(over);
+	const flow = new IllustFlow("p/p.md", { path: "p/a/01.md", anchor: { kind: "paragraph", line: 0, text: "x" }, pin: null }, s, { subject: "물 주기" }, () => undefined);
+	return { flow, s };
+}
+
+test("칸의 상태: 손대지 않았는지, 결과가 기다리는지", async () => {
+	const { flow, s } = flowOf();
+	assert.deepEqual([flow.untouched, flow.pending], [true, false]);
+	s.wish = "웃긴 장면";
+	assert.equal(flow.untouched, false);
+	s.chosen = "가";
+	s.prompt = "a pot";
+	assert.ok(await flow.run("draw", () => s.draw()));
+	flow.arrived();
+	assert.deepEqual([flow.pending, flow.page, flow.caption], [true, "result", "가"]);
+	// a new proposal renames the picture only while the writer has not written the caption
+	s.chosen = "나";
+	flow.arrived();
+	assert.equal(flow.caption, "나");
+	flow.caption = "내 설명";
+	s.chosen = "다";
+	flow.arrived();
+	assert.equal(flow.caption, "내 설명");
+	flow.discard();
+	assert.deepEqual([flow.pending, flow.page], [false, "prompt"]);
+});
+
+test("칸의 상태: 멈춘 일의 끝은 다음 일을 건드리지 않는다", async () => {
+	const jobs: ((url: string) => void)[] = [];
+	const { flow, s } = flowOf({ generate: () => new Promise((r) => jobs.push(r)) });
+	s.prompt = "a pot";
+	const tick = () => new Promise((r) => setImmediate(r));
+	const first = flow.run("draw", () => s.draw());
+	await tick();
+	flow.stop();
+	const second = flow.run("draw", () => s.draw());
+	await tick();
+	jobs[0]("https://cdn.test/late.png");
+	assert.equal(await first, false);
+	assert.equal(flow.waiting, "draw");
+	jobs[1]("https://cdn.test/a.png");
+	assert.ok(await second);
+	assert.equal(flow.waiting, "");
+});
+
+test("다시 그리기가 실패해도 먼저 그린 그림은 남는다", async () => {
+	let n = 0;
+	const { flow, s } = flowOf({
+		download: async () => {
+			if (n++) throw new Error("못 받음");
+			return { bytes: new ArrayBuffer(3), type: "image/png" };
+		},
+	});
+	s.prompt = "a pot";
+	await flow.run("draw", () => s.draw());
+	assert.equal(await flow.run("draw", () => s.draw()), false);
+	assert.deepEqual([s.picture?.bytes.byteLength, s.unfetched, flow.problem], [3, true, "못 받음"]);
+	flow.discard();
+	assert.deepEqual([s.picture?.bytes.byteLength, s.unfetched, flow.page], [3, false, "result"]);
 });
 
 function fake(over: Partial<SessionDeps> = {}) {

@@ -1,6 +1,6 @@
 /**
  * 책 쓰기 (`mylogs-book`) — a project's manuscript as a book: chapters on the left, the paper in the
- * middle, 개요 · 퇴고 메모 · 쓰기 메모 · 마인드맵 on the side. The writer writes; nothing here writes for them.
+ * middle, 개요 · 퇴고 메모 · 쓰기 메모 · 마인드맵 · 삽화 on the side. The writer writes; nothing here writes for them.
  *
  * Saving: every pause writes the file, only when it still holds what the paper started from. A change
  * from elsewhere on other lines is taken in; on the same lines the writer chooses and the other
@@ -96,6 +96,14 @@ export class BookView extends ItemView {
 			editor: () => this.ed,
 			locked: () => !!this.conflict,
 			store: (f) => this.store(f),
+			shown: () => this.side === "illust" && this.mode === "write",
+			show: () => this.showIllust(),
+			toggle: () => this.setSide("illust"),
+			redraw: () => {
+				this.layoutSides();
+				if (this.side === "illust") this.renderSide();
+			},
+			uncover: () => this.uncover(),
 		});
 	}
 
@@ -543,7 +551,7 @@ export class BookView extends ItemView {
 		const tools = top.createDiv({ cls: "bk-tools" });
 		btn(tools, "list-tree", "개요", "이 장의 소제목", () => this.setSide("outline"), "is-write is-outline");
 		btn(tools, "image", "사진", "커서가 있는 문단 아래에 넣어요. 끌어 놓거나 붙여넣어도 돼요", () => void this.ed?.choosePhoto(), "is-write");
-		const draw = btn(tools, "palette", "삽화", "커서가 있는 문단(또는 고른 글)으로 삽화를 만들어요", () => this.illust.fromCursor(), "is-write");
+		const draw = btn(tools, "palette", "삽화", "커서가 있는 문단(또는 고른 글)으로 삽화를 만들어요", () => this.illust.button(), "is-write is-illust");
 		draw.b.addEventListener("mousedown", (e) => e.preventDefault());
 		const memo = btn(tools, "sticky-note", "메모", "책에 안 들어가는 쓰기 메모", () => this.setSide("memo"), "is-write is-memo");
 		this.els.memo = memo.t!;
@@ -692,6 +700,10 @@ export class BookView extends ItemView {
 		root.toggleClass("has-side", !!this.side && this.mode === "write");
 		root.toggleClass("is-reading", this.mode === "read");
 		root.toggleClass("has-slim-side", this.side === "outline" || this.side === "revs");
+		root.toggleClass("has-illust-side", this.side === "illust");
+		const art = root.querySelector(".is-illust");
+		art?.toggleClass("is-on", this.side === "illust");
+		art?.toggleClass("has-dot", this.illust.pending);
 		root.querySelector(".is-outline")?.toggleClass("is-on", this.side === "outline");
 		root.querySelector(".is-revs")?.toggleClass("is-on", this.side === "revs");
 		root.querySelector(".is-memo")?.toggleClass("is-on", this.side === "memo");
@@ -817,6 +829,7 @@ export class BookView extends ItemView {
 		this.memoComponent = null;
 		if (!this.ed || !this.file) return;
 		if (this.side === "outline") return this.renderOutline(el);
+		if (this.side === "illust") return this.illust.render(el, (title) => this.sideHead(el, title));
 		if (this.side === "revs") return this.renderRevs(el);
 		if (this.side !== "memo") return;
 		this.memoComponent = new Component();
@@ -837,6 +850,7 @@ export class BookView extends ItemView {
 
 	/** 개요 and 퇴고 are read from the text: redraw after a pause, and move the mark with the cursor. */
 	private follow(docChanged: boolean): void {
+		if (this.side === "illust") return this.illust.follow();
 		if (!docChanged) return this.markHere();
 		if (this.side !== "outline" && this.side !== "revs") return;
 		if (this.followTimer) window.clearTimeout(this.followTimer);
@@ -881,6 +895,23 @@ export class BookView extends ItemView {
 			this.renderSide();
 		}
 		this.ed.goTo(pos);
+	}
+
+	/** Open the 삽화 side whatever is there now (a slot or a picture asked for it). */
+	private showIllust(): void {
+		this.exitFocus();
+		if (this.mode === "read") void this.toggleRead();
+		if (this.side !== "illust") return this.setSide("illust");
+		this.renderSide();
+	}
+
+	/** A side lying over the paper gets out of the way. */
+	private uncover(): void {
+		if (!this.root.hasClass("is-tight") || !this.side) return;
+		this.sidePicked = true;
+		this.side = null;
+		this.layoutSides();
+		this.renderSide();
 	}
 
 	// ─────────── 퇴고 메모 ───────────

@@ -157,7 +157,7 @@ export function loadPrefs(plugin: MyLogsPlugin): BookPrefs {
 		const out = { ...d, ...(v ?? {}) };
 		if (!TRIMS[out.trim]) out.trim = d.trim;
 		if (!(out.zoom >= 80 && out.zoom <= 220)) out.zoom = d.zoom;
-		if (out.side !== undefined && ![null, "outline", "memo", "revs", "map"].includes(out.side)) delete out.side;
+		if (out.side !== undefined && ![null, "outline", "memo", "revs", "map", "illust"].includes(out.side)) delete out.side;
 		return out;
 	} catch {
 		return d;
