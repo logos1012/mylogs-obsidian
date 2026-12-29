@@ -3,7 +3,7 @@
  * to, and putting it there.
  */
 
-import { StateEffect, StateField } from "@codemirror/state";
+import { MapMode, StateEffect, StateField, type Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { FileSystemAdapter, Platform, requestUrl } from "obsidian";
 import type MyLogsPlugin from "../main.ts";
@@ -47,7 +47,9 @@ export const desktop = (plugin: MyLogsPlugin) => Platform.isDesktopApp && plugin
 export function placeAt(side: BookSide, anchor: Anchor, pos: number): Place<Pin> | null {
 	const view = side.editor()?.view;
 	if (!view) return null;
-	const pin = StateField.define<number>({ create: () => pos, update: (p, tr) => (tr.docChanged ? tr.changes.mapPos(p, 1) : p) });
+	// an empty line is held at its start, so words written on it show (and -1: it was deleted)
+	const follow = anchor.kind === "empty" ? (p: number, tr: Transaction) => (p < 0 ? p : (tr.changes.mapPos(p, -1, MapMode.TrackDel) ?? -1)) : (p: number, tr: Transaction) => tr.changes.mapPos(p, 1);
+	const pin = StateField.define<number>({ create: () => pos, update: (p, tr) => (tr.docChanged ? follow(p, tr) : p) });
 	view.dispatch({ effects: StateEffect.appendConfig.of(pin) });
 	return { path: side.path(), anchor, pin };
 }
@@ -74,12 +76,18 @@ export function scrollToPlace(side: BookSide, place: Place<Pin>): void {
 
 export function placeView(side: BookSide, place: Place<Pin>): PlaceView {
 	const { anchor, path } = place;
-	if (side.path() !== path) return { ok: false, text: `「${nameOf(path)}」 꼭지에 넣으려던 그림이에요. 그 꼭지를 열거나 자리를 다시 골라 주세요.`, move: "이 꼭지의 커서 문단으로" };
-	if (locate(side, place) === null) return { ok: false, text: "넣을 자리가 바뀌었어요. 넣을 문단에 커서를 두고 다시 골라 주세요.", move: "커서 문단으로 고르기" };
+	if (side.path() !== path) return { ok: false, text: `「${nameOf(path)}」 꼭지에 넣으려던 그림이에요. 그 꼭지를 열거나 자리를 다시 골라 주세요.`, move: "이 꼭지의 커서 자리로" };
+	const pos = locate(side, place);
+	if (pos === null) return { ok: false, text: "넣을 자리가 바뀌었어요. 넣을 곳에 커서를 두고 다시 골라 주세요.", move: "커서 자리로 고르기" };
+	if (anchor.kind === "empty") {
+		const state = side.editor()!.view!.state;
+		const here = state.doc.lineAt(state.selection.main.head).from === pos;
+		return { ok: true, text: here ? "커서가 있는 빈 줄에 들어가요." : "아까 고른 빈 줄에 들어가요.", move: "커서 자리로 바꾸기" };
+	}
 	const words = anchor.kind === "slot" ? (slotLabel(anchor.text) ?? "") : anchor.kind === "paragraph" ? plainLine(anchor.text.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/, "")) : "";
 	const short = [...words].length > 18 ? `${[...words].slice(0, 18).join("")}…` : words;
 	const text = anchor.kind === "figure" ? "이 그림을 바꿔요." : anchor.kind === "slot" ? `빈 그림 칸${short ? ` 「${short}」` : ""}에 들어가요.` : short ? `「${short}」 문단 아래에 들어가요.` : "이 문단 아래에 들어가요.";
-	return { ok: true, text, move: "커서 문단으로 바꾸기" };
+	return { ok: true, text, move: "커서 자리로 바꾸기" };
 }
 
 export interface Placing {

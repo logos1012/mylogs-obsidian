@@ -11,6 +11,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { type EditorState, type Extension, type Range, StateEffect, StateField, type TransactionSpec, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import { setIcon } from "obsidian";
+import { canMoveFigure, type Direction, moveFigure } from "./figure-move.ts";
 import { changedSpan, type Figure, figureLine, lineSepOf, parseFigure, parseNote, quoteRange, revisionNotes } from "./model.ts";
 import { isSubtitle } from "./pages.ts";
 import { bookState, docInfo, endPlace, enter, fileText, fillSlot, insertBlock, joinBack, joinNext, noteTarget, standAt } from "./state.ts";
@@ -266,6 +267,27 @@ class FigureWidget extends WidgetType {
 			const b = bar.createEl("button", { text: label, cls: Math.abs(f.width - w) <= 2 ? "is-on" : "", attr: { type: "button" } });
 			b.addEventListener("click", () => ed.editFigure(el, f, { width: w, caption: cap.value }));
 		}
+		const moves = ([[-1, "위로"], [1, "아래로"]] as const).map(([dir, label]) => {
+			const b = bar.createEl("button", { text: label, attr: { type: "button" } });
+			// the caption keeps the focus: saving it on blur would redraw the picture under the click
+			b.addEventListener("mousedown", (e) => e.preventDefault());
+			b.addEventListener("click", () => {
+				const v = ed.view;
+				if (!v || !el.isConnected) return;
+				const pos = v.posAtDOM(el);
+				commit();
+				ed.moveFigure(pos, dir);
+				window.requestAnimationFrame(sync);
+			});
+			return { b, dir };
+		});
+		// asked when the bar comes up: the paper around the picture changes without redrawing it
+		const sync = () => {
+			const v = ed.view;
+			if (v && el.isConnected) for (const m of moves) m.b.disabled = !canMoveFigure(v.state, v.posAtDOM(el), m.dir);
+		};
+		el.addEventListener("pointerenter", sync);
+		el.addEventListener("focusin", sync);
 		const swap = bar.createEl("button", { text: "파일로 바꾸기", attr: { type: "button" } });
 		swap.addEventListener("click", () => void ed.swapFigure(el, f));
 		ed.host.figureTools?.(bar, el, f);
@@ -557,6 +579,13 @@ export class BookEditor {
 		const md = figureLine({ form: "md", target: link, caption: label, width: 100 });
 		const spec: TransactionSpec = (now.slot && fillSlot(v.state, now.pos, md)) || insertBlock(v.state, md, now.pos);
 		v.dispatch({ ...spec, effects: dropUpload.of(u.id) });
+	}
+
+	/** 「위로」·「아래로」: the picture stays in sight, the cursor stays on its line. */
+	moveFigure(pos: number, dir: Direction): void {
+		const v = this.view;
+		const moved = v && moveFigure(v.state, pos, dir);
+		if (moved) v.dispatch(moved.spec, { effects: EditorView.scrollIntoView(moved.pos, { y: "nearest", yMargin: 90 }), sequential: true });
 	}
 
 	/** Rewrite one picture line (null = take it off the paper; the stored picture stays). */

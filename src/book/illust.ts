@@ -201,7 +201,7 @@ export class BookIllust {
 	private renderIdle(box: HTMLElement): void {
 		if (this.note) box.createEl("p", { cls: "bk-illust-muted", text: this.note, attr: { role: "status" } });
 		if (!desktop(this.plugin)) return void box.createEl("p", { cls: "bk-illust-muted", text: MOBILE });
-		box.createEl("p", { cls: "bk-illust-muted", text: "커서가 있는 문단이나 고른 글로 삽화를 만들어요." });
+		box.createEl("p", { cls: "bk-illust-muted", text: "커서가 있는 문단이나 고른 글로 삽화를 만들어요. 빈 줄에 커서가 있으면 그 줄에 들어가요." });
 		const row = box.createDiv({ cls: "bk-illust-foot" });
 		const settings = row.createEl("button", { text: "삽화 설정", attr: { type: "button" } });
 		settings.addEventListener("click", () => this.openSettings());

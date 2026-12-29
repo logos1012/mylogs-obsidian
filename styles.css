@@ -14355,6 +14355,7 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 .bk-sheet .bk-fig:hover .bk-fig-bar, .bk-sheet .bk-fig:focus-within .bk-fig-bar { opacity: 1; pointer-events: auto; }
 .bk-sheet .bk-fig-bar button { height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: #f3efe6; font-family: var(--font-interface); font-size: 12px; cursor: pointer; }
 .bk-sheet .bk-fig-bar button:hover, .bk-sheet .bk-fig-bar button.is-on { background: rgba(255, 255, 255, .18); }
+.bk-sheet .bk-fig-bar button:disabled { opacity: .35; cursor: default; background: transparent; }
 .bk-sheet .bk-slot { margin: calc(var(--lead) * .6) 0; padding: 22px 16px; border: 1.5px dashed #c2ae8a; border-radius: 6px; background: rgba(200, 170, 110, .1); text-align: center; text-indent: 0; letter-spacing: 0; font-family: var(--font-interface); font-size: 13px; line-height: 1.6; color: #6f5b3a; cursor: default; }
 .bk-sheet .bk-slot-ic svg { width: 22px; height: 22px; opacity: .7; }
 .bk-sheet .bk-slot-t { font-weight: 600; word-break: keep-all; }
