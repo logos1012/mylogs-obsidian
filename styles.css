@@ -14744,28 +14744,32 @@ body.is-mobile .mylogs-projects button.pf-status-pill.wi-status { height: 44px; 
 /* ───────── 삽화 (책 쓰기) 시작 ───────── */
 .bk-sheet .bk-fig-bar { flex-wrap: wrap; justify-content: center; width: max-content; max-width: 100%; }
 .bk-sheet .bk-slot button.bk-link + button.bk-link { margin-left: 10px; }
-.mylogs-illust .modal { width: min(620px, 94vw); max-height: 88vh; }
-.mylogs-illust .modal-content { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
-.mylogs-illust label { font-size: 13px; font-weight: 600; margin-top: 4px; }
-.mylogs-illust textarea, .mylogs-illust input[type="text"] { width: 100%; }
-.mylogs-illust textarea { resize: vertical; line-height: 1.6; flex: none; }
-.mylogs-illust-list { display: flex; flex-direction: column; gap: 6px; }
-.mylogs-illust-list button { height: auto; padding: 9px 12px; white-space: normal; text-align: left; justify-content: flex-start; line-height: 1.6; word-break: keep-all; }
-.mylogs-illust-list button.is-on { outline: 2px solid var(--interactive-accent); }
-.mylogs-illust-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.mylogs-illust-gap { flex: 1; }
-.mylogs-illust-muted { color: var(--text-muted); font-size: 12.5px; margin: 0; }
-.mylogs-illust-warn { color: var(--text-error); font-size: 13px; margin: 0; }
-.mylogs-illust-wait { display: flex; align-items: center; gap: 10px; }
-.mylogs-illust-spin { width: 16px; height: 16px; border: 2px solid var(--background-modifier-border); border-top-color: var(--interactive-accent); border-radius: 50%; animation: mylogs-illust-turn .8s linear infinite; }
-@keyframes mylogs-illust-turn { to { transform: rotate(360deg); } }
-.mylogs-illust-preview { display: block; max-width: 100%; max-height: 48vh; margin: 0 auto; object-fit: contain; background: #fff; flex: none; }
-.mylogs-illust-refs { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.mylogs-illust-ref { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.mylogs-illust-ref img { width: 88px; height: 88px; object-fit: cover; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: #fff; }
-/* drawing: a small card in the corner, the paper stays usable */
-.mylogs-illust.is-float { pointer-events: none; }
-.mylogs-illust.is-float .modal-bg { display: none; }
-.mylogs-illust.is-float .modal { pointer-events: auto; position: fixed; right: 16px; bottom: 16px; width: min(360px, 92vw); }
-.mylogs-illust.is-keep .modal-bg { pointer-events: none; }
+.bk-root.has-illust-side .bk-side { flex-basis: clamp(300px, 30%, 420px); }
+.bk-root button.bk-btn.is-illust { position: relative; }
+.bk-root button.bk-btn.is-illust.has-dot::after { content: ""; position: absolute; top: 4px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--interactive-accent); }
+.bk-illust-title { margin-right: auto; font-size: 13px; font-weight: 600; }
+.bk-illust { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 20px; }
+.bk-illust > * { flex: none; }
+.bk-illust label { font-size: 12.5px; font-weight: 600; margin-top: 4px; }
+.bk-illust textarea, .bk-illust input[type="text"], .bk-illust select { width: 100%; box-sizing: border-box; }
+.bk-illust textarea { resize: vertical; line-height: 1.6; font-size: 13px; }
+.bk-illust button { font-size: 13px; }
+.bk-illust-list { display: flex; flex-direction: column; gap: 6px; }
+.bk-root .bk-illust .bk-illust-list button { height: auto; padding: 9px 11px; white-space: normal; text-align: left; justify-content: flex-start; line-height: 1.6; word-break: keep-all; }
+.bk-root .bk-illust .bk-illust-list button.is-on { outline: 2px solid var(--interactive-accent); }
+.bk-illust-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.bk-illust-gap { flex: 1; }
+.bk-illust-muted { color: var(--text-muted); font-size: 12px; line-height: 1.6; margin: 0; word-break: keep-all; }
+.bk-illust-warn { color: var(--text-error); font-size: 12.5px; line-height: 1.6; margin: 0; word-break: keep-all; }
+.bk-illust-place { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--background-secondary); }
+.bk-illust-place.is-lost { outline: 1px solid var(--text-error); }
+.bk-illust-wait { display: flex; align-items: center; gap: 10px; }
+.bk-illust-spin { width: 16px; height: 16px; border: 2px solid var(--background-modifier-border); border-top-color: var(--interactive-accent); border-radius: 50%; animation: bk-illust-turn .8s linear infinite; }
+@keyframes bk-illust-turn { to { transform: rotate(360deg); } }
+.bk-illust-preview { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--background-modifier-border); border-radius: 6px; cursor: zoom-in; }
+.bk-illust-refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.bk-illust-ref { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; }
+.bk-illust-ref img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--background-modifier-border); border-radius: 6px; background: #fff; }
+.mylogs-illust-large .modal { width: min(1100px, 94vw); }
+.mylogs-illust-large img { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto; background: #fff; }
 /* ───────── 삽화 (책 쓰기) 끝 ───────── */

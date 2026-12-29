@@ -1,6 +1,7 @@
 /** 삽화 — what a picture is about and where it goes on the paper (pure, unit-tested). */
 
 import type { EditorState, TransactionSpec } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { figureLine, isHidden, parseFigure, plainLine, slotLabel, type Block } from "./model.ts";
 import { docInfo, fillSlot, insertBlock } from "./state.ts";
 import { SUBJECT_MAX } from "./illust-model.ts";
@@ -85,31 +86,24 @@ export function subjectOfLine(state: EditorState, pos: number): { subject: strin
 }
 
 /**
- * Where the anchor is now. `mapped` is the position that followed the edits, when the same paper is
- * still open; without it (or when that line is no longer the one) the same line is looked for.
- * Null: the place is gone.
+ * Where the anchor is now; null when its line was changed or removed and the writer has to say again.
+ * `mapped` is the position that followed the edits while the same paper stayed open: when that line is
+ * no longer the one, only a single identical line elsewhere (the paragraph was moved) is taken.
  */
 export function findPlace(state: EditorState, a: Anchor, mapped?: number): number | null {
 	const target = a.kind === "figure" ? parseFigure(a.text)?.target : undefined;
 	const same = (text: string): boolean => (a.kind === "figure" ? parseFigure(text)?.target === target : text === a.text);
 	if (mapped !== undefined) {
 		const line = state.doc.lineAt(Math.min(mapped, state.doc.length));
-		// a paragraph may have been rewritten: the place after it still holds
-		if (a.kind === "paragraph" || same(line.text)) return line.from;
+		if (same(line.text)) return line.from;
 	}
 	// an empty line names no place
 	if (!a.text.trim()) return null;
-	let best: number | null = null;
-	let far = Infinity;
-	for (let n = 1; n <= state.doc.lines; n++) {
-		const line = state.doc.line(n);
-		const d = Math.abs(n - 1 - a.line);
-		if (d < far && same(line.text)) {
-			best = line.from;
-			far = d;
-		}
-	}
-	return best;
+	const found: number[] = [];
+	for (let n = 1; n <= state.doc.lines; n++) if (same(state.doc.line(n).text)) found.push(n);
+	if (!found.length || (mapped !== undefined && found.length > 1)) return null;
+	const nearest = found.reduce((x, y) => (Math.abs(y - 1 - a.line) < Math.abs(x - 1 - a.line) ? y : x));
+	return state.doc.line(nearest).from;
 }
 
 /** Put the picture at its place: into the slot, over the old picture, or after the paragraph. */
@@ -122,4 +116,16 @@ export function placePicture(state: EditorState, kind: PlaceKind, pos: number, l
 	}
 	const md = figureLine({ form: "md", target: link, caption, width: 100 });
 	return kind === "slot" ? fillSlot(state, line.from, md) : insertBlock(state, md, line.from);
+}
+
+/**
+ * The picture arrives while the writer may be typing elsewhere: the cursor stays and the paper only
+ * shows the place. It moves (as `spec` says) when the change is right under it.
+ */
+export function keepingCursor(state: EditorState, spec: TransactionSpec, pos: number): TransactionSpec {
+	const sel = state.selection.main;
+	const at = state.doc.lineAt(sel.head);
+	let under = !at.text.trim() && at.from === state.doc.lineAt(pos).from;
+	state.changes(spec.changes).iterChangedRanges((from, to) => (under ||= from !== to && sel.from <= to && sel.to >= from));
+	return under ? spec : { ...spec, selection: undefined, scrollIntoView: false, effects: EditorView.scrollIntoView(pos, { y: "center" }) };
 }
